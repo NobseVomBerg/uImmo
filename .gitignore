@@ -1,0 +1,6 @@
+# Claude Code – lokale, maschinenspezifische Einstellungen
+.claude/settings.local.json
+
+# Windows
+Thumbs.db
+desktop.ini
