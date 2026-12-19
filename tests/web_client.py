@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """A small browser stand-in for the web tests: it calls the gate (``http.process``) without a socket.
 
 ``Client`` keeps the session cookie and the CSRF token of one user, ``flash`` reads the message

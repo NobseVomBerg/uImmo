@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """JSON interface under ``/api/v1`` - the first version of what a mobile app would talk to.
 
 The same gate as for the pages applies: a session cookie, the chosen client, the CSRF token

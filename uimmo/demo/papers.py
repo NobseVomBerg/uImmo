@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Made-up papers for the demo: a bank statement file, receipts as PDF, pictures.
 
 The receipts are written with the app's own PDF writer and then go through the same upload

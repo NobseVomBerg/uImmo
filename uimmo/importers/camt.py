@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Bank statements in CAMT format (ISO 20022 XML): camt.053 and camt.052.
 
 Reads the versions .02, .04 and .08 by local element name, so the namespace does not matter.

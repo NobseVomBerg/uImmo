@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """The gate of the web layer: setup, login, session, CSRF, roles, client separation, no side effects of GET.
 
 Everything runs through ``http.process`` without a socket; users and clients are made directly in the

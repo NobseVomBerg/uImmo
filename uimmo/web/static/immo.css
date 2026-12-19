@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   SPDX-FileCopyrightText: 2026 unsix IT Engineering
+   Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com */
 /* uImmo - one stylesheet for every page. Few rules, reused everywhere.
    Colours follow the system setting (light / dark) through the variables below.
    The file is cached for a long time: a change needs a new APP_VERSION (uimmo/version.py). */

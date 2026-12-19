@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Users, clients, grants and sessions: the system database.
 
 A *client* (Kunde, Mandant) owns a complete stock of data in its own SQLite file and its own

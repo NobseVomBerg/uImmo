@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Properties: whole objects and the units below them.
 
 A row of ``Properties`` is either a whole object (``ParentID`` NULL) or a unit of one. A whole

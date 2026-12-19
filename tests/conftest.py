@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Shared fixtures. No test writes into the real ``data/`` directory.
 
 ``data_root``  redirects the data root to the test's own temporary directory (autouse)

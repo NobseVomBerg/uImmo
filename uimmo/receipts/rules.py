@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Read a receipt with fixed rules. Fast, local, always the same answer.
 
 ``read_text`` takes the text of a document and what the client already knows (its properties,

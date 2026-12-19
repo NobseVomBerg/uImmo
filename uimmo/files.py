@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Documents and pictures: storing the files, naming them, linking them.
 
 Both kinds work the same way: a row in ``Documents`` or ``Pictures``, a file in the client's

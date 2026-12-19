@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """The web server: sockets in, ``http.process`` in the middle, bytes out.
 
 Importing this module registers all routes (each ``pages_*`` module does so when imported).

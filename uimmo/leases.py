@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Leases: who rents which unit, from when to when, and for how much.
 
 A lease belongs to one unit and has one or more tenants. What the tenants owe each month is

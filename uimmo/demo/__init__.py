@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Demo mode: a user, a client and a complete set of made-up data.
 
 ``python main.py --demo`` calls :func:`ensure_demo` before the server starts. It creates the

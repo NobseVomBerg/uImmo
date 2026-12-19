@@ -83,6 +83,20 @@ python -m pytest
 Die Tests schreiben nie ins echte Datenverzeichnis. `tests/test_demo_flow.py` fährt den ganzen Weg vom Import
 bis zum Abrechnungs-PDF und hält fest, dass kein als sicher eingestufter Vorschlag falsch ist.
 
+## Lizenz
+
+Dieses Projekt steht unter der **GNU Affero General Public License v3.0 oder später (AGPL-3.0-or-later)**. Den
+vollständigen Lizenztext findest du in der Datei [`LICENSE`](LICENSE).
+
+Kurz gesagt: Du darfst die Software frei nutzen, weitergeben und verändern. Wenn du sie veränderst und anderen
+über ein Netzwerk als Dienst bereitstellst (z. B. als gehostete Anwendung), musst du den vollständigen Quellcode
+deiner Version ebenfalls unter der AGPL verfügbar machen. Die Seite *Einstellungen → Info* nennt dafür Lizenz
+und Quelle.
+
+Eine kommerzielle Lizenz ohne AGPL-Pflichten ist auf Anfrage erhältlich (Kontakt im Kopf jeder Quelldatei).
+Für Beiträge von außen gibt es noch kein Contributor License Agreement wie bei uBuchhaltung; bitte vor einem
+Pull Request ein Issue eröffnen.
+
 ## Grenzen
 
 - uImmo rechnet und ordnet, es berät nicht. Fristen, Formvorschriften und die Umlagefähigkeit von Kosten im

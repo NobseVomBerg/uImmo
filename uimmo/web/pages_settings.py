@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Pages under *Einstellungen*: the client's settings, data export and backup, users, clients, about.
 
 The SQL console and the user and client administration are for administrators only. The
@@ -18,6 +21,10 @@ from ..version import APP_VERSION, SCHEMA_VERSION
 from . import forms, layout
 from .html import join, tag
 from .http import Request, download, redirect, route
+
+SOURCE_URL = 'https://github.com/NobseVomBerg/uImmo'
+LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0'
+COMMERCIAL_CONTACT = 'office@unsix.com'
 
 SUBMENU = [('client', '/settings', 'Kunde'), ('data', '/settings/data', 'Daten'), ('users', '/admin/users', 'Benutzer'),
            ('clients', '/admin/clients', 'Kunden'), ('about', '/settings/about', 'Info')]
@@ -474,6 +481,15 @@ def about(req: Request):
         tag('h1', 'uImmo'), tag('p', t('Selbst gehostete Immobilienverwaltung: Objekte, Mietverträge, Kontobewegungen, '
                                        'Belege und Nebenkostenabrechnung.')),
         tag('table', [tag('tr', tag('td', t(label)), tag('td', str(value))) for label, value in facts], cls='plainTable'),
+        tag('h3', t('Lizenz und Quelltext')),
+        # AGPL section 13: whoever uses the app over a network is told where its source is
+        tag('p', t('uImmo ist freie Software unter der'), ' ',
+            tag('a', 'GNU Affero General Public License 3.0 (AGPL-3.0-or-later)', href=LICENSE_URL, target='_blank',
+                rel='noopener noreferrer'), '. ', t('Quelltext:'), ' ',
+            tag('a', SOURCE_URL, href=SOURCE_URL, target='_blank', rel='noopener noreferrer'), '. ',
+            t('Wer eine veränderte Fassung anderen über ein Netz bereitstellt, muss deren Quelltext ebenfalls unter der '
+              'AGPL verfügbar machen. Eine kommerzielle Lizenz ohne diese Pflichten gibt es auf Anfrage:'),
+            ' ', COMMERCIAL_CONTACT, '.'),
         tag('h3', t('Grenzen')),
         tag('p', t('uImmo rechnet und ordnet, es berät nicht. Fristen, Formvorschriften und die Umlagefähigkeit von Kosten '
                    'im Einzelfall prüft der Vermieter. Die Anwendung ist für das eigene Netz gedacht und gehört nicht '

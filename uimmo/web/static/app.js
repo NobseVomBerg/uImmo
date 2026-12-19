@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   SPDX-FileCopyrightText: 2026 unsix IT Engineering
+   Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com */
 /* uImmo - the one script of all pages.
 
    Pages contain no inline script and no event attributes (the Content-Security-Policy forbids

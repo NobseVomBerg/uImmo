@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Page *Belege*: documents with their recognition, the bank transactions they fit, and the files themselves.
 
 Also home of the routes both documents and pictures share: serving a stored file and linking

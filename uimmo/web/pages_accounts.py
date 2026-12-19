@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Page *Konten*: the client's bank accounts and what they are linked to."""
 from .. import banking, contacts, money, properties
 from ..choices import ACCOUNT_TYPES, LINK_TARGETS

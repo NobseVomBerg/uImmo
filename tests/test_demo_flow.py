@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """The demo walk-through as a test: import, recognise, book a year, settle it.
 
 These tests run the whole chain on made-up data and pin down what it must deliver: every

@@ -9,6 +9,10 @@ und bleibt unverändert; was daraus wurde, steht in `docs/konzept.md`.
 Entwicklungsserver: `python main.py --demo` (Port 8090, darf jederzeit beendet und neu gestartet werden).
 Tests: `python -m pytest`.
 
+Lizenz: AGPL-3.0-or-later (`LICENSE`). Jede neue Quelldatei beginnt mit dem Kopf der bestehenden (SPDX-Zeilen
+und Hinweis auf die kommerzielle Lizenz). Das Repo ist öffentlich gedacht: nichts Privates in Code, Tests,
+Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
+
 ## Arbeitsregeln
 
 - Der Owner wird geduzt.

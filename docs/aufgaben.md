@@ -58,9 +58,10 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Die SQL-Konsole trennt Lesen und Schreiben, hat aber keine Zeitgrenze und keinen Schutz gegen sehr große
   Abfragen.
 - Löschkonzept für personenbezogene Daten ausgezogener Mieter (DSGVO): Fristen, Sperren, Löschen.
-- Lizenz des Projekts festlegen. Einzelne Bausteine sind aus uBuchhaltung übernommen (`importers/safe_xml.py`,
-  `web/multipart.py`, die Logik von `importers/camt.py`) oder aus uEinkommensteuer (`receipts/model.py`); beide
-  gehören demselben Owner.
+- Beiträge von außen: Contributor License Agreement und Prüfung je Pull Request wie bei uBuchhaltung (`CLA.md`,
+  `CONTRIBUTING.md`, Workflows). Ohne CLA lässt sich ein fremder Beitrag nicht kommerziell mitlizenzieren.
+- Herkunft übernommener Bausteine (alle vom selben Rechteinhaber): aus uBuchhaltung `importers/safe_xml.py`,
+  `web/multipart.py` und die Logik von `importers/camt.py`; aus uEinkommensteuer `receipts/model.py`.
 
 ## Bekannte Grenzen der Vorschläge
 

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """The frame every page shares: header with three rows, main area, message of the last action.
 
 Row 1 is the main menu, row 2 the submenu and the filters of the page, row 3 the time filter.

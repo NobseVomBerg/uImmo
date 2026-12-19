@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Pages under *Buchungen*: bank transactions with suggestions, the journal, the statement import, the rules.
 
 ``/transactions``          bank transactions; the selected one shows its suggestions and the booking editor

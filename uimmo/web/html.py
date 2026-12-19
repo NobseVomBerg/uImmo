@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Building HTML so that forgetting to escape is not possible.
 
 ``tag('td', value)`` escapes ``value``; only strings of the type :class:`Safe` - which this

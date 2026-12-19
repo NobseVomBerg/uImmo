@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """The real HTTP server on 127.0.0.1: headers, HEAD, static files, body limits, odd methods.
 
 The server listens on a free port of the loopback address only and is shut down after each test.

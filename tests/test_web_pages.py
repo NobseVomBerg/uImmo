@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Pages of the web layer on demo data: markup rules, XSS, saving a property, statement import, booking, SQL console, export.
 
 Everything runs through ``http.process`` without a socket. Names, IBANs and amounts are made up.

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Meters and their readings; the consumption of a unit in a period.
 
 A meter belongs to a property (usually a unit) and has a type. Consumption in a period is the

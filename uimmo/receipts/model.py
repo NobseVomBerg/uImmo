@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Let a local language model read a receipt. Optional, and never in charge.
 
 The reader comes from uEinkommensteuer (``estlib/reading.py``), where every rule in it was paid
