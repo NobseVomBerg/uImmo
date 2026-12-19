@@ -173,6 +173,28 @@ def _statements(sql: str) -> list:
     return out
 
 
+_READ_ACTIONS = frozenset({sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
+                           sqlite3.SQLITE_RECURSIVE})
+_READ_PRAGMAS = frozenset({'table_info', 'table_xinfo', 'table_list', 'index_list', 'index_info', 'foreign_key_list'})
+_VALUE_PRAGMAS = frozenset({'user_version', 'schema_version', 'foreign_keys', 'journal_mode'})
+
+
+def _read_only(action, first, second, _database, _trigger):
+    """Authorizer of the console without "Schreiben erlauben": reading, and nothing that could
+    change that. A pragma inside the script cannot switch it off, because SQLite asks here
+    before it runs any statement."""
+    if action in _READ_ACTIONS:
+        return sqlite3.SQLITE_OK
+    if action == sqlite3.SQLITE_PRAGMA and (first in _READ_PRAGMAS or (first in _VALUE_PRAGMAS and second is None)):
+        return sqlite3.SQLITE_OK
+    return sqlite3.SQLITE_DENY
+
+
+def _no_other_files(action, *_rest):
+    """Authorizer of the console with writing allowed: everything but reaching for another database file."""
+    return sqlite3.SQLITE_DENY if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH) else sqlite3.SQLITE_OK
+
+
 @route('POST', '/settings/sql', admin=True)
 def sql_console(req: Request):
     sql = req.form.get('sql', [''])[-1]
@@ -184,6 +206,7 @@ def sql_console(req: Request):
         if not write:
             connection.execute('PRAGMA query_only = ON')
         connection.execute('BEGIN')
+        connection.set_authorizer(_no_other_files if write else _read_only)
         try:
             for statement in _statements(sql):
                 cursor = connection.execute(statement)
@@ -196,8 +219,10 @@ def sql_console(req: Request):
                 else:
                     lines.append(f'OK, {cursor.rowcount} Zeilen geändert.' if cursor.rowcount >= 0 else 'OK.')
                 lines.append('')
+            connection.set_authorizer(None)
             connection.execute('COMMIT')
         except sqlite3.Error as error:
+            connection.set_authorizer(None)
             connection.execute('ROLLBACK')
             lines.append(f'Fehler: {error}')
             lines.append('Nichts wurde geändert.')
