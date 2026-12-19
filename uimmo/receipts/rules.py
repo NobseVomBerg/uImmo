@@ -1,0 +1,389 @@
+"""Read a receipt with fixed rules. Fast, local, always the same answer.
+
+``read_text`` takes the text of a document and what the client already knows (its properties,
+contacts, cost types, own accounts) and returns a *reading*: for each field a value, the line
+it was taken from and where the value comes from. A reading is an offer, not the content of
+the receipt: the page shows it with its quotes, and the user confirms or corrects it.
+
+The rules are deliberately cautious. A field that cannot be read with some confidence stays
+empty, and everything doubtful is said in ``notes``. An empty field costs the user a few
+keystrokes; a wrong amount that looks right costs trust.
+"""
+import re
+from dataclasses import dataclass, field
+
+from .. import contacts, money, properties
+from ..util import MONTHS, find_ibans, fold, parse_date, squeeze, tokens
+
+HEAD_LINES = 30
+MAX_LINES = 4000
+MAX_LINE = 300
+
+_AMOUNT = re.compile(r"(?<![0-9.,])-?(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+),[0-9]{2}(?![0-9])")
+_MONTH_NAMES = '|'.join(sorted({name for name in MONTHS if name.isalpha()}, key=len, reverse=True))
+_DATE = re.compile(r'(?<![0-9.])(?:[0-3]?[0-9]\. ?[01]?[0-9]\. ?(?:20|19)?[0-9]{2}|[0-3]?[0-9]\.? (?:'
+                   + _MONTH_NAMES + r') (?:20|19)[0-9]{2}|(?:20|19)[0-9]{2}-[01][0-9]-[0-3][0-9])(?![0-9])',
+                   re.IGNORECASE)
+_RANGE = re.compile(r'(' + _DATE.pattern + r')\s*(?:-|–|—|bis(?: zum)?| bis einschl(?:ießlich|\.)?)\s*('
+                    + _DATE.pattern + r')', re.IGNORECASE)
+_YEAR_LABEL = re.compile(r'(?:kalenderjahr|abrechnungsjahr|veranlagungsjahr|beitragsjahr|wirtschaftsjahr|'
+                         r'f(?:ü|ue)r das jahr|jahresabrechnung|jahr)\s*:?\s*((?:20|19)[0-9]{2})(?![0-9])', re.IGNORECASE)
+
+# What kind of document it is: (type code, words of which one must appear near the top, further
+# words of which one must appear anywhere). Order matters: the first match wins.
+_KINDS = [
+    ('heating', ('heizkostenabrechnung',), ()),
+    ('operating_statement', ('nebenkostenabrechnung', 'betriebskostenabrechnung'), ()),
+    ('weg_statement', ('hausgeldabrechnung', 'jahresabrechnung der wohnungseigentuemer', 'wohngeldabrechnung'), ()),
+    ('budget', ('wirtschaftsplan',), ()),
+    ('lease', ('mietvertrag',), ()),
+    ('handover', ('uebergabeprotokoll', 'wohnungsuebergabe'), ()),
+    ('energy_certificate', ('energieausweis',), ()),
+    ('land_register', ('grundbuchauszug', 'grundbuch von'), ()),
+    ('partition', ('teilungserklaerung',), ()),
+    ('bank_statement', ('kontoauszug',), ()),
+    ('notice', ('bescheid', 'grundbesitzabgaben', 'festsetzung'), ()),
+    ('insurance', ('versicherungsschein', 'beitragsrechnung', 'versicherung'), ('beitrag', 'praemie')),
+    ('water', ('wasser',), ('abrechnung', 'rechnung', 'verbrauch')),
+    ('energy', ('strom', 'erdgas', 'gasabrechnung', 'energie'), ('abrechnung', 'verbrauch', 'kwh')),
+    ('invoice', ('rechnung', 'invoice', 'quittung'), ()),
+]
+
+# Lines that name the amount to pay. Rank 1 beats rank 2; within a rank the last line wins,
+# because totals stand below their parts.
+_TOTAL_LABELS = [
+    (1, ('zu zahlender betrag', 'zu zahlen', 'zahlbetrag', 'rechnungsbetrag', 'gesamtbetrag', 'endbetrag', 'endsumme',
+         'gesamtsumme', 'bruttobetrag', 'summe brutto', 'gesamt brutto', 'betrag brutto', 'rechnungssumme',
+         'nachzahlung', 'jahresbetrag', 'jahresbeitrag', 'gesamtbeitrag', 'zu zahlender beitrag', 'forderung',
+         'faelliger betrag', 'gesamtforderung', 'zahlungsbetrag', 'ueberweisungsbetrag', 'noch zu zahlen')),
+    (2, ('brutto', 'summe', 'gesamt', 'total', 'betrag')),
+]
+_NOT_TOTAL = ('netto', 'zzgl', 'zwischensumme', 'uebertrag', 'vorauszahlung', 'abschlag', 'bereits gezahlt',
+              'rabatt', 'skonto')
+_LABOR = ('lohnanteil', 'lohnkosten', 'arbeitskosten', 'arbeitslohn', 'anteil arbeit', 'davon lohn',
+          'arbeitsleistung', 'haushaltsnahe')
+_DATE_LABELS = ('rechnungsdatum', 'belegdatum', 'bescheiddatum', 'ausstellungsdatum', 'datum der rechnung',
+                'datum des bescheids', 'datum')
+_NOT_DOCUMENT_DATE = ('liefer', 'leistung', 'faellig', 'zahlbar', 'valuta', 'geburt', 'zeitraum', 'bis zum',
+                      'beginn', 'ablauf', 'gueltig')
+_NUMBER_LABELS = [
+    r'rechnungs?[\s.-]*(?:nummer|nr)\.?', r'rechnung\s+nr\.?', r'beleg[\s.-]*(?:nummer|nr)\.?',
+    r'bescheid[\s.-]*(?:nummer|nr)\.?', r'kassenzeichen', r'buchungszeichen', r'aktenzeichen',
+    r'vertragskonto(?:nummer)?', r'vertrags[\s.-]*(?:nummer|nr)\.?', r'versicherungs(?:schein)?[\s.-]*(?:nummer|nr)\.?',
+    r'kunden[\s.-]*(?:nummer|nr)\.?', r'invoice\s+no\.?',
+]
+_NUMBER = re.compile(r'(?:' + '|'.join(f'(?P<l{i}>{label})' for i, label in enumerate(_NUMBER_LABELS))
+                     + r')\s*[:#]?\s*(?P<value>[A-Za-z0-9][A-Za-z0-9/_.-]{2,29})', re.IGNORECASE)
+_FORMS = re.compile(r'\b(gmbh|ag|ug|kg|ohg|gbr|mbh|e\.k\.|e\.v\.|eg|se|stadtwerke|stadt|gemeinde|amt|zweckverband|'
+                    r'versicherung|genossenschaft)\b', re.IGNORECASE)
+
+
+@dataclass
+class Reading:
+    """What was read. ``fields[name]`` is ``{'value', 'quote', 'source'}``; names:
+    document_type, date, amount (cents), invoice_number, counterparty_name, counterparty_iban,
+    contact_id, property_id, cost_type_id, period_from, period_to, labor (cents)."""
+    fields: dict = field(default_factory=dict)
+    keys: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+
+    def set(self, name: str, value, quote: str = '', source: str = 'rule') -> None:
+        if value not in (None, ''):
+            self.fields[name] = {'value': value, 'quote': quote[:200], 'source': source}
+
+    def get(self, name: str, default=None):
+        return self.fields[name]['value'] if name in self.fields else default
+
+    def as_dict(self) -> dict:
+        return {'fields': self.fields, 'keys': self.keys, 'notes': self.notes}
+
+
+class ReadContext:
+    """What the client knows already, loaded once per reading run."""
+
+    def __init__(self, db):
+        self.db = db
+        self.own_ibans = {r['IBAN'] for r in db.q("SELECT IBAN FROM BankAccounts WHERE IBAN <> ''")}
+        self.own_names = [fold(n) for n in (db.setting('sender_name'),) if n]
+        self.props = properties.tree(db)
+        self.cost_types = [dict(r) for r in db.q("SELECT * FROM CostTypes WHERE IsActive = 1 AND Kind = 'expense' "
+                                                 'ORDER BY SortOrder')]
+        self.contacts = []
+        for row in db.q('SELECT * FROM Contacts'):
+            contact = dict(row)
+            contact['Tokens'] = tokens(contacts.display_name(contact))
+            contact['Marks'] = [squeeze(m) for m in contact['MatchText'].split(',') if len(squeeze(m)) >= 4]
+            contact['Ibans'] = set(contacts.ibans(db, contact['ID']))
+            self.contacts.append(contact)
+        for owner in db.q('SELECT DISTINCT c.* FROM Contacts c JOIN Ownerships o ON o.ContactID = c.ID'):
+            self.own_names.append(fold(contacts.display_name(owner)))
+
+    def cost_types_of(self, contact_id) -> list:
+        """The expense cost types a contact was booked as so far: ``[{CostTypeID, PropertyID}]``,
+        the most frequent first; ``PropertyID`` is that of the latest such booking."""
+        return [dict(r) for r in self.db.q(
+            'SELECT b.CostTypeID, COUNT(*) AS N, (SELECT b2.PropertyID FROM Bookings b2 WHERE b2.ContactID = b.ContactID '
+            'AND b2.CostTypeID = b.CostTypeID ORDER BY b2.BookingDate DESC, b2.ID DESC LIMIT 1) AS PropertyID '
+            "FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID WHERE b.ContactID = ? AND c.Kind = 'expense' "
+            'GROUP BY b.CostTypeID ORDER BY N DESC', (contact_id,))]
+
+
+def _lines(text: str) -> list:
+    out = []
+    for raw in text.replace('\u00a0', ' ').replace('\u202f', ' ').splitlines()[:MAX_LINES]:
+        line = ' '.join(raw[:MAX_LINE * 2].split())[:MAX_LINE]
+        if line:
+            out.append(line)
+    return out
+
+
+def _amounts(line: str) -> list:
+    found = []
+    for match in _AMOUNT.finditer(line):
+        try:
+            found.append(money.parse(match.group(0)))
+        except ValueError:
+            continue
+    return found
+
+
+def _kind(reading: Reading, lines: list) -> None:
+    head = fold(' '.join(lines[:HEAD_LINES]))
+    everything = fold(' '.join(lines))
+    for code, near_top, anywhere in _KINDS:
+        hit = next((word for word in near_top if word in head), None)
+        if hit and (not anywhere or any(word in everything for word in anywhere)):
+            quote = next((line for line in lines[:HEAD_LINES] if hit in fold(line)), '')
+            reading.set('document_type', code, quote)
+            return
+
+
+def _date(reading: Reading, lines: list) -> None:
+    for label in _DATE_LABELS:
+        for line in lines:
+            folded = fold(line)
+            # the labels contain no umlauts, so the position in the lower-cased line is the real one
+            position = line.lower().find(label)
+            if position < 0 or any(word in folded for word in _NOT_DOCUMENT_DATE):
+                continue
+            for match in _DATE.finditer(line):
+                iso = parse_date(match.group(0))
+                if iso and match.start() > position:
+                    reading.set('date', iso, line)
+                    return
+    for line in lines[:HEAD_LINES + 10]:
+        folded = fold(line)
+        if any(word in folded for word in _NOT_DOCUMENT_DATE) or _RANGE.search(line):
+            continue
+        for match in _DATE.finditer(line):
+            iso = parse_date(match.group(0))
+            if iso:
+                reading.set('date', iso, line)
+                reading.notes.append('Das Datum ist das erste Datum im Kopf des Belegs, es stand ohne Bezeichnung da.')
+                return
+
+
+def _total(reading: Reading, lines: list) -> None:
+    candidates = []
+    for line in lines:
+        folded = fold(line)
+        values = _amounts(line)
+        if not values:
+            continue
+        for rank, labels in _TOTAL_LABELS:
+            if any(label in folded for label in labels):
+                if rank == 2 and any(word in folded for word in _NOT_TOTAL):
+                    break
+                if rank == 1 and 'netto' in folded and 'brutto' not in folded and 'inkl' not in folded:
+                    break
+                candidates.append((rank, values[-1], line))
+                break
+    if candidates:
+        best = min(c[0] for c in candidates)
+        ranked = [c for c in candidates if c[0] == best]
+        _, value, line = ranked[-1]
+        if len({c[1] for c in ranked}) > 1:
+            reading.notes.append('Mehrere Zeilen kommen als Gesamtbetrag in Frage. Genommen wurde die letzte.')
+        if best == 2:
+            reading.notes.append('Der Betrag stand ohne eindeutige Bezeichnung da (nur „Summe“ oder „Betrag“).')
+    else:
+        everything = [(value, line) for line in lines for value in _amounts(line)]
+        if not everything:
+            return
+        value, line = max(everything, key=lambda pair: abs(pair[0]))
+        reading.notes.append('Kein beschrifteter Gesamtbetrag gefunden. Genommen wurde der größte Betrag des Belegs.')
+    if value < 0:
+        reading.notes.append('Der Betrag ist negativ: Gutschrift oder Guthaben.')
+    reading.set('amount', abs(value), line)
+
+
+def _labor(reading: Reading, lines: list) -> None:
+    for line in lines:
+        folded = fold(line)
+        if any(word in folded for word in _LABOR):
+            values = _amounts(line)
+            if values:
+                reading.set('labor', abs(values[-1]), line)
+                return
+
+
+def _numbers(reading: Reading, lines: list) -> None:
+    best = None
+    for line in lines:
+        for match in _NUMBER.finditer(line):
+            value = match.group('value').rstrip('.,-')
+            if not any(c.isdigit() for c in value) or parse_date(value):
+                continue
+            if value not in reading.keys:
+                reading.keys.append(value)
+            rank = next(i for i in range(len(_NUMBER_LABELS)) if match.group(f'l{i}'))
+            if best is None or rank < best[0]:
+                best = (rank, value, line)
+    if best:
+        reading.set('invoice_number', best[1], best[2])
+
+
+def _period(reading: Reading, lines: list) -> None:
+    labelled = None
+    for line in lines:
+        match = _RANGE.search(line)
+        if not match:
+            continue
+        dates = [parse_date(m.group(0)) for m in _DATE.finditer(match.group(0))]
+        if len(dates) != 2 or None in dates or dates[0] > dates[1]:
+            continue
+        folded = fold(line)
+        if any(word in folded for word in ('zeitraum', 'abrechnung', 'leistung', 'lieferung', 'verbrauch')):
+            labelled = (dates, line)
+            break
+        labelled = labelled or (dates, line)
+    if labelled:
+        reading.set('period_from', labelled[0][0], labelled[1])
+        reading.set('period_to', labelled[0][1], labelled[1])
+        return
+    for line in lines:
+        match = _YEAR_LABEL.search(line)
+        if match:
+            reading.set('period_from', f'{match.group(1)}-01-01', line)
+            reading.set('period_to', f'{match.group(1)}-12-31', line)
+            return
+
+
+def _counterparty(reading: Reading, lines: list, text: str, ctx: ReadContext) -> None:
+    ibans = [iban for iban in find_ibans(text) if iban not in ctx.own_ibans]
+    if ibans:
+        quote = next((line for line in lines if ibans[0][:8] in line.replace(' ', '')), '')
+        reading.set('counterparty_iban', ibans[0], quote)
+    ends = lines[:15] + lines[-15:]
+    edge_tokens = tokens(' '.join(ends))
+    edge_flat = squeeze(' '.join(ends))
+    edge_folded = fold(' '.join(ends))
+    found = None
+    for contact in ctx.contacts:
+        if contact['Ibans'] & set(ibans):
+            found = (contact, 'Bankverbindung des Kontakts')
+            break
+    if not found:
+        for contact in ctx.contacts:
+            if not contact['IsSupplier']:
+                continue
+            # a single common word is no name; one word counts only as the whole, exact name
+            named = (len(contact['Tokens']) >= 2 and contact['Tokens'] <= edge_tokens) or (
+                contact['Tokens'] and fold(contacts.display_name(contact)) in edge_folded)
+            if named or any(m in edge_flat for m in contact['Marks']):
+                found = (contact, 'Name des Kontakts im Beleg')
+                break
+    if found:
+        contact, why = found
+        reading.set('contact_id', contact['ID'], why, 'context')
+        reading.set('counterparty_name', contacts.display_name(contact), why, 'context')
+        return
+    for line in lines[:12]:
+        folded = fold(line)
+        if _FORMS.search(line) and not any(name and name in folded for name in ctx.own_names):
+            name = re.split(r' · | \| | – |, ', line)[0].strip()
+            if 3 <= len(name) <= 80:
+                reading.set('counterparty_name', name, line)
+                return
+
+
+def _property(reading: Reading, text: str, ctx: ReadContext) -> None:
+    named, why = properties.find_mentioned(ctx.props, text)
+    if named:
+        reading.set('property_id', named['ID'], f'im Beleg genannt: {why}')
+        return
+    tops = [p for p in ctx.props if not p['Depth'] and p['IsActive']]
+    if len(tops) == 1:
+        reading.set('property_id', tops[0]['ID'], 'einziges Objekt des Kunden', 'context')
+
+
+def _keyword_scores(lines: list, ctx: ReadContext) -> dict:
+    """``{cost type ID: (score, [keywords])}`` for the cost types whose keywords occur in the text.
+    A keyword near the top of the paper counts more."""
+    head = squeeze(' '.join(lines[:HEAD_LINES]))
+    body = squeeze(' '.join(lines))
+    found = {}
+    for cost_type in ctx.cost_types:
+        score, hits = 0, []
+        for keyword in (k.strip() for k in cost_type['Keywords'].split(',')):
+            mark = squeeze(keyword)
+            if len(mark) < 4:
+                continue
+            count = body.count(mark)
+            if count:
+                score += min(count, 5) * len(mark) + (3 * len(mark) if mark in head else 0)
+                hits.append(keyword)
+        if score:
+            found[cost_type['ID']] = (score, hits)
+    return found
+
+
+def _cost_type(reading: Reading, lines: list, ctx: ReadContext) -> None:
+    """The cost type: what this sender was booked as before, and what the words of the paper say.
+
+    A sender with one kind of cost so far keeps it - unless the paper speaks of other things
+    only. A sender with several (water and electricity from one utility) gets the one the
+    keywords point to. Without history, or against it, the keywords decide alone."""
+    scores = _keyword_scores(lines, ctx)
+    contact_id = reading.get('contact_id')
+    history = ctx.cost_types_of(contact_id) if contact_id else []
+    chosen = None
+    if len(history) == 1 and (not scores or history[0]['CostTypeID'] in scores):
+        chosen = (history[0], 'wie die bisherigen Buchungen dieses Kontakts', 'context')
+    elif len(history) > 1:
+        known = [h for h in history if h['CostTypeID'] in scores]
+        if known:
+            best = max(known, key=lambda h: scores[h['CostTypeID']][0])
+            chosen = (best, 'Stichwort ' + ', '.join(f'„{k}“' for k in scores[best['CostTypeID']][1][:3])
+                      + ' unter den Kostenarten dieses Kontakts', 'context')
+    if chosen:
+        row, why, source = chosen
+        reading.set('cost_type_id', row['CostTypeID'], why, source)
+        if row['PropertyID'] and 'property_id' not in reading.fields:
+            reading.set('property_id', row['PropertyID'], 'wie die bisherigen Buchungen dieses Kontakts', 'context')
+        return
+    if scores:
+        cost_type_id = max(scores, key=lambda key: scores[key][0])
+        reading.set('cost_type_id', cost_type_id, 'Stichwort ' + ', '.join(f'„{k}“' for k in scores[cost_type_id][1][:3]))
+
+
+def read_text(text: str, ctx: ReadContext) -> Reading:
+    """Read the text of one document."""
+    reading = Reading()
+    lines = _lines(text or '')
+    if not lines:
+        reading.notes.append('Der Beleg enthält keinen lesbaren Text.')
+        return reading
+    _kind(reading, lines)
+    _date(reading, lines)
+    _total(reading, lines)
+    _labor(reading, lines)
+    _numbers(reading, lines)
+    _period(reading, lines)
+    _counterparty(reading, lines, text, ctx)
+    _property(reading, text, ctx)
+    _cost_type(reading, lines, ctx)
+    labor, amount = reading.get('labor'), reading.get('amount')
+    if labor and amount and labor > amount:
+        del reading.fields['labor']
+    return reading

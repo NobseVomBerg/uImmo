@@ -1,0 +1,145 @@
+"""Receipt recognition: from an uploaded file to a filled-in document row and a suggestion
+which bank transaction it belongs to.
+
+The steps, each in its own module:
+
+1. ``text``   - get the text out of the file (PDF text layer, OCR where available);
+2. ``rules``  - read type, date, amount, number, sender, period, property and cost type with
+                fixed rules;
+3. ``model``  - optionally let a local language model fill what the rules left empty;
+4. here       - write the reading into the document (never over values the user confirmed)
+                and find the bank transactions the receipt fits.
+
+Reading never assigns anything for good. The document gets the status ``read``; it becomes
+``confirmed`` when the user saves it.
+"""
+import json
+
+from .. import files, suggest
+from ..choices import DOCUMENT_TYPES
+from ..errors import NotFound
+from ..util import now
+from . import model, rules, text
+
+__all__ = ['read_document', 'read_new', 'matching_transactions', 'model_settings', 'reading_of']
+
+# reading field -> document column
+_COLUMNS = {'date': 'DocumentDate', 'amount': 'AmountCents', 'invoice_number': 'InvoiceNumber',
+            'counterparty_name': 'CounterpartyName', 'counterparty_iban': 'CounterpartyIBAN',
+            'contact_id': 'ContactID', 'property_id': 'PropertyID', 'cost_type_id': 'CostTypeID',
+            'period_from': 'PeriodFrom', 'period_to': 'PeriodTo', 'labor': 'LaborCents'}
+_EMPTY = {'AmountCents': None, 'InvoiceNumber': '', 'CounterpartyName': '', 'CounterpartyIBAN': '',
+          'ContactID': None, 'PropertyID': None, 'CostTypeID': None, 'PeriodFrom': None, 'PeriodTo': None,
+          'LaborCents': 0}
+
+
+def model_settings(db) -> dict:
+    return {'endpoint': db.setting('model_endpoint').strip(), 'name': db.setting('model_name').strip()}
+
+
+def reading_of(doc) -> dict:
+    """The stored reading of a document as a dict (empty when there is none)."""
+    try:
+        return json.loads(doc['Reading']) if doc['Reading'] else {}
+    except ValueError:
+        return {}
+
+
+def _text_of(db, doc):
+    """Text of a document, extracted once and kept. Returns ``(text, note)``."""
+    row = db.one('SELECT Text FROM DocumentTexts WHERE DocumentID = ?', (doc['ID'],))
+    if row is not None:
+        return row['Text'], ''
+    try:
+        data = files.path_of(db, 'Documents', doc).read_bytes()
+    except (NotFound, OSError):
+        return '', 'Die Datei zum Beleg fehlt.'
+    extracted, _pages, note = text.extract(data, doc['MimeType'])
+    db.execute('INSERT OR REPLACE INTO DocumentTexts (DocumentID, Text) VALUES (?, ?)', (doc['ID'], extracted))
+    return extracted, note
+
+
+def read_document(db, document_id: int, use_model: bool = False, ctx=None) -> dict:
+    """Read one document and store the result. Returns the reading as a dict.
+
+    A confirmed document keeps its values: only the reading itself is renewed, for comparison.
+    """
+    doc = db.get('Documents', document_id)
+    if doc is None:
+        raise NotFound('document')
+    ctx = ctx or rules.ReadContext(db)
+    content, note = _text_of(db, doc)
+    reading = rules.read_text(content, ctx)
+    if note:
+        reading.notes.insert(0, note)
+    read_by = 'Regeln'
+    settings = model_settings(db)
+    if use_model and settings['endpoint'] and settings['name']:
+        record = None
+        if len(content.strip()) >= text.MIN_TEXT:
+            record = model.read(settings['endpoint'], settings['name'], text=content)
+        elif doc['MimeType'].startswith('image/'):
+            try:
+                record = model.read(settings['endpoint'], settings['name'],
+                                    image=files.path_of(db, 'Documents', doc).read_bytes())
+            except (NotFound, OSError):
+                record = None
+        if record is None:
+            reading.notes.append('Das Modell hat keine verwertbare Antwort gegeben. Es gilt, was die Regeln lasen.')
+        else:
+            model.merge_into(reading, record, content if len(content.strip()) >= text.MIN_TEXT else None)
+            read_by = f"Regeln + {settings['name']}"
+
+    values = {'Reading': json.dumps(reading.as_dict(), ensure_ascii=False), 'ReadAt': now(), 'ReadBy': read_by}
+    if doc['Status'] != 'confirmed':
+        values.update(_EMPTY)
+        for name, column in _COLUMNS.items():
+            if name in reading.fields:
+                values[column] = reading.fields[name]['value']
+        if 'date' not in reading.fields:
+            values.pop('DocumentDate', None)
+        type_code = reading.get('document_type')
+        if type_code in DOCUMENT_TYPES:
+            values['DocumentTypes'] = type_code
+            values['BaseType'] = files.document_defaults(type_code)['BaseType']
+        cost_type = db.get('CostTypes', values.get('CostTypeID')) if values.get('CostTypeID') else None
+        if cost_type is not None and values.get('BaseType', doc['BaseType']) == 'voucher':
+            values['CostBearer'] = 'tenant' if cost_type['IsAllocatable'] else 'owner'
+        if not doc['Description']:
+            label = DOCUMENT_TYPES.get(values.get('DocumentTypes', doc['DocumentTypes']), '')
+            parts = [label if type_code else '', values.get('CounterpartyName') or '',
+                     values.get('InvoiceNumber') or '']
+            values['Description'] = ' '.join(p for p in parts if p)[:200]
+        values['Status'] = 'read'
+    with db.tx():
+        db.update('Documents', document_id, values)
+        files.refresh_name(db, 'Documents', document_id)
+    return reading.as_dict()
+
+
+def read_new(db, use_model: bool = False) -> int:
+    """Read every document that has not been read yet. Returns how many."""
+    ctx = rules.ReadContext(db)
+    ids = [r['ID'] for r in db.q("SELECT ID FROM Documents WHERE Status = 'new' ORDER BY ID")]
+    for document_id in ids:
+        read_document(db, document_id, use_model, ctx)
+    return len(ids)
+
+
+def matching_transactions(db, doc, limit: int = 5) -> list:
+    """Bank transactions a receipt fits, best first: ``[{'tx', 'score', 'reasons'}]``.
+    Transactions the receipt is already attached to are left out."""
+    if doc['AmountCents'] is None:
+        return []
+    out = []
+    rows = db.q(
+        "SELECT t.*, a.Name AS AccountName FROM BankTransactions t JOIN BankAccounts a ON a.ID = t.BankAccountID "
+        "WHERE ABS(t.AmountCents) = ? AND t.Status <> 'ignored' AND NOT EXISTS (SELECT 1 FROM DocumentLinks l "
+        "WHERE l.DocumentID = ? AND l.EntityType = 'Transaction' AND l.EntityID = t.ID)",
+        (abs(doc['AmountCents']), doc['ID']))
+    for row in rows:
+        score, reasons = suggest.document_score(dict(row), doc)
+        if score:
+            out.append({'tx': dict(row), 'score': score, 'reasons': reasons})
+    out.sort(key=lambda m: (-m['score'], m['tx']['BookingDate']))
+    return out[:limit]
