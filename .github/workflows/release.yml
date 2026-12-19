@@ -18,9 +18,8 @@
 # Lauf selbst. Neu bauen (z. B. für Sicherheitsupdates des Basis-Images): den
 # Lauf unter Actions erneut ausführen.
 #
-# Einmalig nach dem ersten Lauf: GitHub -> Profil -> Packages -> uimmo
-# -> Package settings -> "Change visibility" auf Public stellen, damit das Image
-# ohne Anmeldung gezogen werden kann.
+# Das Paket uimmo ist öffentlich (GitHub -> Profil -> Packages -> uimmo): Das
+# Image lässt sich ohne Anmeldung ziehen.
 #
 # Sicherheit: Oben hat der Lauf keine Rechte. Die Tests lesen nur; schreiben
 # dürfen allein die Jobs „image“ (Pakete) und „release“ (Tag und Release), und

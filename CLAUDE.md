@@ -57,8 +57,10 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
   keinen. **Ein Versionssprung auf `main` ist der Release** (Docker-Image, Tag und GitHub-Release durch
   `.github/workflows/release.yml`, nach den Tests und dem Probestart des Images). Nach einem Push mit
   Versionssprung den Lauf nachsehen: Scheitert dort eine Stufe, gibt es weder Image noch Release.
-- Port, Datenordner und Benutzer des Containers stehen in Dockerfile, `docker-entrypoint.sh`, `compose.yaml`
-  und im Workflow; `tests/test_container.py` hält sie zusammen.
+- Port, Datenordner und Benutzer des Containers stehen in Dockerfile, `docker-entrypoint.sh`, `compose.yaml`,
+  `unraid-template.xml`, `DEPLOYMENT.md` und im Workflow; `tests/test_container.py` hält sie zusammen.
+  Betriebsanleitung ist `DEPLOYMENT.md` im Projektstamm; das Icon `docs/icon.png` entsteht mit
+  `tools/make_icon.py` aus dem Favicon.
 - Texte kurz. Keine Rechts- oder Steuerberatung, keine Zusicherungen.
 
 **Vorschläge und Erkennung**

@@ -60,10 +60,9 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Löschkonzept für personenbezogene Daten ausgezogener Mieter (DSGVO): Fristen, Sperren, Löschen.
 - Den Status „CLA-Zustimmung“ in einem Ruleset für `main` als Pflicht-Check eintragen (Einstellung des Repos,
   nicht im Code). Die Prüfung selbst ist an einem echten Pull Request von außen noch nicht gelaufen.
-- Das Paket `uimmo` in der Container Registry nach dem ersten Lauf auf „Public“ stellen (Einstellung des
-  Pakets auf GitHub), damit das Image ohne Anmeldung gezogen werden kann.
-- Vorlage für Unraid und eine Betriebsanleitung für Proxmox wie bei uBuchhaltung (`unraid-template.xml`,
-  `DEPLOYMENT.md`).
+- uImmo in die Community Applications von Unraid eintragen lassen (Vorlage `unraid-template.xml` und Profil
+  `ca_profile.xml` liegen im Projektstamm); danach die Zeile dazu in `DEPLOYMENT.md` und ein Badge im README
+  anpassen.
 - Herkunft übernommener Bausteine (alle vom selben Rechteinhaber): aus uBuchhaltung `importers/safe_xml.py`,
   `web/multipart.py` und die Logik von `importers/camt.py`; aus uEinkommensteuer `receipts/model.py`.
 

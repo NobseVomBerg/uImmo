@@ -6,7 +6,7 @@
 [![Docker Ready](https://img.shields.io/badge/Docker-Container-2496ed)](https://github.com/NobseVomBerg/uImmo/pkgs/container/uimmo)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)](requirements.txt)
 [![SQLite](https://img.shields.io/badge/Datenbank-SQLite-003b57)](docs/datenmodell.md)
-[![Selbst gehostet](https://img.shields.io/badge/Betrieb-selbst_gehostet-2e7d32)](docs/betrieb.md)
+[![Selbst gehostet](https://img.shields.io/badge/Betrieb-selbst_gehostet-2e7d32)](DEPLOYMENT.md)
 [![Oberfläche: Deutsch](https://img.shields.io/badge/Oberfl%C3%A4che-Deutsch-555555)](docs/funktionen.md)
 
 Selbst gehostete Immobilienverwaltung für das eigene Netz: Objekte und Einheiten, Kontakte, Mietverträge,
@@ -40,7 +40,9 @@ Oder als Container, ohne Python auf dem Rechner – hier mit den erfundenen Demo
 docker run --rm -p 8090:8090 -e UIMMO_DEMO=1 ghcr.io/nobsevomberg/uimmo:latest
 ```
 
-Dauerhafter Betrieb im Container, Sicherung und HTTPS: [docs/betrieb.md](docs/betrieb.md).
+Dauerhafter Betrieb im Container (Unraid, Proxmox, Compose), Sicherung, Reverse-Proxy und HTTPS:
+[DEPLOYMENT.md](DEPLOYMENT.md). Für Unraid liegt die Vorlage [`unraid-template.xml`](unraid-template.xml) im
+Projektstamm.
 
 ## Was die Demo zeigt
 
@@ -84,7 +86,7 @@ Januar 2025 bis November 2026 und zehn Belege als PDF.
 | [docs/vorschlaege.md](docs/vorschlaege.md) | Buchungsvorschläge und Belegerkennung: Quellen, Bewertung, Lernen |
 | [docs/nebenkosten.md](docs/nebenkosten.md) | Rechenregeln der Nebenkostenabrechnung |
 | [docs/api.md](docs/api.md) | JSON-Schnittstelle für eine spätere App |
-| [docs/betrieb.md](docs/betrieb.md) | Installation, Container, Sicherung, Mehrbenutzerbetrieb |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Betrieb: Installation, Docker (Unraid, Proxmox), Sicherung, Reverse-Proxy, Demodaten |
 | [docs/agenten.md](docs/agenten.md) | Rollen und Aufträge für die Arbeit mit Agenten |
 | [docs/aufgaben.md](docs/aufgaben.md) | Offene Aufgaben und bekannte Grenzen |
 

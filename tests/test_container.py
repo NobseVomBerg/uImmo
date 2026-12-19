@@ -1,17 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 unsix IT Engineering
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
-"""The container: the health check of the app, and that Dockerfile, start script, compose file and
-workflow agree with each other and with the app. The image itself is built and started by the
-workflow (step "Probestart"), not here."""
+"""The container: the health check of the app, and that Dockerfile, start script, compose file,
+Unraid template, operating guide and workflow agree with each other and with the app. The image
+itself is built and started by the workflow (step "Probestart"), not here."""
+import importlib.util
 import re
 import threading
+import xml.etree.ElementTree as ElementTree
 from http.client import HTTPConnection
 from pathlib import Path
 
 import pytest
+from PIL import Image, ImageChops
 
 from uimmo import system
+from uimmo.receipts import model, text
 from uimmo.web import app, http
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -125,7 +129,7 @@ def test_the_workflow_publishes_under_the_documented_name():
     """The image name is lower case and the same in workflow, Dockerfile, compose file and documentation."""
     name = 'ghcr.io/nobsevomberg/uimmo'
     assert f'images: {name}\n' in read('.github/workflows/release.yml')
-    for file in ('Dockerfile', 'compose.yaml', 'README.md', 'docs/betrieb.md'):
+    for file in ('Dockerfile', 'compose.yaml', 'README.md', 'DEPLOYMENT.md', 'unraid-template.xml'):
         assert name in read(file), file
 
 
@@ -137,3 +141,146 @@ def test_only_the_image_and_release_jobs_may_write_and_never_for_a_pull_request(
     assert "if: github.event_name != 'pull_request'" in workflow
     assert "if: needs.image.outputs.new == 'true'" in workflow
     assert 'pull_request_target' not in workflow
+
+
+# ── Unraid template ──────────────────────────────────────────────────────────
+
+RAW = 'https://raw.githubusercontent.com/NobseVomBerg/uImmo/main/'
+
+
+def template():
+    return ElementTree.parse(ROOT / 'unraid-template.xml').getroot()
+
+
+def settings(kind: str) -> list:
+    return [config for config in template().findall('Config') if config.get('Type') == kind]
+
+
+def test_the_unraid_template_starts_the_published_image_on_the_right_port():
+    """Repository, port and address of the web page in the template are those of the image."""
+    root = template()
+    assert root.tag == 'Container'
+    assert root.findtext('Repository') == 'ghcr.io/nobsevomberg/uimmo:latest'
+    assert root.findtext('WebUI') == f'http://[IP]:[PORT:{PORT}]'
+    assert [(port.get('Target'), port.get('Default'), port.text) for port in settings('Port')] == [(PORT, PORT, PORT)]
+
+
+def test_the_unraid_template_keeps_the_data_where_the_image_writes_it():
+    """The one path of the template is the data directory of the image, writable and required."""
+    paths = settings('Path')
+    assert [(path.get('Target'), path.get('Mode'), path.get('Required')) for path in paths] == [('/data', 'rw', 'true')]
+    assert paths[0].text == paths[0].get('Default') == '/mnt/user/appdata/uimmo'
+
+
+def test_the_unraid_template_offers_only_variables_the_start_script_reads():
+    """A variable in the template that the container ignores would be a switch without effect."""
+    script = read('docker-entrypoint.sh')
+    names = [variable.get('Target') for variable in settings('Variable')]
+    assert names == ['UIMMO_DEMO']
+    for variable in settings('Variable'):
+        assert '${' + variable.get('Target') + ':-}' in script
+        assert variable.get('Required') == 'false' and not (variable.text or '') and variable.get('Default') == ''
+
+
+@pytest.mark.parametrize('file', ['unraid-template.xml', 'ca_profile.xml'])
+def test_the_icon_the_unraid_files_point_to_is_in_the_repository(file):
+    """The icon address leads to a file of this repository, and that file is a square PNG."""
+    address = ElementTree.parse(ROOT / file).getroot().findtext('Icon')
+    assert address.startswith(RAW)
+    icon = ROOT / address[len(RAW):]
+    assert icon.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+    with Image.open(icon) as image:
+        assert image.size == (256, 256) and image.mode == 'RGBA'
+
+
+def path_points(path: str) -> tuple:
+    """The corners of a closed SVG path made of M, h, v, H, V and implicit line-to pairs."""
+    points, command, x, y = [], '', 0, 0
+    pending = []
+    for letter, number in re.findall(r'([MmLlHhVvZz])|(-?\d+(?:\.\d+)?)', path):
+        if letter:
+            command, pending = letter, []
+            continue
+        value = float(number)
+        if command in 'ML':
+            pending.append(value)
+            if len(pending) < 2:
+                continue
+            (x, y), pending = pending, []
+        elif command == 'h':
+            x += value
+        elif command == 'H':
+            x = value
+        elif command == 'v':
+            y += value
+        elif command == 'V':
+            y = value
+        else:
+            raise AssertionError(f'path command {command!r} is not handled')
+        points.append((x, y))
+    return tuple(points)
+
+
+def test_the_icon_is_drawn_from_the_shapes_of_the_favicon():
+    """tools/make_icon.py repeats the favicon by hand; grid, colour, corner and house must still be
+    the same, and docs/icon.png is what the tool draws."""
+    spec = importlib.util.spec_from_file_location('make_icon', ROOT / 'tools' / 'make_icon.py')
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    favicon = ElementTree.parse(ROOT / 'uimmo' / 'web' / 'static' / 'favicon.svg').getroot()
+    square, house = list(favicon)
+    assert favicon.get('viewBox') == f'0 0 {tool.GRID} {tool.GRID}'
+    assert (square.get('rx'), square.get('fill')) == (str(tool.CORNER_RADIUS), tool.BACKGROUND)
+    assert path_points(house.get('d')) == tuple((float(x), float(y)) for x, y in tool.HOUSE)
+    with Image.open(ROOT / 'docs' / 'icon.png') as stored:
+        difference = ImageChops.difference(stored.convert('RGBA'), tool.draw())
+    # scaling down may differ by a shade between Pillow versions, a changed shape differs by far more
+    assert max(high for _, high in difference.getextrema()) <= 16
+
+
+# ── operating guide ──────────────────────────────────────────────────────────
+
+def anchors(markdown: str) -> set:
+    """The anchors GitHub gives the headings of a Markdown text."""
+    found = set()
+    for heading in re.findall(r'(?m)^#{1,6}\s+(.+)$', markdown):
+        kept = re.sub(r'[^\w\- ]', '', heading.strip().lower())
+        found.add(kept.replace(' ', '-'))
+    return found
+
+
+def test_links_into_the_operating_guide_lead_somewhere():
+    """Every link to DEPLOYMENT.md, from the README and inside the guide, names a file or heading that exists."""
+    guide = read('DEPLOYMENT.md')
+    known = anchors(guide)
+    inside = re.findall(r'\]\(#([^)]+)\)', guide)
+    outside = re.findall(r'\]\(DEPLOYMENT\.md#([^)]+)\)', read('README.md'))
+    assert inside and 'DEPLOYMENT.md' in read('README.md')
+    for anchor in inside + outside:
+        assert anchor in known, anchor
+    for target in re.findall(r'\]\((?!#|https?:)([^)#]+)', guide):
+        assert (ROOT / target).exists(), target
+    assert not (ROOT / 'docs' / 'betrieb.md').exists()          # one guide, not two
+
+
+def test_the_operating_guide_names_the_limits_the_code_has():
+    """Numbers an operator sets a reverse proxy by are taken from the code, not from memory."""
+    guide = read('DEPLOYMENT.md')
+    megabytes = http.MAX_UPLOAD_BYTES // (1024 * 1024)
+    assert f'bis {megabytes} MB je Anfrage' in guide and f'client_max_body_size {megabytes}m;' in guide
+    assert f'{app.Handler.timeout} Sekunden lang nichts gelesen' in guide
+    assert f'je Seite bis zu {text.OCR_TIMEOUT} Sekunden' in guide
+    assert f'bis zu\n  {model.TIMEOUT} Sekunden' in guide and f'proxy_read_timeout {model.TIMEOUT}s;' in guide
+    assert f'für {system.THROTTLE_SECONDS} Sekunden gesperrt' in guide
+    assert f'mindestens {system.MIN_PASSWORD_LENGTH} Zeichen' in guide
+    assert f'ersten {text.MAX_PAGES} Seiten' in guide
+    assert (system.THROTTLE_AFTER, system.SESSION_HOURS) == (5, 12)      # "fünf Fehlversuche", "zwölf Stunden"
+    assert 'fünf Fehlversuchen' in guide and 'zwölf Stunden' in guide
+
+
+def test_the_operating_guide_describes_the_container_as_it_is_built():
+    """Port, data directory, health address and demo switch of the guide are those of the image."""
+    guide = read('DEPLOYMENT.md')
+    for needed in (f'-p {PORT}:{PORT}', '/data', http.HEALTH_PATH, 'UIMMO_DEMO=1', 'UIMMO_DATA',
+                   'unraid-template.xml', '/mnt/user/appdata/uimmo', f'proxy_pass http://127.0.0.1:{PORT};'):
+        assert needed in guide, needed
