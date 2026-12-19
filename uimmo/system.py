@@ -125,25 +125,80 @@ def password_problem(password: str) -> str:
 
 # ── login throttle ───────────────────────────────────────────────────────────
 
+# Attempts are counted per user name and scope, never per address: the only address a request
+# carries is a header its sender writes himself, and a count he can reset is no count. The price
+# is that somebody who knows a name can keep it locked; the app is built for the own network.
+#
+# An attempt is counted before its password is compared, under the lock: guesses sent at the same
+# moment get no more than THROTTLE_AFTER comparisons. A success forgets the count.
+
 _throttle_lock = threading.Lock()
-_failures = {}                         # key -> (count, locked until, monotonic seconds)
-THROTTLE_AFTER = 5
-THROTTLE_SECONDS = 30
+_failures = {}                         # key -> [attempts in a row, locked until, last attempt]; monotonic seconds
+THROTTLE_AFTER = 5                     # with the fifth failure in a row the lock begins
+THROTTLE_SECONDS = 30                  # length of the lock; every further failure sets it again
+THROTTLE_FORGET = 900                  # an entry lapses this long after its last attempt or the end of its lock
+THROTTLE_ENTRIES = 10_000              # size limit of the table
 
 
-def login_locked(key: str) -> bool:
+def _throttle_key(username: str, scope: str):
+    """The key failures of this name are counted under, or None for a name no user can have.
+
+    Only valid names get an entry, so a key is short and the table cannot be filled with long texts.
+    ``scope`` is a fixed word of the calling code, never a value from a request."""
+    name = username.strip().lower()
+    return f'{name}|{scope}' if _valid_username(name) else None
+
+
+def _lapsed(entry, moment: float) -> bool:
+    return moment >= max(entry[1], entry[2]) + THROTTLE_FORGET
+
+
+def _make_room(moment: float) -> None:
+    """Drop lapsed entries; if the table is still full, a tenth of it: unlocked entries first, the
+    longest untouched first. Called with the lock held."""
+    for key in [key for key, entry in _failures.items() if _lapsed(entry, moment)]:
+        del _failures[key]
+    surplus = len(_failures) - THROTTLE_ENTRIES + max(1, THROTTLE_ENTRIES // 10)
+    if len(_failures) >= THROTTLE_ENTRIES and surplus > 0:
+        order = sorted(_failures, key=lambda key: (moment < _failures[key][1], _failures[key][2]))
+        for key in order[:surplus]:
+            del _failures[key]
+
+
+def _take_attempt(key: str) -> bool:
+    """Count one attempt for the key. False while the key is locked: then nothing is counted."""
+    moment = time.monotonic()
     with _throttle_lock:
-        count, until = _failures.get(key, (0, 0.0))
-        return count >= THROTTLE_AFTER and time.monotonic() < until
+        entry = _failures.get(key)
+        if entry is not None and _lapsed(entry, moment):
+            del _failures[key]
+            entry = None
+        if entry is not None and moment < entry[1]:
+            return False
+        if entry is None:
+            if len(_failures) >= THROTTLE_ENTRIES:
+                _make_room(moment)
+            entry = _failures[key] = [0, 0.0, moment]
+        entry[0] += 1
+        entry[2] = moment
+        if entry[0] >= THROTTLE_AFTER:
+            entry[1] = moment + THROTTLE_SECONDS
+        return True
 
 
-def _note_login(key: str, ok: bool) -> None:
+def _forget_attempts(key: str) -> None:
     with _throttle_lock:
-        if ok:
-            _failures.pop(key, None)
-            return
-        count, _ = _failures.get(key, (0, 0.0))
-        _failures[key] = (count + 1, time.monotonic() + THROTTLE_SECONDS)
+        _failures.pop(key, None)
+
+
+def login_locked(username: str, scope: str = '') -> bool:
+    """Whether attempts for this name are refused at the moment."""
+    key = _throttle_key(username, scope)
+    if key is None:
+        return False
+    with _throttle_lock:
+        entry = _failures.get(key)
+        return entry is not None and time.monotonic() < entry[1]
 
 
 # ── users ────────────────────────────────────────────────────────────────────
@@ -222,15 +277,19 @@ def delete_user(user_id: int) -> None:
         con.execute('DELETE FROM Users WHERE ID = ?', (user_id,))
 
 
-def verify_login(username: str, password: str, origin: str = ''):
-    """The user row for a correct name and password, else None. Counts failures per name and origin."""
-    key = f'{username.strip().lower()}|{origin}'
-    if login_locked(key):
+def verify_login(username: str, password: str, scope: str = ''):
+    """The user row for a correct name and password, else None - also while the name is locked.
+
+    Failures are counted per name and ``scope``. The scope keeps purposes apart (the login, the
+    change of the own password) and is a fixed word of the caller, never a value from a request."""
+    key = _throttle_key(username, scope)
+    if key is None or not _take_attempt(key):
         return None
     with _connect() as con:
         row = con.execute('SELECT * FROM Users WHERE UserName = ? AND IsActive = 1', (username.strip(),)).fetchone()
     ok = check_password(password, row['PasswordHash'] if row else _DUMMY_HASH) and row is not None
-    _note_login(key, ok)
+    if ok:
+        _forget_attempts(key)
     return dict(row) if ok else None
 
 

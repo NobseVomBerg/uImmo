@@ -38,11 +38,10 @@ def login_form(req: Request):
 @route('POST', '/login', auth=False, client=False)
 def login(req: Request):
     username, password = req.f('username'), req.form.get('password', [''])[-1]
-    origin = req.headers.get('X-Forwarded-For') or ''
-    if system.login_locked(f'{username.lower()}|{origin}'):
+    if system.login_locked(username):
         return _login_page(req, {'username': username},
                            t('Zu viele Fehlversuche. Bitte eine halbe Minute warten.'), 429)
-    user = system.verify_login(username, password, origin)
+    user = system.verify_login(username, password)
     if user is None:
         return _login_page(req, {'username': username}, t('Benutzername oder Passwort stimmen nicht.'), 401)
     token = system.create_session(user)

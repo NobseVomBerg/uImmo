@@ -170,9 +170,11 @@ Zugriff von außerhalb des eigenen Netzes gehört ein Reverse-Proxy mit HTTPS da
 - **Zeitgrenzen:** Der Server schließt eine Verbindung, auf der 120 Sekunden lang nichts gelesen oder gesendet
   wird. Das Lesen eines Scans kann je Seite bis zu 120 Sekunden dauern, eine Anfrage an ein Modell bis zu
   300 Sekunden; so lange darf der Proxy die Antwort nicht abbrechen (nginx: `proxy_read_timeout`).
-- **Anmeldung:** Nach fünf Fehlversuchen in Folge ist ein Benutzername für 30 Sekunden gesperrt. Gezählt wird
-  je Benutzername und, wenn ein Proxy `X-Forwarded-For` setzt, je Adresse daraus. Ein Neustart hebt die Sperre
-  auf.
+- **Anmeldung:** Nach fünf Fehlversuchen in Folge ist ein Benutzername für 30 Sekunden gesperrt; jeder weitere
+  Fehlversuch sperrt ihn erneut. Gezählt wird je Benutzername, nicht je Absenderadresse (hinter einem Proxy
+  teilen sich ohnehin alle dieselbe, und `X-Forwarded-For` kann jeder Absender frei setzen). Wer einen
+  Benutzernamen kennt, kann dessen Anmeldung so blockieren, solange er weiter rät. Eine Viertelstunde ohne
+  Versuch oder ein Neustart vergisst die Fehlversuche.
 - **Sitzungen** enden zwölf Stunden nach der letzten Anfrage.
 
 Beispiel für nginx:

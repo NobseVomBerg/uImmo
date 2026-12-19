@@ -86,7 +86,11 @@ Jede Anfrage läuft durch `process`. Dort stehen die Regeln, nicht in den Seiten
 | Fehler | `ValidationError` wird zur Meldung auf der Herkunftsseite; alles andere wird protokolliert und mit einem festen Satz beantwortet |
 
 Sitzungen: Zufallstoken im Cookie (`HttpOnly`, `SameSite=Lax`, `Secure` hinter HTTPS), in der Datenbank nur
-dessen SHA-256. Passwörter als scrypt-Hash. Fünf Fehlversuche sperren die Anmeldung für 30 Sekunden.
+dessen SHA-256. Passwörter als scrypt-Hash. Fünf Fehlversuche in Folge sperren einen Benutzernamen für
+30 Sekunden (`system.verify_login`). Gezählt wird je Name, nie je Absenderadresse: Die einzige Adresse, die
+eine Anfrage mitbringt, ist ein Kopf, den der Absender selbst schreibt. Der Versuch wird gezählt, bevor das
+Passwort verglichen wird; Namen, die es nicht geben kann, bekommen keinen Eintrag, und die Tabelle der
+Fehlversuche ist begrenzt (`tests/test_login_throttle.py`).
 
 ## Ausgabe und XSS
 

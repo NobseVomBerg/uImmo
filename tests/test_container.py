@@ -276,6 +276,7 @@ def test_the_operating_guide_names_the_limits_the_code_has():
     assert f'ersten {text.MAX_PAGES} Seiten' in guide
     assert (system.THROTTLE_AFTER, system.SESSION_HOURS) == (5, 12)      # "fünf Fehlversuche", "zwölf Stunden"
     assert 'fünf Fehlversuchen' in guide and 'zwölf Stunden' in guide
+    assert system.THROTTLE_FORGET == 15 * 60 and 'Eine Viertelstunde ohne\n  Versuch' in guide
 
 
 def test_the_operating_guide_describes_the_container_as_it_is_built():
