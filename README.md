@@ -1,5 +1,11 @@
 # uImmo
 
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)](requirements.txt)
+[![SQLite](https://img.shields.io/badge/Datenbank-SQLite-003b57)](docs/datenmodell.md)
+[![Selbst gehostet](https://img.shields.io/badge/Betrieb-selbst_gehostet-2e7d32)](docs/betrieb.md)
+[![Oberfläche: Deutsch](https://img.shields.io/badge/Oberfl%C3%A4che-Deutsch-555555)](docs/funktionen.md)
+
 Selbst gehostete Immobilienverwaltung für das eigene Netz: Objekte und Einheiten, Kontakte, Mietverträge,
 Bankkonten mit Kontoauszug-Import, Buchungen mit Vorschlägen, Belege mit Erkennung, Bilder und die
 Nebenkostenabrechnung als PDF. Mehrere Benutzer, mehrere Kunden (Mandanten) mit getrenntem Bestand.
@@ -94,8 +100,9 @@ deiner Version ebenfalls unter der AGPL verfügbar machen. Die Seite *Einstellun
 und Quelle.
 
 Eine kommerzielle Lizenz ohne AGPL-Pflichten ist auf Anfrage erhältlich (Kontakt im Kopf jeder Quelldatei).
-Für Beiträge von außen gibt es noch kein Contributor License Agreement wie bei uBuchhaltung; bitte vor einem
-Pull Request ein Issue eröffnen.
+
+Beiträge (Pull Requests) brauchen die Zustimmung zum Contributor License Agreement, je Pull Request per
+Kommentar – siehe [`CONTRIBUTING.md`](CONTRIBUTING.md) und [`CLA.md`](CLA.md).
 
 ## Grenzen
 

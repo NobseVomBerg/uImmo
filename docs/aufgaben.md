@@ -58,8 +58,9 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Die SQL-Konsole trennt Lesen und Schreiben, hat aber keine Zeitgrenze und keinen Schutz gegen sehr große
   Abfragen.
 - Löschkonzept für personenbezogene Daten ausgezogener Mieter (DSGVO): Fristen, Sperren, Löschen.
-- Beiträge von außen: Contributor License Agreement und Prüfung je Pull Request wie bei uBuchhaltung (`CLA.md`,
-  `CONTRIBUTING.md`, Workflows). Ohne CLA lässt sich ein fremder Beitrag nicht kommerziell mitlizenzieren.
+- Beiträge von außen: Die Zustimmung zum CLA wird je Pull Request von Hand geprüft. Die automatische Prüfung
+  von uBuchhaltung (Workflows `cla.yml` und `cla-trigger.yml`, `tools/cla_check.py` samt Tests) ist noch nicht
+  übernommen; ebenso fehlt ein Test-Workflow, der bei jedem Push läuft.
 - Herkunft übernommener Bausteine (alle vom selben Rechteinhaber): aus uBuchhaltung `importers/safe_xml.py`,
   `web/multipart.py` und die Logik von `importers/camt.py`; aus uEinkommensteuer `receipts/model.py`.
 
