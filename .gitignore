@@ -1,6 +1,19 @@
-# Claude Code – lokale, maschinenspezifische Einstellungen
+# Runtime data: databases, uploaded files, test runs
+data/
+
+# Claude Code: machine-specific settings
 .claude/settings.local.json
 
-# Windows
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# IDE and OS
+.vscode/
+.idea/
 Thumbs.db
 desktop.ini
+.DS_Store

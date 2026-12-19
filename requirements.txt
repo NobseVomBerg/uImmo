@@ -1,0 +1,14 @@
+# Runtime dependencies of uImmo.
+#
+# The web server, the database layer, the statement importers, the PDF writer and the
+# settlement engine run on the Python standard library alone. Two packages are needed
+# for files that users upload:
+#   pdfplumber - text of PDF receipts (pulls pdfminer.six and pypdfium2)
+#   Pillow     - thumbnails of pictures
+# Without them the app still starts; receipts are then stored unread and pictures
+# without thumbnails.
+#
+# Install:  pip install -r requirements.txt
+
+pdfplumber>=0.11.0
+Pillow>=10.0
