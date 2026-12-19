@@ -1,0 +1,388 @@
+"""Tables of a client database.
+
+Naming: tables and columns in PascalCase, keys ``ID`` and ``<Table singular>ID``. Money is an
+INTEGER in cents and its column ends in ``Cents``. Dates are TEXT ``YYYY-MM-DD``; an open end
+is NULL. ``docs/datenmodell.md`` explains what each table is for.
+
+A change to this file needs a new entry in ``MIGRATIONS`` and ``SCHEMA_VERSION`` + 1 in
+``uimmo/version.py``. A fresh database runs ``SCHEMA`` and is stamped with the current version;
+an older one runs the migrations it has not seen.
+"""
+
+SCHEMA = """
+CREATE TABLE Settings (
+    Key TEXT PRIMARY KEY,
+    Value TEXT NOT NULL
+);
+
+CREATE TABLE Properties (
+    ID INTEGER PRIMARY KEY,
+    ParentID INTEGER REFERENCES Properties(ID) ON DELETE RESTRICT,
+    OwnershipType TEXT NOT NULL CHECK (OwnershipType IN ('Sole', 'Condominium', 'Unit')),
+    ObjectType TEXT NOT NULL DEFAULT 'Building',
+    Abbreviation TEXT NOT NULL,
+    Name TEXT NOT NULL DEFAULT '',
+    Street TEXT NOT NULL DEFAULT '',
+    PostalCode TEXT NOT NULL DEFAULT '',
+    City TEXT NOT NULL DEFAULT '',
+    Country TEXT NOT NULL DEFAULT 'Deutschland',
+    Location TEXT NOT NULL DEFAULT '',
+    LandArea REAL,
+    LivingArea REAL,
+    UsableArea REAL,
+    Share INTEGER,
+    ShareTotal INTEGER NOT NULL DEFAULT 10000,
+    Rooms REAL,
+    ConstructionYear INTEGER,
+    Notes TEXT NOT NULL DEFAULT '',
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL,
+    CHECK ((OwnershipType = 'Unit') = (ParentID IS NOT NULL))
+);
+CREATE INDEX PropertiesParent ON Properties(ParentID);
+
+CREATE TABLE Contacts (
+    ID INTEGER PRIMARY KEY,
+    ContactType TEXT NOT NULL DEFAULT 'Person' CHECK (ContactType IN ('Person', 'Company')),
+    Salutation TEXT NOT NULL DEFAULT '',
+    FirstName TEXT NOT NULL DEFAULT '',
+    LastName TEXT NOT NULL DEFAULT '',
+    Company TEXT NOT NULL DEFAULT '',
+    AddressExtra TEXT NOT NULL DEFAULT '',
+    Street TEXT NOT NULL DEFAULT '',
+    PostalCode TEXT NOT NULL DEFAULT '',
+    City TEXT NOT NULL DEFAULT '',
+    Country TEXT NOT NULL DEFAULT 'Deutschland',
+    Email TEXT NOT NULL DEFAULT '',
+    Phone TEXT NOT NULL DEFAULT '',
+    IsOwner INTEGER NOT NULL DEFAULT 0,
+    IsTenant INTEGER NOT NULL DEFAULT 0,
+    IsSupplier INTEGER NOT NULL DEFAULT 0,
+    MatchText TEXT NOT NULL DEFAULT '',
+    Notes TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL
+);
+
+CREATE TABLE ContactBankAccounts (
+    ID INTEGER PRIMARY KEY,
+    ContactID INTEGER NOT NULL REFERENCES Contacts(ID) ON DELETE CASCADE,
+    IBAN TEXT NOT NULL,
+    Holder TEXT NOT NULL DEFAULT '',
+    UNIQUE (ContactID, IBAN)
+);
+CREATE INDEX ContactBankAccountsIban ON ContactBankAccounts(IBAN);
+
+CREATE TABLE Ownerships (
+    ID INTEGER PRIMARY KEY,
+    PropertyID INTEGER NOT NULL REFERENCES Properties(ID) ON DELETE CASCADE,
+    ContactID INTEGER NOT NULL REFERENCES Contacts(ID) ON DELETE RESTRICT,
+    ShareNumerator INTEGER NOT NULL DEFAULT 1,
+    ShareDenominator INTEGER NOT NULL DEFAULT 1,
+    FromDate TEXT,
+    ToDate TEXT,
+    Notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX OwnershipsProperty ON Ownerships(PropertyID);
+CREATE INDEX OwnershipsContact ON Ownerships(ContactID);
+
+CREATE TABLE Leases (
+    ID INTEGER PRIMARY KEY,
+    PropertyID INTEGER NOT NULL REFERENCES Properties(ID) ON DELETE RESTRICT,
+    Reference TEXT NOT NULL DEFAULT '',
+    StartDate TEXT NOT NULL,
+    EndDate TEXT,
+    DepositCents INTEGER NOT NULL DEFAULT 0,
+    PaymentDay INTEGER NOT NULL DEFAULT 3,
+    Notes TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX LeasesProperty ON Leases(PropertyID);
+
+CREATE TABLE LeaseTenants (
+    LeaseID INTEGER NOT NULL REFERENCES Leases(ID) ON DELETE CASCADE,
+    ContactID INTEGER NOT NULL REFERENCES Contacts(ID) ON DELETE RESTRICT,
+    IsPrimary INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (LeaseID, ContactID)
+);
+CREATE INDEX LeaseTenantsContact ON LeaseTenants(ContactID);
+
+CREATE TABLE LeaseTerms (
+    ID INTEGER PRIMARY KEY,
+    LeaseID INTEGER NOT NULL REFERENCES Leases(ID) ON DELETE CASCADE,
+    ValidFrom TEXT NOT NULL,
+    ColdRentCents INTEGER NOT NULL DEFAULT 0,
+    OperatingAdvanceCents INTEGER NOT NULL DEFAULT 0,
+    HeatingAdvanceCents INTEGER NOT NULL DEFAULT 0,
+    OtherCents INTEGER NOT NULL DEFAULT 0,
+    Persons INTEGER NOT NULL DEFAULT 1,
+    Notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (LeaseID, ValidFrom)
+);
+
+CREATE TABLE BankAccounts (
+    ID INTEGER PRIMARY KEY,
+    Name TEXT NOT NULL,
+    IBAN TEXT NOT NULL DEFAULT '',
+    BIC TEXT NOT NULL DEFAULT '',
+    BankName TEXT NOT NULL DEFAULT '',
+    Holder TEXT NOT NULL DEFAULT '',
+    AccountType TEXT NOT NULL DEFAULT 'Giro',
+    OpeningBalanceCents INTEGER NOT NULL DEFAULT 0,
+    OpeningDate TEXT,
+    Notes TEXT NOT NULL DEFAULT '',
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL
+);
+
+CREATE TABLE BankAccountLinks (
+    BankAccountID INTEGER NOT NULL REFERENCES BankAccounts(ID) ON DELETE CASCADE,
+    EntityType TEXT NOT NULL,
+    EntityID INTEGER NOT NULL,
+    PRIMARY KEY (BankAccountID, EntityType, EntityID)
+);
+CREATE INDEX BankAccountLinksEntity ON BankAccountLinks(EntityType, EntityID);
+
+CREATE TABLE Imports (
+    ID INTEGER PRIMARY KEY,
+    BankAccountID INTEGER NOT NULL REFERENCES BankAccounts(ID) ON DELETE CASCADE,
+    FileName TEXT NOT NULL DEFAULT '',
+    Format TEXT NOT NULL DEFAULT '',
+    ImportedAt TEXT NOT NULL,
+    ImportedBy TEXT NOT NULL DEFAULT '',
+    RowCount INTEGER NOT NULL DEFAULT 0,
+    DuplicateCount INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE BankTransactions (
+    ID INTEGER PRIMARY KEY,
+    BankAccountID INTEGER NOT NULL REFERENCES BankAccounts(ID) ON DELETE RESTRICT,
+    ImportID INTEGER REFERENCES Imports(ID) ON DELETE SET NULL,
+    BookingDate TEXT NOT NULL,
+    ValueDate TEXT,
+    AmountCents INTEGER NOT NULL,
+    CounterpartyName TEXT NOT NULL DEFAULT '',
+    CounterpartyIBAN TEXT NOT NULL DEFAULT '',
+    Purpose TEXT NOT NULL DEFAULT '',
+    EndToEndID TEXT NOT NULL DEFAULT '',
+    MandateRef TEXT NOT NULL DEFAULT '',
+    CreditorID TEXT NOT NULL DEFAULT '',
+    BankRef TEXT NOT NULL DEFAULT '',
+    DedupKey TEXT NOT NULL UNIQUE,
+    Status TEXT NOT NULL DEFAULT 'open' CHECK (Status IN ('open', 'booked', 'ignored')),
+    Notes TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX BankTransactionsDate ON BankTransactions(BookingDate);
+CREATE INDEX BankTransactionsAccount ON BankTransactions(BankAccountID, BookingDate);
+CREATE INDEX BankTransactionsIban ON BankTransactions(CounterpartyIBAN);
+
+CREATE TABLE CostTypes (
+    ID INTEGER PRIMARY KEY,
+    Code TEXT NOT NULL UNIQUE,
+    Name TEXT NOT NULL,
+    Kind TEXT NOT NULL CHECK (Kind IN ('income', 'expense', 'neutral')),
+    CostGroup TEXT NOT NULL DEFAULT 'other',
+    IsAllocatable INTEGER NOT NULL DEFAULT 0,
+    AllocationKey TEXT NOT NULL DEFAULT 'living_area',
+    MeterType TEXT NOT NULL DEFAULT '',
+    BetrKVNo INTEGER,
+    Keywords TEXT NOT NULL DEFAULT '',
+    SortOrder INTEGER NOT NULL DEFAULT 0,
+    IsActive INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE PropertyCostKeys (
+    PropertyID INTEGER NOT NULL REFERENCES Properties(ID) ON DELETE CASCADE,
+    CostTypeID INTEGER NOT NULL REFERENCES CostTypes(ID) ON DELETE CASCADE,
+    AllocationKey TEXT NOT NULL,
+    MeterType TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (PropertyID, CostTypeID)
+);
+
+CREATE TABLE Bookings (
+    ID INTEGER PRIMARY KEY,
+    TransactionID INTEGER REFERENCES BankTransactions(ID) ON DELETE CASCADE,
+    BookingDate TEXT NOT NULL,
+    AmountCents INTEGER NOT NULL,
+    CostTypeID INTEGER NOT NULL REFERENCES CostTypes(ID) ON DELETE RESTRICT,
+    PropertyID INTEGER REFERENCES Properties(ID) ON DELETE RESTRICT,
+    LeaseID INTEGER REFERENCES Leases(ID) ON DELETE RESTRICT,
+    ContactID INTEGER REFERENCES Contacts(ID) ON DELETE SET NULL,
+    Text TEXT NOT NULL DEFAULT '',
+    PeriodFrom TEXT,
+    PeriodTo TEXT,
+    LaborCents INTEGER NOT NULL DEFAULT 0,
+    Source TEXT NOT NULL DEFAULT 'manual',
+    CreatedAt TEXT NOT NULL,
+    CreatedBy TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX BookingsTransaction ON Bookings(TransactionID);
+CREATE INDEX BookingsProperty ON Bookings(PropertyID, PeriodFrom);
+CREATE INDEX BookingsLease ON Bookings(LeaseID, PeriodFrom);
+CREATE INDEX BookingsCostType ON Bookings(CostTypeID);
+
+CREATE TABLE BookingRules (
+    ID INTEGER PRIMARY KEY,
+    Name TEXT NOT NULL DEFAULT '',
+    MatchIBAN TEXT NOT NULL DEFAULT '',
+    MatchName TEXT NOT NULL DEFAULT '',
+    MatchPurpose TEXT NOT NULL DEFAULT '',
+    Direction TEXT NOT NULL DEFAULT 'any' CHECK (Direction IN ('in', 'out', 'any')),
+    CostTypeID INTEGER NOT NULL REFERENCES CostTypes(ID) ON DELETE CASCADE,
+    PropertyID INTEGER REFERENCES Properties(ID) ON DELETE CASCADE,
+    LeaseID INTEGER REFERENCES Leases(ID) ON DELETE CASCADE,
+    ContactID INTEGER REFERENCES Contacts(ID) ON DELETE SET NULL,
+    HitCount INTEGER NOT NULL DEFAULT 0,
+    IsLearned INTEGER NOT NULL DEFAULT 0,
+    IsActive INTEGER NOT NULL DEFAULT 1,
+    CreatedAt TEXT NOT NULL
+);
+
+CREATE TABLE Documents (
+    ID INTEGER PRIMARY KEY,
+    DocumentTypes TEXT NOT NULL DEFAULT 'other',
+    BaseType TEXT NOT NULL DEFAULT 'basic' CHECK (BaseType IN ('basic', 'voucher')),
+    CostBearer TEXT NOT NULL DEFAULT '',
+    DocumentDate TEXT NOT NULL,
+    FileName TEXT NOT NULL DEFAULT '',
+    OriginalName TEXT NOT NULL DEFAULT '',
+    MimeType TEXT NOT NULL DEFAULT '',
+    SizeBytes INTEGER NOT NULL DEFAULT 0,
+    Sha256 TEXT NOT NULL DEFAULT '',
+    Description TEXT NOT NULL DEFAULT '',
+    AmountCents INTEGER,
+    InvoiceNumber TEXT NOT NULL DEFAULT '',
+    CounterpartyName TEXT NOT NULL DEFAULT '',
+    CounterpartyIBAN TEXT NOT NULL DEFAULT '',
+    ContactID INTEGER REFERENCES Contacts(ID) ON DELETE SET NULL,
+    CostTypeID INTEGER REFERENCES CostTypes(ID) ON DELETE SET NULL,
+    PropertyID INTEGER REFERENCES Properties(ID) ON DELETE SET NULL,
+    PeriodFrom TEXT,
+    PeriodTo TEXT,
+    LaborCents INTEGER NOT NULL DEFAULT 0,
+    Status TEXT NOT NULL DEFAULT 'new' CHECK (Status IN ('new', 'read', 'confirmed')),
+    ReadAt TEXT,
+    ReadBy TEXT NOT NULL DEFAULT '',
+    Reading TEXT NOT NULL DEFAULT '',
+    UploadedAt TEXT NOT NULL,
+    UploadedBy TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX DocumentsDate ON Documents(DocumentDate);
+CREATE INDEX DocumentsSha ON Documents(Sha256);
+
+CREATE TABLE DocumentTexts (
+    DocumentID INTEGER PRIMARY KEY REFERENCES Documents(ID) ON DELETE CASCADE,
+    Text TEXT NOT NULL
+);
+
+CREATE TABLE DocumentLinks (
+    DocumentID INTEGER NOT NULL REFERENCES Documents(ID) ON DELETE CASCADE,
+    EntityType TEXT NOT NULL,
+    EntityID INTEGER NOT NULL,
+    PRIMARY KEY (DocumentID, EntityType, EntityID)
+);
+CREATE INDEX DocumentLinksEntity ON DocumentLinks(EntityType, EntityID);
+
+CREATE TABLE Pictures (
+    ID INTEGER PRIMARY KEY,
+    PictureType TEXT NOT NULL DEFAULT 'other',
+    PictureDate TEXT NOT NULL,
+    FileName TEXT NOT NULL DEFAULT '',
+    OriginalName TEXT NOT NULL DEFAULT '',
+    MimeType TEXT NOT NULL DEFAULT '',
+    SizeBytes INTEGER NOT NULL DEFAULT 0,
+    Sha256 TEXT NOT NULL DEFAULT '',
+    Width INTEGER,
+    Height INTEGER,
+    Description TEXT NOT NULL DEFAULT '',
+    UploadedAt TEXT NOT NULL,
+    UploadedBy TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE PictureLinks (
+    PictureID INTEGER NOT NULL REFERENCES Pictures(ID) ON DELETE CASCADE,
+    EntityType TEXT NOT NULL,
+    EntityID INTEGER NOT NULL,
+    PRIMARY KEY (PictureID, EntityType, EntityID)
+);
+CREATE INDEX PictureLinksEntity ON PictureLinks(EntityType, EntityID);
+
+CREATE TABLE Meters (
+    ID INTEGER PRIMARY KEY,
+    PropertyID INTEGER NOT NULL REFERENCES Properties(ID) ON DELETE CASCADE,
+    MeterType TEXT NOT NULL,
+    Number TEXT NOT NULL DEFAULT '',
+    Notes TEXT NOT NULL DEFAULT '',
+    IsActive INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX MetersProperty ON Meters(PropertyID);
+
+CREATE TABLE MeterReadings (
+    ID INTEGER PRIMARY KEY,
+    MeterID INTEGER NOT NULL REFERENCES Meters(ID) ON DELETE CASCADE,
+    ReadingDate TEXT NOT NULL,
+    Value REAL NOT NULL,
+    Notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (MeterID, ReadingDate)
+);
+
+CREATE TABLE Settlements (
+    ID INTEGER PRIMARY KEY,
+    Kind TEXT NOT NULL DEFAULT 'operating',
+    PropertyID INTEGER NOT NULL REFERENCES Properties(ID) ON DELETE RESTRICT,
+    PeriodFrom TEXT NOT NULL,
+    PeriodTo TEXT NOT NULL,
+    Title TEXT NOT NULL DEFAULT '',
+    Status TEXT NOT NULL DEFAULT 'draft' CHECK (Status IN ('draft', 'final')),
+    AdvanceMode TEXT NOT NULL DEFAULT 'paid' CHECK (AdvanceMode IN ('paid', 'agreed')),
+    Notes TEXT NOT NULL DEFAULT '',
+    Snapshot TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL,
+    FinalizedAt TEXT
+);
+
+CREATE TABLE SettlementItems (
+    ID INTEGER PRIMARY KEY,
+    SettlementID INTEGER NOT NULL REFERENCES Settlements(ID) ON DELETE CASCADE,
+    CostTypeID INTEGER NOT NULL REFERENCES CostTypes(ID) ON DELETE RESTRICT,
+    UnitID INTEGER REFERENCES Properties(ID) ON DELETE RESTRICT,
+    Label TEXT NOT NULL DEFAULT '',
+    AmountCents INTEGER NOT NULL DEFAULT 0,
+    BookedCents INTEGER NOT NULL DEFAULT 0,
+    AllocationKey TEXT NOT NULL DEFAULT 'living_area',
+    MeterType TEXT NOT NULL DEFAULT '',
+    LaborCents INTEGER NOT NULL DEFAULT 0,
+    IsIncluded INTEGER NOT NULL DEFAULT 1,
+    IsManual INTEGER NOT NULL DEFAULT 0,
+    SortOrder INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX SettlementItemsSettlement ON SettlementItems(SettlementID);
+
+CREATE TABLE SettlementResults (
+    ID INTEGER PRIMARY KEY,
+    SettlementID INTEGER NOT NULL REFERENCES Settlements(ID) ON DELETE CASCADE,
+    UnitID INTEGER NOT NULL REFERENCES Properties(ID) ON DELETE RESTRICT,
+    LeaseID INTEGER REFERENCES Leases(ID) ON DELETE RESTRICT,
+    DocumentID INTEGER REFERENCES Documents(ID) ON DELETE SET NULL,
+    OccupiedFrom TEXT NOT NULL,
+    OccupiedTo TEXT NOT NULL,
+    Days INTEGER NOT NULL DEFAULT 0,
+    CostCents INTEGER NOT NULL DEFAULT 0,
+    AdvanceCents INTEGER NOT NULL DEFAULT 0,
+    BalanceCents INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX SettlementResultsSettlement ON SettlementResults(SettlementID);
+
+CREATE TABLE ChangeLog (
+    ID INTEGER PRIMARY KEY,
+    ChangedAt TEXT NOT NULL,
+    UserName TEXT NOT NULL DEFAULT '',
+    Action TEXT NOT NULL,
+    Entity TEXT NOT NULL,
+    EntityID INTEGER,
+    Details TEXT NOT NULL DEFAULT ''
+);
+"""
+
+#: ``{version: SQL}`` - what turns a database of ``version - 1`` into ``version``.
+MIGRATIONS = {}
