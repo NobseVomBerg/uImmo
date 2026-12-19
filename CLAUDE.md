@@ -1,0 +1,58 @@
+# uImmo – Hinweise für Claude Code
+
+Selbst gehostete Immobilienverwaltung: Python-Standardbibliothek (`http.server`, kein Framework), SQLite je
+Kunde, serverseitig erzeugtes HTML, ein Stylesheet (`uimmo/web/static/immo.css`), ein Skript (`app.js`).
+Aufbau und Regeln: `docs/architektur.md`. Datenmodell: `docs/datenmodell.md`. Offene Aufgaben:
+`docs/aufgaben.md` (Erledigtes löschen, Historie = `git log`). Die ursprüngliche `todo.md` ist das Lastenheft
+und bleibt unverändert; was daraus wurde, steht in `docs/konzept.md`.
+
+Entwicklungsserver: `python main.py --demo` (Port 8090, darf jederzeit beendet und neu gestartet werden).
+Tests: `python -m pytest`.
+
+## Arbeitsregeln
+
+- Der Owner wird geduzt.
+- Sprachen: Code, Kommentare, Docstrings, Tabellen und Spalten englisch (Tabellen und Spalten PascalCase).
+  Oberfläche, Meldungen, Dokumentation und Commits deutsch.
+- Commits nur im Hauptthread, Format `typ(bereich): deutsche Kurzbeschreibung`.
+- Aufgaben für Sonnet und Haiku gehen an nanobot (siehe globale CLAUDE.md). Der Auftrag steht für sich allein
+  (Ziel, absolute Pfade, was zurückkommen soll); lange Aufträge in eine Datei schreiben und nanobot die Datei
+  lesen lassen. Rollen und Aufbau eines Auftrags: `docs/agenten.md`. Berichte nachprüfen, vor allem „alle Tests grün“.
+- Testdaten sind erfunden. IBANs mit `util.make_iban`.
+
+## Grundregeln für jede Änderung
+
+**Geld und Daten**
+- Beträge sind ganze Cent (`…Cents`). Text ↔ Cent nur über `uimmo/money.py`, nie `float`.
+- Verteilen nur über `money.allocate`: Die Teile ergeben immer die Summe.
+- Nichts still falsch: Was sich nicht sicher lesen oder zuordnen lässt, bleibt leer und wird gemeldet. Ein
+  Vorschlag bucht nie von selbst.
+- Mehrere Schreibschritte in `with db.tx():`. SQL immer parametrisiert; Tabellen- und Spaltennamen nie aus
+  einer Anfrage.
+- Schemaänderung: Eintrag in `db/schema.MIGRATIONS`, `SCHEMA_VERSION` + 1.
+
+**HTTP und Ausgabe**
+- Alles läuft durch `web/http.process`. Aktionen mit Seiteneffekt sind POST; keine GET-Route ändert Daten.
+- HTML nur über `web/html.tag`; kein von Hand verkettetes HTML. Kein Inline-JavaScript, keine Event-Attribute,
+  keine `style`-Attribute (die Content-Security-Policy verbietet sie). Verhalten über `data-`Attribute in
+  `static/app.js`, dort Werte nur mit `textContent`.
+- IDs aus Anfragen über `req.q_id` und `req.f_id`. Dateipfade bestimmt der Server (`files.path_of`).
+- Fehler, die der Nutzer beheben kann: `ValidationError` mit deutschem Satz. Nie Ausnahmetext oder Serverpfad
+  in einer Antwort.
+- Jeder neue Upload-Weg braucht Positivliste, Kennbyte-Prüfung und Größengrenze (`max_body`).
+
+**Oberfläche**
+- Styles nur in `immo.css`, vorhandene Klassen wiederverwenden. CSS oder JS geändert: Version in
+  `uimmo/version.py` erhöhen (lange gecacht).
+- Texte kurz. Keine Rechts- oder Steuerberatung, keine Zusicherungen.
+
+**Vorschläge und Erkennung**
+- Messlatte ist `tests/test_demo_flow.py`: Kein als sicher eingestufter Vorschlag darf falsch sein. Nach jeder
+  Änderung an `suggest.py`, `banking._learn` oder `receipts/` `python -m uimmo.demo --data <neuer Ordner>`
+  laufen lassen und die Auswertung ansehen.
+
+## Tests
+
+- Kein Test schreibt ins echte `data/` (`tests/conftest.py` lenkt um). Feste Daten statt „heute“.
+- Ein neuer Fehlfall bekommt zuerst einen Test, dann die Behebung.
+- Web-Tests rufen `http.process` direkt auf (`tests/web_client.py`), nur `test_web_server.py` startet einen Server.

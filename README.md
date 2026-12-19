@@ -1,0 +1,97 @@
+# uImmo
+
+Selbst gehostete Immobilienverwaltung für das eigene Netz: Objekte und Einheiten, Kontakte, Mietverträge,
+Bankkonten mit Kontoauszug-Import, Buchungen mit Vorschlägen, Belege mit Erkennung, Bilder und die
+Nebenkostenabrechnung als PDF. Mehrere Benutzer, mehrere Kunden (Mandanten) mit getrenntem Bestand.
+
+Python-Standardbibliothek (`http.server`, `sqlite3`), serverseitig erzeugtes HTML, ein Stylesheet, ein Skript.
+Kein Framework, keine Cloud.
+
+## Schnellstart
+
+```
+pip install -r requirements.txt
+python main.py --demo
+```
+
+Danach <http://localhost:8090/> öffnen. `--demo` legt beim ersten Start den Kunden „Demo Immobilien“ und den
+Benutzer `demo` an; das Passwort steht in [uimmo/demo/__init__.py](uimmo/demo/__init__.py). Ohne `--demo`
+richtet die erste Seite den Administrator und den ersten Kunden ein.
+
+| Option | Bedeutung |
+|---|---|
+| `--port 8090` | Port des Servers |
+| `--host 0.0.0.0` | im ganzen LAN erreichbar (Standard: nur dieser Rechner) |
+| `--data DIR` | Datenverzeichnis (Standard `./data`, auch über die Umgebungsvariable `UIMMO_DATA`) |
+| `--demo` | Demodaten anlegen, falls sie fehlen |
+
+Betrieb im Container, Sicherung und HTTPS: [docs/betrieb.md](docs/betrieb.md).
+
+## Was die Demo zeigt
+
+Die Demodaten sind erfunden und auf jedem Rechner gleich: ein Mehrfamilienhaus mit vier Wohnungen und Garage,
+eine vermietete Eigentumswohnung in einer WEG, sieben Mietverträge, zehn Dienstleister, 308 Kontobewegungen von
+Januar 2025 bis November 2026 und zehn Belege als PDF.
+
+- **2025 ist durchgebucht.** Der Testablauf hat die Kontoauszüge importiert, die Belege gelesen und jede
+  Bewegung gebucht: 140 über einen als sicher eingestuften Vorschlag, 21 über einen bestätigten Vorschlag,
+  eine von Hand. Unter *Abrechnungen* liegt die Nebenkostenabrechnung 2025 als Entwurf, mit Mieterwechsel,
+  Leerstand und Umlage nach Wasserverbrauch.
+- **2026 ist offen.** Unter *Buchungen* stehen 146 offene Bewegungen mit ihren Vorschlägen, unter *Belege* drei
+  gelesene, noch nicht bestätigte Belege. Hier lässt sich alles ausprobieren.
+
+`python -m uimmo.demo --data <Ordner>` baut die Demo in einen frischen Ordner und druckt die Auswertung.
+
+## Überblick
+
+| Seite | Inhalt |
+|---|---|
+| Übersicht | Offene Bewegungen und Belege, Mietrückstände, Einnahmen und Ausgaben, Stand der Abrechnungen |
+| Objekte | Ganze Objekte (Alleineigentum, WEG) und ihre Einheiten, Eigentümer, Konten, Bilder, Dokumente |
+| Kontakte | Eigentümer, Mieter, Dienstleister mit Bankverbindungen |
+| Mietverträge | Mieter, Miethöhe im Zeitverlauf, Mieterkonto (Soll gegen Ist) |
+| Konten | Bankkonten mit Saldo und Verknüpfungen |
+| Buchungen | Kontobewegungen mit Vorschlägen, Aufteilung, Journal, Import (CAMT, CSV), Regeln |
+| Belege | Dokumente mit Erkennung, Fundstellen und passenden Kontobewegungen |
+| Bilder | Bilder mit Vorschau und Vollansicht |
+| Abrechnungen | Nebenkostenabrechnung: Posten, Schlüssel, Ergebnis je Nutzer, PDF je Mietvertrag |
+| Stammdaten | Kostenarten, Umlageschlüssel je Objekt, Zähler und Zählerstände |
+| Einstellungen | Absender und Texte, Export, Sicherung, SQL-Konsole, Benutzer, Kunden |
+
+## Dokumentation
+
+| Datei | Inhalt |
+|---|---|
+| [docs/konzept.md](docs/konzept.md) | Prüfung der ursprünglichen `todo.md`, Entscheidungen, was fehlte |
+| [docs/architektur.md](docs/architektur.md) | Aufbau, Schichten, Regeln für jede Änderung, wie man etwas hinzufügt |
+| [docs/datenmodell.md](docs/datenmodell.md) | Tabellen und ihre Beziehungen |
+| [docs/funktionen.md](docs/funktionen.md) | Jede Seite: was sie zeigt, was sie tut |
+| [docs/vorschlaege.md](docs/vorschlaege.md) | Buchungsvorschläge und Belegerkennung: Quellen, Bewertung, Lernen |
+| [docs/nebenkosten.md](docs/nebenkosten.md) | Rechenregeln der Nebenkostenabrechnung |
+| [docs/api.md](docs/api.md) | JSON-Schnittstelle für eine spätere App |
+| [docs/betrieb.md](docs/betrieb.md) | Installation, Container, Sicherung, Mehrbenutzerbetrieb |
+| [docs/agenten.md](docs/agenten.md) | Rollen und Aufträge für die Arbeit mit Agenten |
+| [docs/aufgaben.md](docs/aufgaben.md) | Offene Aufgaben und bekannte Grenzen |
+
+## Tests
+
+```
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Die Tests schreiben nie ins echte Datenverzeichnis. `tests/test_demo_flow.py` fährt den ganzen Weg vom Import
+bis zum Abrechnungs-PDF und hält fest, dass kein als sicher eingestufter Vorschlag falsch ist.
+
+## Grenzen
+
+- uImmo rechnet und ordnet, es berät nicht. Fristen, Formvorschriften und die Umlagefähigkeit von Kosten im
+  Einzelfall prüft der Vermieter. Keine Steuerberatung, keine Rechtsberatung, keine GoBD-Zusicherung.
+- Die Anwendung ist für das eigene Netz gebaut. Sie gehört nicht ohne vorgeschalteten Schutz (VPN, Reverse
+  Proxy mit HTTPS) ins Internet.
+- Erste Ausbaustufe: Mietverwaltung. WEG ist im Datenmodell angelegt, Hausgeldabrechnung und Wirtschaftsplan
+  fehlen noch. Kein Online-Banking, kein Mahnwesen, keine Heizkostenabrechnung nach Heizkostenverordnung.
+- Die Belegerkennung liest PDF mit Textebene. Scans und Fotos brauchen das Programm Tesseract; ohne es werden
+  sie abgelegt, aber nicht gelesen.
+- Die Erkennungsquoten der Demo stammen aus erfundenen, sauberen Daten. Echte Kontoauszüge und Belege sind
+  unordentlicher; die Vorschläge sind dafür gebaut, im Zweifel nachzufragen statt falsch zu buchen.

@@ -1,0 +1,147 @@
+# Architektur und Feinplanung
+
+Diese Datei beschreibt, wie uImmo gebaut ist und welche Regeln für jede Änderung gelten. Zusammen mit
+`datenmodell.md`, `funktionen.md`, `vorschlaege.md` und `nebenkosten.md` soll sie reichen, das Projekt mit
+ähnlichem Ergebnis noch einmal aufzubauen.
+
+## Grundsätze
+
+1. **Wenige Abhängigkeiten.** Server, Datenbank, Importer, PDF-Erzeugung und Abrechnung laufen mit der
+   Python-Standardbibliothek. `pdfplumber` (Text aus PDF) und `Pillow` (Vorschaubilder) werden nur für
+   hochgeladene Dateien gebraucht; fehlen sie, startet die App trotzdem.
+2. **Nichts still falsch.** Was sich nicht sicher lesen oder zuordnen lässt, bleibt leer und wird gemeldet.
+   Ein Vorschlag bucht nie von selbst; gebucht wird, was ein Mensch bestätigt hat oder was er ausdrücklich
+   gesammelt freigibt („Sichere Vorschläge buchen“).
+3. **Geld in ganzen Cent.** Beträge sind Integer, Spalten enden auf `Cents`. Nur `uimmo/money.py` macht aus Text
+   Cent und aus Cent Text. Verteilt wird mit dem Verfahren der größten Reste, die Teile ergeben immer die Summe.
+4. **Ein Kunde, ein Bestand.** Jeder Kunde hat seine eigene SQLite-Datei und seinen eigenen Dateiordner. Keine
+   Abfrage kann Daten eines anderen Kunden sehen, weil sie nicht in derselben Datenbank liegen.
+5. **Sprachen.** Code, Kommentare, Tabellen und Spalten englisch (Tabellen und Spalten in PascalCase), die
+   Oberfläche deutsch. Texte der Oberfläche laufen durch `i18n.t`.
+
+## Verzeichnisse
+
+```
+main.py                  Einstieg: python main.py
+uimmo/
+  config.py              Datenverzeichnis und Pfade
+  money.py  util.py      Geld; Datum, IBAN, Textvergleich
+  errors.py              ValidationError (Satz für den Nutzer), NotFound
+  choices.py             feste Wertelisten: Code -> deutsche Bezeichnung
+  i18n.py                Übersetzungsfunktion t()
+  system.py              Systemdatenbank: Benutzer, Kunden, Freigaben, Sitzungen
+  db/                    Datenbank eines Kunden: Verbindung, Schema, vorbelegte Kostenarten
+  properties.py contacts.py leases.py banking.py meters.py files.py    Fachlogik
+  suggest.py             Buchungsvorschläge
+  importers/             Kontoauszüge: camt.py, csvbank.py -> base.Statement
+  receipts/              Belegerkennung: text.py, rules.py, model.py
+  billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py
+  pdfgen.py              PDF-Schreiber
+  web/                   http.py (Türsteher), layout.py, forms.py, html.py, blocks.py, pages_*.py, api.py, static/
+  demo/                  Demodaten und Testablauf
+tests/                   pytest
+docs/                    diese Dokumentation
+```
+
+## Schichten
+
+```
+Browser ── web/app.py (Sockets) ── web/http.py process() ── web/pages_*.py ── Fachmodule ── db.Database
+                                        │                                         │
+                                   system.py (Sitzung, Rollen)            Dateien des Kunden
+```
+
+- **Fachmodule** (`properties`, `leases`, `banking` …) kennen kein HTTP. Sie bekommen eine `Database` und
+  typisierte Werte, prüfen die fachlichen Regeln und werfen `ValidationError` mit einem deutschen Satz.
+- **Seiten** (`web/pages_*.py`) lesen Formulare, rufen Fachmodule auf und bauen HTML. Sie enthalten keine
+  Geschäftsregeln und kein SQL außer einfachen Listenabfragen.
+- **`billing/engine.py`** und **`receipts/rules.py`** sind reine Funktionen ohne Datenbankzugriff im Kern und
+  entsprechend dicht getestet.
+
+## Datenbankzugriff
+
+`db.Database` kapselt eine SQLite-Verbindung je Anfrage (`open_client`). Mehrere Schreibschritte laufen in
+`with db.tx():` (`BEGIN IMMEDIATE`); verschachtelte Aufrufe schließen sich der äußeren Transaktion an. `insert`
+und `update` prüfen Tabellen- und Spaltennamen gegen das echte Schema. SQL ist immer parametrisiert; Namen von
+Tabellen und Spalten kommen nie aus einer Anfrage.
+
+Schema: `db/schema.py`. Eine Änderung braucht einen Eintrag in `MIGRATIONS` und `SCHEMA_VERSION` + 1. Eine
+frische Datenbank führt `SCHEMA` aus, eine ältere die fehlenden Migrationen; eine neuere wird nicht geöffnet.
+
+## Der Türsteher (`web/http.py`)
+
+Jede Anfrage läuft durch `process`. Dort stehen die Regeln, nicht in den Seiten:
+
+| Regel | Umsetzung |
+|---|---|
+| Ohne Benutzer nur die Ersteinrichtung | Umleitung nach `/setup` |
+| Ohne Sitzung nur die Anmeldung | `auth=False` nur bei `/login` und `/setup` |
+| Aktionen nie per GET | Es gibt keine GET-Route, die Daten ändert (`tests/test_web_gate.py`) |
+| CSRF | Jeder POST einer Sitzung trägt deren Token (Feld `csrf` oder Header `X-CSRF-Token`); `Origin` muss zum Host passen |
+| Größengrenzen | Je Route (`max_body`), geprüft vor dem Lesen des Bodys; Standard 1 MB, Uploads 60 MB |
+| Kunde und Rolle | Routen mit `client=True` öffnen die Datenbank des gewählten Kunden nur bei Freigabe; POST braucht `write` |
+| Administrator | `admin=True` für Benutzer, Kunden und SQL-Konsole |
+| Fehler | `ValidationError` wird zur Meldung auf der Herkunftsseite; alles andere wird protokolliert und mit einem festen Satz beantwortet |
+
+Sitzungen: Zufallstoken im Cookie (`HttpOnly`, `SameSite=Lax`, `Secure` hinter HTTPS), in der Datenbank nur
+dessen SHA-256. Passwörter als scrypt-Hash. Fünf Fehlversuche sperren die Anmeldung für 30 Sekunden.
+
+## Ausgabe und XSS
+
+- HTML entsteht nur über `web/html.py`: `tag('td', wert)` maskiert `wert`. Nur der Typ `Safe`, den dieses Modul
+  erzeugt, geht unverändert in die Seite. Seiten verketten kein HTML von Hand.
+- **Kein Inline-JavaScript, keine Inline-Styles.** Alle Seiten tragen eine Content-Security-Policy ohne
+  `unsafe-inline`. Verhalten wird in `static/app.js` über `data-`Attribute angebunden (`data-post`,
+  `data-confirm`, `data-dropzone`, `data-lightbox`, `data-split-editor`, `data-autosubmit`, `data-href`).
+  Werte vom Server schreibt das Skript nur mit `textContent`.
+- Hochgeladene Dateien: Endung auf der Positivliste, Kennbytes müssen passen, der Dateiname wird von der App
+  vergeben. Im Browser angezeigt werden nur PDF und Bilder, alles andere wird als Download ausgeliefert. Pfade
+  entstehen aus Verzeichnis und gespeichertem Namen und werden geprüft (`files.path_of`).
+- XML aus Uploads läuft durch `importers/safe_xml.py` (keine DTD, keine Entities), ZIP wird nur im Speicher
+  gelesen und ist in Anzahl, Größe und Kompressionsverhältnis begrenzt.
+- CSV-Export stellt Werten, die mit `=`, `+`, `-` oder `@` beginnen, ein Hochkomma voran.
+
+## Oberfläche
+
+Ein Stylesheet (`static/immo.css`) für alle Seiten, Farben über CSS-Variablen nach Systemeinstellung (hell und
+dunkel). Der Kopf hat drei Zeilen fester Höhe: Hauptmenü, Untermenü und Filter der Seite, Zeitraum. Darunter das
+Raster `grid2Cols`: links die Liste, rechts die Formularspalte mit Blöcken (Überschrift und Knöpfe, Felder,
+verknüpfte Bilder und Dokumente).
+
+Der Zeitraum, der Objektfilter und die Listenansicht (kompakt oder umfangreich) werden in der Sitzung gemerkt.
+Stylesheet und Skript werden lange gecacht; die Adresse trägt die Version (`?v=`). **Eine Änderung an CSS oder
+JS braucht einen Versionssprung** in `uimmo/version.py`.
+
+### Eine Seite hinzufügen
+
+1. Fachlogik in ein Fachmodul, mit `ValidationError` für alles, was der Nutzer beheben kann.
+2. `web/pages_xyz.py`: Felder als `forms.Field`-Liste, eine Funktion `_page(req, selected, values, errors)`, die
+   GET und den Fehlerfall von POST bedient, und Routen mit `@route`. Formulare schicken POST; nach Erfolg folgt
+   eine Umleitung mit `req.flash(...)`.
+3. Modul in `web/app.py` importieren, Eintrag in `layout.MENU` oder im Untermenü.
+4. Tests: Fachlogik direkt, die Seite über `http.process` (siehe `tests/web_client.py`).
+
+### Einen Importer hinzufügen
+
+Ein Modul in `importers/` mit `parse(data: bytes) -> Statement` (oder einer Liste), eingetragen in
+`importers.parse_upload`. Zeilen tragen die Schlüssel aus `banking.TX_FIELDS`; Beträge in Cent, Datum als ISO-Text.
+Der Rest der App sieht nur `Statement`.
+
+## Dateien eines Kunden
+
+`data/clients/<ID>/` enthält `immo.db`, `documents/`, `pictures/`, `thumbs/`, `imports/` (Vorschauen
+hochgeladener Auszüge, nach 24 Stunden gelöscht) und `backups/`. Dateinamen folgen
+`JJJJMMTT - <Kürzel oder Name> - <ID>.<Endung>` (`files.py`): Objekt vor Kontakt, bei mehreren die niedrigste
+ID. Ändern sich Datum oder Verknüpfungen, werden Datei und Zeile gemeinsam umbenannt.
+
+## Tests
+
+`python -m pytest`. Jeder Test hat sein eigenes Datenverzeichnis (`tests/conftest.py`). Feste Daten statt
+„heute“. `tests/test_demo_flow.py` prüft den ganzen Ablauf an den Demodaten; die Zahlen dort sind die Messlatte
+für Änderungen an Vorschlägen und Erkennung.
+
+## Arbeiten mit Agenten
+
+`CLAUDE.md` nennt die Regeln für jede Sitzung, `docs/agenten.md` die Rollen (scout, implementer, tester,
+license-reviewer) und den Aufbau eines Auftrags. Aufgaben für Sonnet und Haiku laufen über nanobot; ein Auftrag
+steht für sich allein, mit absoluten Pfaden, und sein Bericht wird nachgeprüft.

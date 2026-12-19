@@ -1,0 +1,93 @@
+# Datenmodell
+
+Zwei Arten von Datenbanken:
+
+- **`data/system.db`** – wer sich anmelden darf und was er sehen darf (`uimmo/system.py`).
+- **`data/clients/<ID>/immo.db`** – der Bestand eines Kunden (`uimmo/db/schema.py`).
+
+Namen in PascalCase, Schlüssel `ID` und `<Tabelle>ID`. Geld als INTEGER in Cent (`…Cents`), Datum als Text
+`JJJJ-MM-TT`, ein offenes Ende ist `NULL`. Feste Wertelisten stehen in `uimmo/choices.py`.
+
+## Systemdatenbank
+
+| Tabelle | Zweck |
+|---|---|
+| `Users` | Benutzer: `UserName`, `DisplayName`, `PasswordHash` (scrypt), `IsAdmin`, `IsActive` |
+| `Clients` | Kunden (Mandanten): `Name`, `Notes`, `IsActive`. Die ID ist der Name des Ordners unter `data/clients/` |
+| `UserClients` | Freigabe eines Kunden für einen Benutzer mit `Role` (`read` oder `write`). Administratoren sehen alle Kunden |
+| `Sessions` | Sitzungen: `TokenHash` (SHA-256 des Cookie-Werts), gewählter Kunde, CSRF-Token, gemerkte Filter (`Prefs`), Meldung der letzten Aktion (`Flash`), Ablauf |
+
+## Bestand eines Kunden
+
+```
+Properties ─┬─< Properties (Einheiten, ParentID)
+            ├─< Ownerships >── Contacts
+            ├─< Leases ─┬─< LeaseTenants >── Contacts
+            │           └─< LeaseTerms
+            ├─< Meters ──< MeterReadings
+            └─< PropertyCostKeys >── CostTypes
+
+BankAccounts ──< BankTransactions ──< Bookings >── CostTypes
+                       ▲                  └──> Properties, Leases, Contacts
+                       │
+Documents ──< DocumentLinks (Property | Contact | Lease | Transaction | Settlement)
+Pictures  ──< PictureLinks  (Property | Contact | Lease)
+BankAccounts ──< BankAccountLinks (Property | Contact)
+
+Settlements ─┬─< SettlementItems >── CostTypes
+             └─< SettlementResults >── Leases, Documents
+```
+
+### Objekte, Kontakte, Verträge
+
+| Tabelle | Zweck und wichtige Spalten |
+|---|---|
+| `Properties` | Ganze Objekte und Einheiten. `OwnershipType`: `Sole` (Alleineigentum), `Condominium` (WEG), `Unit` (Einheit, braucht `ParentID`). `ObjectType` (Gebäude, Wohnung, Garage …), `Abbreviation` (eindeutig, steht in Dateinamen), Anschrift, `Location` (Lage im Haus), `LandArea`, `LivingArea`, `UsableArea`, `Share` (Miteigentumsanteil der Einheit) und `ShareTotal` (Summe am Objekt). Genau zwei Ebenen. Die Grundstücksfläche einer Einheit wird berechnet, nicht gespeichert |
+| `Contacts` | Personen und Firmen mit Rollen `IsOwner`, `IsTenant`, `IsSupplier`; `MatchText` sind Suchbegriffe für Kontoauszug und Beleg |
+| `ContactBankAccounts` | IBANs eines Kontakts. Darüber findet eine Kontobewegung ihren Mieter oder Dienstleister |
+| `Ownerships` | Eigentümer eines Objekts oder einer Einheit mit Bruchteil (`ShareNumerator`/`ShareDenominator`), `FromDate` (Kauf) und `ToDate` (Verkauf) |
+| `Leases` | Mietvertrag über eine Einheit: `StartDate`, `EndDate`, `DepositCents`, `Reference` (Kennung für die Zuordnung), `PaymentDay`. Je Einheit überschneiden sich Verträge nicht |
+| `LeaseTenants` | Mieter eines Vertrags, einer ist `IsPrimary` |
+| `LeaseTerms` | Miethöhe ab `ValidFrom`: `ColdRentCents`, `OperatingAdvanceCents`, `HeatingAdvanceCents`, `OtherCents`, `Persons`. Eine Mietanpassung ist eine neue Zeile |
+
+### Konten und Buchungen
+
+| Tabelle | Zweck und wichtige Spalten |
+|---|---|
+| `BankAccounts` | Konten des Kunden: `AccountType` (Mietenkonto, Kautionskonto, WEG-Konto, Kasse …), `IBAN`, `OpeningBalanceCents` |
+| `Imports` | Ein importierter Auszug: Datei, Format, Zahl neuer und doppelter Zeilen. Ein Import lässt sich zurücknehmen |
+| `BankTransactions` | Zeile eines Auszugs, unverändert wie von der Bank: Datum, `AmountCents` (negativ = Ausgang), Gegenseite, IBAN, Verwendungszweck, Referenzen, `DedupKey` (eindeutig), `Status` (`open`, `booked`, `ignored`) |
+| `Bookings` | Wofür ein (Teil-)Betrag war: `CostTypeID`, `PropertyID`, `LeaseID`, `ContactID`, `PeriodFrom`/`PeriodTo` (Leistungszeitraum; leer = Buchungsdatum), `LaborCents` (Arbeitskosten nach § 35a EStG), `Source`. Ohne `TransactionID` ist es eine Handbuchung (Kasse) |
+| `CostTypes` | Kostenarten: `Kind` (Einnahme, Ausgabe, neutral), `CostGroup`, `IsAllocatable` (umlagefähig), `AllocationKey` und `MeterType` (Standard-Umlageschlüssel), `BetrKVNo`, `Keywords` (Stichwörter für Vorschläge) |
+| `PropertyCostKeys` | Abweichender Umlageschlüssel einer Kostenart für ein Objekt |
+| `BookingRules` | Regeln für Vorschläge: Merkmale (`MatchIBAN`, `MatchName`, `MatchPurpose`, `Direction`) und Ziel (Kostenart, Objekt, Mietvertrag, Kontakt), `HitCount`, `IsLearned` |
+
+Eine Kontobewegung ist `booked`, wenn ihre Buchungen ihren Betrag ergeben. Das prüft `banking.book`.
+
+### Dokumente und Bilder
+
+| Tabelle | Zweck und wichtige Spalten |
+|---|---|
+| `Documents` | Abgelegte Datei mit `DocumentTypes` (Liste von Codes), `BaseType` (`basic` oder `voucher` = buchungsrelevant), `CostBearer`, `DocumentDate`, `FileName` (von der App vergeben), `Sha256` (gegen doppeltes Ablegen). Für Belege: `AmountCents`, `InvoiceNumber`, Aussteller, `ContactID`, `CostTypeID`, `PropertyID`, Zeitraum, `LaborCents`. `Status`: `new`, `read` (gelesen, unbestätigt), `confirmed`. `Reading` ist das Ergebnis der Erkennung als JSON mit Fundstellen |
+| `DocumentTexts` | Der ausgelesene Text, für Suche und erneutes Lesen |
+| `DocumentLinks` | Woran ein Dokument hängt: `EntityType` + `EntityID`. Die Verknüpfung mit einer Kontobewegung macht aus dem Dokument deren Beleg |
+| `Pictures`, `PictureLinks` | Bilder mit `PictureType` (Hauptansicht, Grundriss, Lageplan, sonstige); Vorschauen liegen in `thumbs/` |
+| `BankAccountLinks` | Konto ↔ Objekt oder Kontakt |
+
+Ein Bild oder Dokument am Objekt gilt ohne weitere Verknüpfung auch für dessen Einheiten.
+
+### Zähler und Abrechnung
+
+| Tabelle | Zweck und wichtige Spalten |
+|---|---|
+| `Meters`, `MeterReadings` | Zähler je Einheit mit `MeterType` (Kaltwasser, Warmwasser, Wärme, Strom, Gas) und ihre Stände |
+| `Settlements` | Abrechnung für ein ganzes Objekt und einen Zeitraum: `Status` (`draft`, `final`), `AdvanceMode` (`paid` = gebuchte, `agreed` = vereinbarte Vorauszahlungen), `Snapshot` (Stand beim Abschluss) |
+| `SettlementItems` | Posten: Kostenart, `BookedCents` (aus den Buchungen), `AmountCents` (angesetzt), `IsManual` (von Hand geändert), Schlüssel, `UnitID` bei Direktzuordnung, `LaborCents`, `IsIncluded` |
+| `SettlementResults` | Ergebnis je Nutzungszeitraum nach dem Abschluss: Einheit, Mietvertrag (leer = Leerstand), Tage, Kosten, Vorauszahlungen, Saldo, das abgelegte PDF |
+
+### Sonstiges
+
+| Tabelle | Zweck |
+|---|---|
+| `Settings` | Einstellungen des Kunden als Schlüssel und Wert: Absender, Texte der Abrechnung, Modell-Endpunkt |
+| `ChangeLog` | Wer wann was angelegt, geändert, gebucht oder gelöscht hat. Eine Spur, keine Kopie der Daten |

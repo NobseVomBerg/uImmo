@@ -1,0 +1,12 @@
+# docker compose up -d --build   ->   http://<host>:8090/
+services:
+  uimmo:
+    build: .
+    container_name: uimmo
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./data:/data
+    # First start with made-up data to try things out:
+    # command: ["python", "main.py", "--host", "0.0.0.0", "--port", "8090", "--demo"]

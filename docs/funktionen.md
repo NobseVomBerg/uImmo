@@ -1,0 +1,143 @@
+# Funktionen je Seite
+
+Alle Seiten haben denselben Kopf: Hauptmenü, darunter Untermenü und Filter der Seite, darunter der Zeitraum
+(aktuelles Jahr und die drei davor, „Alle“, Von–Bis). Zeitraum, Objektfilter und Listenansicht gelten für die
+ganze Sitzung. Rechts oben stehen der Kunde (bei mehreren als Auswahl), der Benutzer und „Abmelden“. Wer nur
+Leserecht hat, sieht die Seiten ohne Knöpfe zum Ändern.
+
+Das Grundmuster: links die Liste, ein Klick auf eine Zeile lädt den Eintrag rechts ins Formular. Rechts oben
+Überschrift und Knöpfe, darunter die Felder, darunter verknüpfte Daten.
+
+## Übersicht `/`
+
+Kennzahlen des Kunden; „Zu erledigen“ (offene Kontobewegungen, unbestätigte Belege, Belege ohne
+Kontobewegung); Mietrückstände des laufenden Jahres (Soll gegen Ist); Einnahmen und Ausgaben des gewählten
+Zeitraums nach Gruppen; Stand der Nebenkostenabrechnung des Vorjahres je Objekt. Bei leerem Bestand eine Liste
+der ersten Schritte.
+
+## Objekte `/properties`
+
+Liste: Kürzel, Art, Bezeichnung, Anschrift, Wohnfläche; in der umfangreichen Ansicht mit Vorschaubild,
+Nutzfläche, Anteil und Zusatzinfos. Einheiten stehen eingerückt unter ihrem Objekt. Filter: alle, nur Objekte,
+nur Einheiten.
+
+Formular: Eigentumsform (Alleineigentum, WEG, Einheit), „Gehört zu“, Objektart, Kürzel, Anschrift, Lage,
+Flächen, Miteigentumsanteil, Summe der Anteile, Zimmer, Baujahr, Zusatzinfos, aktiv.
+
+- Ganze Objekte brauchen Grundstücks- und Wohnfläche. Eine Einheit braucht ihr Objekt; Teileigentum in einer
+  WEG braucht einen Anteil. Die Wohnfläche einer Einheit wird aus dem Anteil vorgeschlagen und ist änderbar,
+  die Grundstücksfläche wird nur angezeigt.
+- Ergeben die Einheiten nicht die Wohnfläche oder die Anteile des Objekts, steht ein Hinweis da.
+- Knöpfe: Speichern, Als neu speichern, Löschen (auf Wunsch mit den Dateien, die nur hier verknüpft sind);
+  darunter „Nebenkostenabrechnung erstellen“, „Buchungen“, „Neue Einheit“.
+- Blöcke: Eigentümer (Kontakt, Bruchteil, Kauf, Verkauf), Mietverträge, Bankkonten, Bilder (Ablagefläche,
+  Vorschau, Vollansicht mit Pfeiltasten, Download, Eigenschaften), Dokumente.
+
+Ein Objekt mit Mietverträgen, Buchungen oder Abrechnungen lässt sich nicht löschen, nur auf inaktiv setzen.
+
+## Kontakte `/contacts`
+
+Filter nach Rolle (Eigentümer, Mieter, Dienstleister) und Suche. Formular: Art, Anrede, Name, Firma, Anschrift,
+E-Mail, Telefon, Rollen, Bankverbindungen (eine IBAN je Zeile, geprüft), Suchbegriffe, Zusatzinfos. Blöcke:
+Objekte und Verträge des Kontakts, Bankkonten, Bilder, Dokumente.
+
+## Mietverträge `/leases`
+
+Liste der Verträge, die den gewählten Zeitraum berühren, mit Status (aktiv, beendet, künftig). Formular:
+Einheit, bis zu drei Mieter, Kennung, Beginn, Ende, Kaution, Zahltag; bei einem neuen Vertrag gleich die erste
+Miethöhe.
+
+- **Miethöhe im Zeitverlauf:** Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung, Sonstiges, Personen,
+  jeweils „gültig ab“. Eine Mietanpassung ist ein neuer Eintrag.
+- **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (gebuchte Miete und
+  Vorauszahlungen für diesen Monat) und Differenz.
+- Je Einheit dürfen sich zwei Verträge nicht überschneiden.
+
+## Konten `/accounts`
+
+Liste mit Saldo (Anfangsbestand plus Bewegungen) und Zahl offener Bewegungen. Formular: Name, Kontoart, IBAN,
+BIC, Bank, Inhaber, Anfangsbestand. Block Verknüpfungen: mit Objekten und Kontakten. Ein Konto, das zu genau
+einem Objekt gehört, schlägt dieses Objekt bei jeder Buchung vor.
+
+## Buchungen
+
+### Kontobewegungen `/transactions`
+
+Filter: Konto, Status (offen, gebucht, ignoriert), Objekt, Suche, Zeitraum. Offene Zeilen zeigen ihren besten
+Vorschlag mit Bewertung; grün heißt sicher. „Sichere Vorschläge buchen“ bucht alle offenen Bewegungen der
+Liste, deren bester Vorschlag sicher ist, die ältesten zuerst.
+
+Rechts zur gewählten Bewegung:
+
+- Angaben der Bank; „Ignorieren“ (nicht relevant) oder „Buchung aufheben“.
+- **Vorschläge** mit Gründen und Zeilen; „Übernehmen“ bucht, „Im Editor ändern“ lädt die Zeilen in den Editor.
+- **Editor:** eine oder mehrere Zeilen mit Betrag, Kostenart, Objekt, Mietvertrag, Zeitraum, Text, Lohnanteil.
+  Der Rest zum Betrag der Bewegung wird mitgerechnet; gebucht wird nur, wenn die Zeilen den Betrag ergeben.
+  „Zuordnung merken“ lernt für das nächste Mal.
+- **Belege:** verknüpfte Dokumente, Auswahl passender Belege (★), Ablagefläche für einen neuen Beleg.
+
+Nach dem Buchen springt die Seite zur nächsten offenen Bewegung.
+
+### Journal `/transactions/journal`
+
+Alle Buchungen mit Datum, Objekt, Kostenart, Text, Zeitraum und Betrag, wahlweise nach Leistungszeitraum oder
+nach Buchungsdatum, mit Summen für Einnahmen, Ausgaben und Überschuss. Rechts: Buchungen ohne Kontobewegung
+anlegen (Barzahlung, Korrektur) und die Summen je Kostenart.
+
+### Import `/transactions/import`
+
+Datei wählen (CAMT als XML oder ZIP, CSV), das Konto wird über die IBAN des Auszugs gefunden oder gewählt. Die
+Vorschau zeigt jede Zeile als neu, doppelt oder „prüfen“ (gleicher Tag und Betrag, anderer Text) und die
+Hinweise des Importers (Saldo stimmt nicht, vorgemerkte Umsätze übergangen). Erst „Neue Umsätze importieren“
+schreibt. Ein Import lässt sich als Ganzes zurücknehmen.
+
+### Regeln `/transactions/rules`
+
+Gelernte und von Hand angelegte Regeln: Merkmale (IBAN, Name enthält, Verwendungszweck enthält, Richtung) und
+Ziel (Kostenart, Objekt, Kontakt). Alle angegebenen Merkmale müssen zutreffen.
+
+## Belege `/documents`
+
+Filter: Typ, Status (neu, gelesen, bestätigt, ohne Kontobewegung), Objekt, Suche (auch im Text der Dokumente),
+Zeitraum. Neue Dokumente werden beim Hochladen sofort gelesen.
+
+Rechts zum gewählten Dokument: Öffnen, Herunterladen, „Neu lesen“, „Mit Modell lesen“ (wenn eingerichtet);
+Felder (Typen, Grundtyp, Datum, Beschreibung, Betrag, Nummer, Kontakt, Aussteller, IBAN, Kostenart, Objekt,
+Kostenträger, Zeitraum, Lohnanteil); „Speichern und bestätigen“. Darunter:
+
+- **Passende Kontobewegungen** mit Bewertung und „Verknüpfen und buchen“.
+- **Erkennung:** jedes gelesene Feld mit Fundstelle und Quelle (Regel, Modell, Bestand), dazu Hinweise.
+- **Verknüpfungen** mit Objekt, Kontakt, Mietvertrag; **Vorschau** für PDF und Bilder.
+
+Dieselbe Datei wird nur einmal abgelegt; ein zweiter Upload ergänzt nur die Verknüpfung.
+
+## Bilder `/pictures`
+
+Liste mit Vorschau, Filter nach Bildtyp, Suche. Formular: Bildtyp, Datum, Beschreibung, Verknüpfungen. Vor dem
+Löschen nennt die Rückfrage, womit das Bild verknüpft ist.
+
+## Abrechnungen `/settlements`
+
+Neue Abrechnung: Objekt, Zeitraum, Art der Vorauszahlungen. Zur gewählten Abrechnung links das Ergebnis je
+Nutzer (Einheit, Zeitraum, Tage, Kostenanteil, Vorauszahlung, Nachzahlung oder Guthaben, PDF-Vorschau) mit
+aufklappbarer Herleitung, rechts Titel, Hinweise und die Kostenposten (aufnehmen, Bezeichnung, angesetzter
+Betrag, Schlüssel, Zählerart, Einheit, Lohnanteil). „Abschließen und PDFs ablegen“ sperrt die Posten und legt je
+Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Rechenregeln: `nebenkosten.md`.
+
+## Stammdaten `/masterdata`
+
+- **Kostenarten:** Bezeichnung, Art, Gruppe, umlagefähig, Standard-Schlüssel, Zählerart, Nummer nach § 2
+  BetrKV, Stichwörter, Reihenfolge.
+- **Umlageschlüssel je Objekt:** je umlagefähiger Kostenart ein abweichender Schlüssel.
+- **Zähler:** je Einheit, mit Ständen.
+
+## Einstellungen `/settings`
+
+- **Kunde:** Absender, Anschrift, IBAN für Nachzahlungen, Texte und Zahlungsziel der Abrechnung, Endpunkt und
+  Name des Modells; eigenes Passwort ändern.
+- **Daten:** ganze Datenbank als SQL, einzelne Tabelle als CSV oder SQL (auf Wunsch nur für ein Objekt),
+  Sicherung als ZIP (Datenbank und Dateien), Übersicht der Tabellen. Für Administratoren die SQL-Konsole: ohne
+  Haken nur lesend, mit „Schreiben erlauben“ alle Befehle in einer Transaktion.
+- **Benutzer** (Administratoren): anlegen, Passwort setzen, sperren, Kunden freigeben (lesen oder schreiben).
+- **Kunden** (Administratoren): anlegen, umbenennen, deaktivieren, Benutzer freigeben.
+- **Info:** Version, Datenverzeichnis, ob Tesseract vorhanden ist, Grenzen.
