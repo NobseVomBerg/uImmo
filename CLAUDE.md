@@ -23,6 +23,8 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
   (Ziel, absolute Pfade, was zurückkommen soll); lange Aufträge in eine Datei schreiben und nanobot die Datei
   lesen lassen. Rollen und Aufbau eines Auftrags: `docs/agenten.md`. Berichte nachprüfen, vor allem „alle Tests grün“.
 - Testdaten sind erfunden. IBANs mit `util.make_iban`.
+- `tools/cla_check.py`, die beiden CLA-Workflows und ihre Tests stammen aus uBuchhaltung und sind deutsch
+  kommentiert. Änderungen dort zuerst mit dem Original abgleichen; Actions bleiben auf einen Commit festgelegt.
 
 ## Grundregeln für jede Änderung
 

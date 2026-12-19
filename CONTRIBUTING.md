@@ -28,14 +28,15 @@ Ich stimme dem Contributor License Agreement (CLA.md), Version 1.0, für diesen 
   Enthält der Pull Request Commits weiterer Personen, stimmt jede von ihnen
   mit ihrem eigenen Konto zu.
 - Jeder Commit muss einem GitHub-Konto zugeordnet sein (die E-Mail-Adresse
-  des Commits ist im Konto hinterlegt). Sonst lässt sich die Zustimmung dem
-  Urheber nicht zuordnen: Adresse im Konto ergänzen oder den Commit mit der
-  richtigen Adresse neu schreiben.
+  des Commits ist im Konto hinterlegt). Sonst meldet die Prüfung „Commit ohne
+  zugeordnetes GitHub-Konto“: Adresse im Konto ergänzen oder den Commit mit
+  der richtigen Adresse neu schreiben.
 - Die Zustimmung gilt für diesen einen Pull Request, auch für spätere
   Änderungen darin; jeder weitere Pull Request braucht seinen eigenen
   Kommentar.
-- Die Zustimmung wird vor der Aufnahme geprüft, derzeit von Hand. Ohne sie
-  wird ein Beitrag nicht aufgenommen.
+- Eine automatische Prüfung zeigt am Pull Request als Status „CLA-Zustimmung“
+  an, ob die Zustimmung vorliegt, und hält sie in einem Kommentar fest. Ohne
+  sie wird ein Beitrag nicht aufgenommen.
 - Stammt ein Teil des Beitrags nicht von dir (Code aus anderen Projekten) oder
   ist er im Rahmen eines Arbeitsverhältnisses entstanden, lies bitte vorher
   Ziffer 7 des CLA.

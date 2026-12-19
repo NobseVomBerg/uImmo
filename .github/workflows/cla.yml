@@ -1,0 +1,56 @@
+# Prüft, ob für einen Pull Request die Zustimmung zum CLA (CLA.md) vorliegt, und
+# zeigt das Ergebnis als Status „CLA-Zustimmung“ am Pull Request an.
+#
+# Ereignisse: Start und Ende des Workflows „CLA-Anstoß“ (cla-trigger.yml), der bei
+# jedem neuen oder geänderten Pull Request läuft, und Kommentare an Pull Requests.
+# Beide laufen mit der Workflow-Datei des Standard-Branches im Kontext dieses
+# Repositorys. Welche Pull Requests zu einem Anstoß gehören, sucht das Skript über
+# die GitHub-API; aus dem Ereignis nimmt es nur den Kopf-Commit des Anstoß-Laufs.
+#
+# Sicherheit: Der Lauf hat Schreibrechte (Status, Kommentar) und läuft deshalb
+# NIE mit Code aus dem Pull Request. Ausgecheckt wird nur der Standard-Branch,
+# und davon nur das Prüfskript und der CLA-Text. Werte aus dem Pull Request
+# (Titel, Kommentare, Branchnamen) gehen nie in eine Shell-Zeile – das Skript
+# liest sie als Daten aus der Ereignisdatei und über die GitHub-API.
+name: CLA
+
+on:
+  workflow_run:
+    workflows: ["CLA-Anstoß"]
+    types: [requested, completed]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions: {}
+
+concurrency:
+  group: cla-${{ github.event.workflow_run.head_sha || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  zustimmung:
+    name: Zustimmung prüfen
+    # Kommentare an Issues, die keine Pull Requests sind, und Läufe, die nicht von
+    # einem Pull Request ausgingen, gehen den Lauf nichts an.
+    if: github.event.issue.pull_request || github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - name: Prüfskript und CLA vom Standard-Branch holen
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            CLA.md
+            tools/cla_check.py
+          sparse-checkout-cone-mode: false
+
+      - name: Zustimmung prüfen
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/cla_check.py

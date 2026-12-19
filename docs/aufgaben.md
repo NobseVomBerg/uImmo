@@ -58,9 +58,9 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Die SQL-Konsole trennt Lesen und Schreiben, hat aber keine Zeitgrenze und keinen Schutz gegen sehr große
   Abfragen.
 - Löschkonzept für personenbezogene Daten ausgezogener Mieter (DSGVO): Fristen, Sperren, Löschen.
-- Beiträge von außen: Die Zustimmung zum CLA wird je Pull Request von Hand geprüft. Die automatische Prüfung
-  von uBuchhaltung (Workflows `cla.yml` und `cla-trigger.yml`, `tools/cla_check.py` samt Tests) ist noch nicht
-  übernommen; ebenso fehlt ein Test-Workflow, der bei jedem Push läuft.
+- Den Status „CLA-Zustimmung“ in einem Ruleset für `main` als Pflicht-Check eintragen (Einstellung des Repos,
+  nicht im Code). Die Prüfung selbst ist an einem echten Pull Request von außen noch nicht gelaufen.
+- Ein Test-Workflow, der bei jedem Push und Pull Request `python -m pytest` ausführt, fehlt noch.
 - Herkunft übernommener Bausteine (alle vom selben Rechteinhaber): aus uBuchhaltung `importers/safe_xml.py`,
   `web/multipart.py` und die Logik von `importers/camt.py`; aus uEinkommensteuer `receipts/model.py`.
 

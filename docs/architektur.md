@@ -39,6 +39,7 @@ uimmo/
   pdfgen.py              PDF-Schreiber
   web/                   http.py (Türsteher), layout.py, forms.py, html.py, blocks.py, pages_*.py, api.py, static/
   demo/                  Demodaten und Testablauf
+tools/                   cla_check.py: prüft die Zustimmung zum CLA an Pull Requests (läuft in GitHub Actions)
 tests/                   pytest
 docs/                    diese Dokumentation
 ```
@@ -139,6 +140,22 @@ ID. Ändern sich Datum oder Verknüpfungen, werden Datei und Zeile gemeinsam umb
 `python -m pytest`. Jeder Test hat sein eigenes Datenverzeichnis (`tests/conftest.py`). Feste Daten statt
 „heute“. `tests/test_demo_flow.py` prüft den ganzen Ablauf an den Demodaten; die Zahlen dort sind die Messlatte
 für Änderungen an Vorschlägen und Erkennung.
+
+## Beiträge von außen: CLA-Prüfung
+
+Übernommen aus uBuchhaltung, samt Tests: `tools/cla_check.py` (nur Standardbibliothek), `.github/workflows/cla.yml`
+und `cla-trigger.yml`. Diese Dateien sind deutsch kommentiert wie ihr Original und bleiben mit ihm abgleichbar.
+
+- `cla-trigger.yml` („CLA-Anstoß“) läuft bei jedem neuen oder geänderten Pull Request, hat keine Rechte und tut
+  nichts. Sein Start und sein Ende stoßen `cla.yml` an; dessen zweites Ereignis sind Kommentare an Pull Requests.
+- `cla.yml` läuft immer mit dem Stand des Standard-Branches, nie mit Code aus dem Pull Request, und checkt nur
+  das Prüfskript und `CLA.md` aus. Die Checkout-Action ist auf einen Commit festgelegt
+  (`tests/test_workflow_pins.py`).
+- Das Skript verlangt vom Eröffner und von jedem weiteren Commit-Autor einen eigenen Kommentar mit dem Satz aus
+  `CLA.md` samt Fassung in einer eigenen Zeile. Es setzt am Kopf-Commit den Status „CLA-Zustimmung“ und hält jede
+  Zustimmung in einem eigenen Kommentar fest. Der Inhaber des Repos und Bot-Konten sind ausgenommen.
+- Ändert sich `CLA.md`, bekommt es eine neue Fassungsnummer; der Satz in `CONTRIBUTING.md` und in der
+  PR-Vorlage zieht mit (`tests/test_cla_check.py`, Teil 7).
 
 ## Arbeiten mit Agenten
 
