@@ -1,0 +1,424 @@
+"""Page *Belege*: documents with their recognition, the bank transactions they fit, and the files themselves.
+
+Also home of the routes both documents and pictures share: serving a stored file and linking
+or unlinking it.
+"""
+import os
+
+from .. import banking, contacts, files, money, properties, receipts
+from ..choices import BASE_TYPES, COST_BEARERS, DOCUMENT_STATUS, DOCUMENT_TYPES
+from ..errors import NotFound, ValidationError
+from ..i18n import t
+from ..util import fmt_date, fmt_iban, fold
+from . import blocks, forms, layout
+from .html import Safe, join, tag
+from .http import MAX_UPLOAD_BYTES, Request, download, json, redirect, route
+
+STATUS_FILTER = {'': 'alle', 'new': 'neu', 'read': 'gelesen', 'confirmed': 'bestätigt', 'unbooked': 'ohne Kontobewegung'}
+ICONS = {'.pdf': '📄', '.png': '🖼', '.jpg': '🖼', '.jpeg': '🖼', '.gif': '🖼', '.webp': '🖼', '.xls': '📊',
+         '.xlsx': '📊', '.ods': '📊', '.csv': '📊', '.doc': '📝', '.docx': '📝', '.odt': '📝', '.txt': '📝', '.zip': '📦'}
+READING_LABELS = {'document_type': 'Art', 'date': 'Datum', 'amount': 'Betrag', 'invoice_number': 'Nummer',
+                  'counterparty_name': 'Aussteller', 'counterparty_iban': 'IBAN', 'contact_id': 'Kontakt',
+                  'property_id': 'Objekt', 'cost_type_id': 'Kostenart', 'period_from': 'Zeitraum von',
+                  'period_to': 'Zeitraum bis', 'labor': 'Lohnanteil'}
+SOURCES = {'rule': 'Regel', 'model': 'Modell', 'context': 'Bestand'}
+
+
+def _fields(db) -> list:
+    cost_types = [(r['ID'], r['Name']) for r in db.q('SELECT ID, Name FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
+    return [
+        forms.Field('DocumentTypes', 'Dokumenttyp', 'checks', choices=list(DOCUMENT_TYPES.items())),
+        forms.Field('BaseType', 'Grundtyp', 'select', True, list(BASE_TYPES.items()), empty_label=None,
+                    help='Belege sind buchungsrelevant und werden Kontobewegungen zugeordnet.'),
+        forms.Field('DocumentDate', 'Datum', 'date', True),
+        forms.Field('Description', 'Beschreibung', max_length=200),
+        forms.Field('AmountCents', 'Betrag', 'money', help='Gesamtbetrag des Belegs (brutto).'),
+        forms.Field('InvoiceNumber', 'Rechnungs- / Belegnummer', max_length=60),
+        forms.Field('ContactID', 'Kontakt', 'select', choices=contacts.options(db)),
+        forms.Field('CounterpartyName', 'Aussteller', max_length=140),
+        forms.Field('CounterpartyIBAN', 'IBAN des Ausstellers', max_length=42),
+        forms.Field('CostTypeID', 'Kostenart', 'select', choices=cost_types),
+        forms.Field('PropertyID', 'Objekt', 'select', choices=properties.options(db)),
+        forms.Field('CostBearer', 'Kosten trägt', 'select', choices=[(k, v) for k, v in COST_BEARERS.items() if k]),
+        forms.Field('PeriodFrom', 'Zeitraum von', 'date'),
+        forms.Field('PeriodTo', 'Zeitraum bis', 'date'),
+        forms.Field('LaborCents', 'Lohnanteil', 'money', help='Darin enthaltene Arbeitskosten (§ 35a EStG).'),
+    ]
+
+
+def _query(req: Request) -> list:
+    db = req.db
+    doc_type = req.choice('type', {''} | set(DOCUMENT_TYPES))
+    base = req.choice('base', {''} | set(BASE_TYPES))
+    status = req.choice('status', STATUS_FILTER)
+    where, params = [], []
+    period = req.period()
+    if period:
+        where.append('d.DocumentDate BETWEEN ? AND ?')
+        params.extend(period)
+    if base:
+        where.append('d.BaseType = ?')
+        params.append(base)
+    if status in ('new', 'read', 'confirmed'):
+        where.append('d.Status = ?')
+        params.append(status)
+    elif status == 'unbooked':
+        where.append("d.BaseType = 'voucher' AND NOT EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID "
+                     "AND l.EntityType = 'Transaction')")
+    selected = req.property_filter()
+    if selected:
+        scope = properties.scope_ids(db, selected)
+        marks = ', '.join('?' for _ in scope)
+        where.append(f"(d.PropertyID IN ({marks}) OR EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID "
+                     f"AND l.EntityType = 'Property' AND l.EntityID IN ({marks})))")
+        params.extend(scope * 2)
+    rows = [dict(r) for r in db.q(
+        'SELECT d.*, (SELECT COUNT(*) FROM DocumentLinks l WHERE l.DocumentID = d.ID AND l.EntityType = \'Transaction\') '
+        'AS TransactionCount FROM Documents d ' + ('WHERE ' + ' AND '.join(where) if where else '')
+        + ' ORDER BY d.DocumentDate DESC, d.ID DESC', params)]
+    if doc_type:
+        rows = [r for r in rows if doc_type in r['DocumentTypes'].split(',')]
+    search = req.q('search')
+    if search:
+        needle = fold(search)
+        in_text = {r['DocumentID'] for r in db.q('SELECT DocumentID FROM DocumentTexts WHERE Text LIKE ?',
+                                                 (f'%{search}%',))}
+        rows = [r for r in rows if r['ID'] in in_text or needle in fold(' '.join((
+            r['Description'], r['OriginalName'], r['FileName'], r['CounterpartyName'], r['InvoiceNumber'])))]
+    return rows
+
+
+def _menu2(req: Request) -> Safe:
+    doc_type = req.choice('type', {''} | set(DOCUMENT_TYPES))
+    status = req.choice('status', STATUS_FILTER)
+    keep = [tag('input', type='hidden', name=n, value=v[-1]) for n, v in req.query.items() if n not in ('type', 'id')]
+    type_form = tag('form', keep, tag('select', [tag('option', t('alle Typen'), value='')] + [
+        tag('option', label, value=key, selected=key == doc_type) for key, label in DOCUMENT_TYPES.items()],
+        name='type', data_autosubmit=True), method='get', action=req.path)
+    pills = [tag('a', t(label), href=req.url(status=key, id=None), cls='pill active' if key == status else 'pill')
+             for key, label in STATUS_FILTER.items()]
+    return join([layout.view_toggle(req), type_form, pills, layout.property_select(req), layout.search_box(req)])
+
+
+def _status_badges(doc) -> Safe:
+    colour = {'new': 'gray', 'read': 'orange', 'confirmed': 'green'}[doc['Status']]
+    parts = [layout.badge(t(DOCUMENT_STATUS[doc['Status']]), colour)]
+    if doc.get('TransactionCount'):
+        parts.append(Safe('🏦'))
+    return join(parts)
+
+
+def _list(req: Request, rows: list, selected) -> Safe:
+    compact = layout.is_compact(req)
+    lines = []
+    for doc in rows:
+        extension = os.path.splitext(doc['FileName'])[1].lower()
+        cells = [ICONS.get(extension, '📎'), (fmt_date(doc['DocumentDate']), 'nowrap'),
+                 blocks.document_types_text(doc['DocumentTypes']), doc['Description'] or doc['OriginalName']]
+        if not compact:
+            cells += [doc['CounterpartyName'], doc['FileName']]
+        cells += [(money.fmt(doc['AmountCents']), 'num'), _status_badges(doc), layout.edit_icon(req.url(id=doc['ID']))]
+        lines.append(layout.row(cells, req.url(id=doc['ID']), doc['ID'] == selected))
+    headings = ['', 'Datum', 'Typ', 'Beschreibung'] + ([] if compact else ['Aussteller', 'Dateiname']) \
+        + [('Betrag', 'num'), 'Status', '']
+    return layout.table(headings, lines, cls='listTable compact' if compact else 'listTable',
+                        empty='Keine Dokumente im gewählten Zeitraum.')
+
+
+def _reading_box(req: Request, doc) -> Safe:
+    reading = receipts.reading_of(doc)
+    if not reading:
+        return layout.box(layout.hint(t('Dieses Dokument wurde noch nicht gelesen.')), title='Erkennung')
+    db = req.db
+    lines = []
+    for name, label in READING_LABELS.items():
+        found = reading.get('fields', {}).get(name)
+        if not found:
+            continue
+        value = found['value']
+        if name in ('amount', 'labor'):
+            value = money.fmt(value)
+        elif name in ('date', 'period_from', 'period_to'):
+            value = fmt_date(value)
+        elif name == 'document_type':
+            value = DOCUMENT_TYPES.get(value, value)
+        elif name == 'counterparty_iban':
+            value = fmt_iban(value)
+        elif name in ('contact_id', 'property_id', 'cost_type_id'):
+            entity = {'contact_id': 'Contact', 'property_id': 'Property'}.get(name)
+            if entity:
+                value = banking.entity_label(db, entity, value)
+            else:
+                cost_type = db.get('CostTypes', value)
+                value = cost_type['Name'] if cost_type else '?'
+        lines.append(layout.row([t(label), [value, tag('span', found.get('quote', ''), cls='quote')],
+                                 t(SOURCES.get(found.get('source'), ''))]))
+    notes = [tag('p', note, cls='warnColor') for note in reading.get('notes', [])]
+    keys = reading.get('keys') or []
+    return layout.box(layout.table(['Feld', 'Gelesen (mit Fundstelle)', 'Quelle'], lines, cls='plainTable',
+                                   empty='Die Erkennung hat nichts gefunden.'),
+                      notes, layout.hint(t('Weitere Nummern im Beleg: ') + ', '.join(keys)) if keys else None,
+                      layout.hint(f"{t('Gelesen')} {doc['ReadAt'] or ''} · {doc['ReadBy']}"),
+                      title='Erkennung')
+
+
+def _matches_box(req: Request, doc) -> Safe:
+    if doc['BaseType'] != 'voucher':
+        return Safe('')
+    back = req.url()
+    lines = []
+    for match in receipts.matching_transactions(req.db, doc):
+        tx = match['tx']
+        action = ''
+        if layout.need_write(req):
+            label = 'Verknüpfen und buchen' if tx['Status'] == 'open' else 'Verknüpfen'
+            action = layout.post_button(label, '/documents/book', {'id': doc['ID'], 'tx': tx['ID'], 'back': back}, 'green')
+        lines.append(layout.row([
+            (fmt_date(tx['BookingDate']), 'nowrap'),
+            [tag('a', tx['CounterpartyName'] or t('Kontobewegung'), href=f"/transactions?id={tx['ID']}&year=all"),
+             tag('span', tx['Purpose'], cls='quote')],
+            (money.fmt(tx['AmountCents']), 'num'),
+            [layout.badge(f"{match['score']} %", 'green' if match['score'] >= 85 else 'orange'),
+             tag('span', ' · '.join(match['reasons']), cls='quote')], action]))
+    hint = None
+    if doc['AmountCents'] is None:
+        hint = layout.hint(t('Ohne Betrag am Beleg lässt sich keine Kontobewegung vorschlagen.'))
+    return layout.box(layout.table(['Datum', 'Kontobewegung', ('Betrag', 'num'), 'Übereinstimmung', ''], lines,
+                                   cls='plainTable', empty='Keine passende Kontobewegung gefunden.'), hint,
+                      title='Passende Kontobewegungen')
+
+
+def _preview(doc) -> Safe:
+    url = f"/file/document?id={doc['ID']}"
+    if doc['MimeType'] == 'application/pdf':
+        return layout.box(tag('iframe', src=url, cls='preview', title=doc['FileName']), title='Vorschau')
+    if doc['MimeType'].startswith('image/'):
+        return layout.box(tag('img', src=url, cls='preview', alt=doc['Description']), title='Vorschau')
+    return Safe('')
+
+
+def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):
+    db = req.db
+    rows = _query(req)
+    doc = db.get('Documents', selected) if selected else None
+    doc = dict(doc) if doc else None
+    right = []
+    if layout.need_write(req):
+        right.append(layout.box(blocks.dropzone('/documents/upload', {'back': '/documents'},
+                                                'Dokumente hierher ziehen oder klicken'),
+                                layout.hint(t('Neue Dokumente werden sofort gelesen. Was die Erkennung findet, steht '
+                                              'danach im Formular und wartet auf Bestätigung.')),
+                                title='Neue Dokumente'))
+    if doc:
+        if values is None:
+            values = dict(doc)
+            values['DocumentTypes'] = doc['DocumentTypes'].split(',')
+            values['CounterpartyIBAN'] = fmt_iban(doc['CounterpartyIBAN'])
+        back = req.url()
+        buttons = [layout.link_button('Öffnen', f"/file/document?id={doc['ID']}", 'gray', small=True),
+                   layout.link_button('Herunterladen', f"/file/document?id={doc['ID']}&dl=1", 'gray', small=True)]
+        if layout.need_write(req):
+            links = files.describe_links(db, 'Documents', doc['ID'])
+            question = t('Dieses Dokument mit seiner Datei löschen?') + (
+                '\n' + t('Es ist verknüpft mit: ') + links if links else '')
+            buttons = [layout.button('Speichern und bestätigen'),
+                       layout.button('Löschen', 'red', formaction='/documents/delete', formnovalidate=True,
+                                     data_confirm=question)] + buttons
+        second = []
+        if layout.need_write(req):
+            second.append(layout.post_button('Neu lesen', '/documents/read', {'id': doc['ID'], 'back': back}, 'blue',
+                                             t('Die Erkennung noch einmal laufen lassen?') if doc['Status'] != 'confirmed' else None))
+            if receipts.model_settings(db)['endpoint']:
+                second.append(layout.post_button('Mit Modell lesen', '/documents/read',
+                                                 {'id': doc['ID'], 'model': '1', 'back': back}, 'blue'))
+        form = tag('form', forms.hidden(id=doc['ID'], back=back),
+                   tag('h2', doc['FileName']), tag('div', buttons, cls='rowWithObjects'),
+                   tag('div', second, cls='rowWithObjects'),
+                   layout.hint(f"{t('Status')}: {t(DOCUMENT_STATUS[doc['Status']])} · {t('Original')}: {doc['OriginalName']}"),
+                   forms.render(_fields(db), values, errors), method='post', action='/documents/save')
+        right += [layout.box(form), _matches_box(req, doc), _reading_box(req, doc),
+                  blocks.links(req, 'Documents', doc['ID'], back), _preview(doc)]
+    new_count = db.val("SELECT COUNT(*) FROM Documents WHERE Status = 'new'")
+    extra = layout.post_button(f"{new_count} {t('neue Dokumente lesen')}", '/documents/read-new', {}, 'blue') \
+        if new_count and layout.need_write(req) else None
+    left = [tag('div', tag('p', f"{len(rows)} {t('Dokumente')}", cls='hint'), extra, cls='rowWithObjects'),
+            _list(req, rows, selected)]
+    return layout.page(req, 'documents', layout.two_columns(left, right, even=bool(doc)), 'Belege', _menu2(req),
+                       period=True, status=status)
+
+
+@route('GET', '/documents')
+def page(req: Request):
+    selected = req.q_id()
+    if selected and req.db.get('Documents', selected) is None:
+        selected = None
+    return _page(req, selected)
+
+
+def _links_from_form(req: Request) -> list:
+    link_type, link_id = req.f('link_type'), req.f_id('link_id')
+    return [(link_type, link_id)] if link_type and link_id else []
+
+
+@route('POST', '/documents/upload', max_body=MAX_UPLOAD_BYTES)
+def upload(req: Request):
+    """Store uploaded documents, link them and read them. Answers JSON for the upload area."""
+    stored, known, problems, last = 0, 0, [], None
+    for part in req.files:
+        try:
+            document_id, is_new = files.store(req.db, 'Documents', part.filename, part.content, _links_from_form(req))
+        except ValidationError as error:
+            problems.append(f'{part.filename}: {error.message}')
+            continue
+        last = document_id
+        if is_new:
+            stored += 1
+            receipts.read_document(req.db, document_id)
+        else:
+            known += 1
+    if not req.files:
+        problems.append(t('Es kam keine Datei an.'))
+    text = f"{stored} {t('Dokumente abgelegt und gelesen')}." + (
+        f" {known} {t('waren schon vorhanden')}." if known else '') + (' ' + ' '.join(problems) if problems else '')
+    req.flash(text, 'warn' if problems else 'success')
+    target = req.back('/documents')
+    if target == '/documents' and last and stored + known == 1:
+        target = f'/documents?id={last}&year=all'
+    return json({'redirect': target}) if req.wants_json() else redirect(target)
+
+
+@route('POST', '/documents/save')
+def save(req: Request):
+    db = req.db
+    document_id = req.f_id()
+    doc = db.get('Documents', document_id)
+    if doc is None:
+        raise NotFound('document')
+    fields = _fields(db)
+    values, errors = forms.parse(fields, req)
+    if not errors:
+        from ..util import clean_iban, valid_iban
+        values['CounterpartyIBAN'] = clean_iban(values['CounterpartyIBAN'])
+        if values['CounterpartyIBAN'] and not valid_iban(values['CounterpartyIBAN']):
+            errors['CounterpartyIBAN'] = t('Das ist keine gültige IBAN.')
+        if values['PeriodFrom'] and values['PeriodTo'] and values['PeriodTo'] < values['PeriodFrom']:
+            errors['PeriodTo'] = t('Der Zeitraum endet vor seinem Beginn.')
+    if errors:
+        req.flash(forms.first_error(errors, fields), 'error')
+        return _page(req, document_id, values, errors, 400)
+    values['DocumentTypes'] = ','.join(values['DocumentTypes']) or 'other'
+    values['CostBearer'] = values['CostBearer'] or ''
+    values['LaborCents'] = values['LaborCents'] or 0
+    values['Status'] = 'confirmed'
+    with db.tx():
+        db.update('Documents', document_id, values)
+        if values['PropertyID'] and not db.one("SELECT 1 FROM DocumentLinks WHERE DocumentID = ? AND EntityType = 'Property'",
+                                               (document_id,)):
+            files.add_link(db, 'Documents', document_id, 'Property', values['PropertyID'], rename=False)
+        if values['ContactID'] and values['CounterpartyIBAN']:
+            contacts.add_iban(db, values['ContactID'], values['CounterpartyIBAN'])
+        files.refresh_name(db, 'Documents', document_id)
+        db.log('update', 'Documents', document_id)
+    req.flash(t('Gespeichert und bestätigt.'))
+    return redirect(req.back(f'/documents?id={document_id}'))
+
+
+@route('POST', '/documents/delete')
+def delete(req: Request):
+    files.delete(req.db, 'Documents', req.f_id())
+    req.flash(t('Gelöscht.'))
+    return redirect('/documents')
+
+
+@route('POST', '/documents/read')
+def read(req: Request):
+    reading = receipts.read_document(req.db, req.f_id(), use_model=req.f('model') == '1')
+    req.flash(f"{len(reading['fields'])} {t('Felder gelesen')}."
+              + (' ' + reading['notes'][0] if reading['notes'] else ''), 'info')
+    return redirect(req.back('/documents'))
+
+
+@route('POST', '/documents/read-new')
+def read_new(req: Request):
+    count = receipts.read_new(req.db)
+    req.flash(f"{count} {t('Dokumente gelesen')}.")
+    return redirect('/documents')
+
+
+@route('POST', '/documents/book')
+def book(req: Request):
+    """Attach a receipt to a bank transaction and, if that is still open, book it by the receipt."""
+    db = req.db
+    doc = db.get('Documents', req.f_id())
+    if doc is None:
+        raise NotFound('document')
+    tx = banking.get_transaction(db, req.f_id('tx'))
+    if tx['Status'] == 'open':
+        if not doc['CostTypeID']:
+            raise ValidationError('Am Beleg fehlt die Kostenart. Bitte oben wählen und speichern.')
+        banking.book(db, tx['ID'], [{
+            'AmountCents': tx['AmountCents'], 'CostTypeID': doc['CostTypeID'], 'PropertyID': doc['PropertyID'],
+            'ContactID': doc['ContactID'], 'Text': (doc['Description'] or tx['Purpose'])[:300],
+            'PeriodFrom': doc['PeriodFrom'], 'PeriodTo': doc['PeriodTo'],
+            'LaborCents': min(doc['LaborCents'] or 0, abs(tx['AmountCents']))}], source='document',
+            document_id=doc['ID'])
+        req.flash(t('Verknüpft und gebucht.'))
+    else:
+        with db.tx():
+            files.add_link(db, 'Documents', doc['ID'], 'Transaction', tx['ID'])
+        req.flash(t('Verknüpft.'))
+    return redirect(req.back('/documents'))
+
+
+# ── routes shared with pictures ──────────────────────────────────────────────
+
+def _kind(req: Request) -> str:
+    kind = req.f('kind')
+    if kind not in files.KINDS:
+        raise ValidationError('Unbekannte Dateiart.')
+    return kind
+
+
+@route('POST', '/files/link')
+def link(req: Request):
+    with req.db.tx():
+        files.add_link(req.db, _kind(req), req.f_id(), req.f('link_type'), req.f_id('link_id'))
+    req.flash(t('Verknüpft.'))
+    return redirect(req.back('/documents'))
+
+
+@route('POST', '/files/unlink')
+def unlink(req: Request):
+    with req.db.tx():
+        files.remove_link(req.db, _kind(req), req.f_id(), req.f('link_type'), req.f_id('link_id'))
+    return redirect(req.back('/documents'))
+
+
+@route('GET', '/file/document')
+def file_document(req: Request):
+    doc = req.db.get('Documents', req.q_id())
+    if doc is None:
+        raise NotFound('document')
+    path = files.path_of(req.db, 'Documents', doc)
+    if not path.is_file():
+        raise NotFound('file')
+    mime = doc['MimeType'] or 'application/octet-stream'
+    inline = mime in files.INLINE_TYPES and req.q('dl') != '1'
+    return download(path.read_bytes(), mime if inline else 'application/octet-stream', doc['FileName'], inline)
+
+
+@route('GET', '/file/picture')
+def file_picture(req: Request):
+    picture = req.db.get('Pictures', req.q_id())
+    if picture is None:
+        raise NotFound('picture')
+    size = req.q('size')
+    if size in files.THUMB_SIZES:
+        thumb = files.thumb_path(req.db, picture['ID'], size)
+        if thumb.is_file():
+            return download(thumb.read_bytes(), 'image/jpeg', f"{picture['ID']}_{size}.jpg", inline=True)
+    path = files.path_of(req.db, 'Pictures', picture)
+    if not path.is_file():
+        raise NotFound('file')
+    return download(path.read_bytes(), picture['MimeType'] or 'application/octet-stream', picture['FileName'],
+                    inline=req.q('dl') != '1')

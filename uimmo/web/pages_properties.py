@@ -1,0 +1,220 @@
+"""Page *Objekte*: whole objects and their units, with owners, leases, accounts, pictures and documents."""
+from .. import contacts, files, leases, money, properties
+from ..choices import OBJECT_TYPES, OWNERSHIP_TYPES
+from ..errors import ValidationError
+from ..i18n import t
+from ..util import fmt_date
+from . import blocks, forms, layout
+from .html import join, tag
+from .http import Request, redirect, route
+
+
+def _fields(db, property_id=None) -> list:
+    parents = [(p['ID'], properties.label(p)) for p in properties.tree(db) if not p['Depth'] and p['ID'] != property_id]
+    return [
+        forms.Field('OwnershipType', 'Eigentumsform', 'select', True, list(OWNERSHIP_TYPES.items()), empty_label=None),
+        forms.Field('ParentID', 'Gehört zu', 'select', choices=parents, help='Nur für Einheiten: das Objekt, in dem sie liegen.'),
+        forms.Field('ObjectType', 'Objektart', 'select', True, list(OBJECT_TYPES.items()), empty_label=None),
+        forms.Field('Abbreviation', 'Kürzel', required=True, max_length=40,
+                    help='Kurz und eindeutig, zum Beispiel Ort und Hausnummer. Steht in Dateinamen.'),
+        forms.Field('Name', 'Bezeichnung', max_length=120),
+        forms.Field('Street', 'Straße und Hausnummer', max_length=120),
+        forms.Field('PostalCode', 'PLZ', max_length=10, short=True),
+        forms.Field('City', 'Ort', max_length=80),
+        forms.Field('Country', 'Land', max_length=60),
+        forms.Field('Location', 'Lage im Haus', max_length=80, help='Für Einheiten, zum Beispiel „1. OG links“.'),
+        forms.Field('LandArea', 'Grundstücksfläche (m²)', 'decimal', help='Pflicht für ganze Objekte. Bei Einheiten aus dem Anteil berechnet.'),
+        forms.Field('LivingArea', 'Wohnfläche (m²)', 'decimal'),
+        forms.Field('UsableArea', 'Nutzfläche (m²)', 'decimal'),
+        forms.Field('Share', 'Miteigentumsanteil', 'int', help='Für Teileigentum: Anteil an der Summe der Anteile des Objekts.'),
+        forms.Field('ShareTotal', 'Summe der Anteile', 'int', help='Für ganze Objekte, üblich sind 1.000 oder 10.000.'),
+        forms.Field('Rooms', 'Zimmer', 'decimal'),
+        forms.Field('ConstructionYear', 'Baujahr', 'int'),
+        forms.Field('Notes', 'Zusatzinfos', 'textarea', max_length=2000),
+        forms.Field('IsActive', 'Aktiv', 'bool'),
+    ]
+
+
+def _menu2(req: Request):
+    kind = req.choice('kind', ('', 'tops', 'units'))
+    return join([
+        layout.view_toggle(req), ' ',
+        tag('a', t('alle'), href=req.url(kind='', id=None), cls='pill active' if not kind else 'pill'),
+        tag('a', t('nur Objekte'), href=req.url(kind='tops', id=None), cls='pill active' if kind == 'tops' else 'pill'),
+        tag('a', t('nur Einheiten'), href=req.url(kind='units', id=None), cls='pill active' if kind == 'units' else 'pill'),
+        tag('span', cls='spacer'), layout.link_button('Neues Objekt', '/properties?new=1', small=True)])
+
+
+def _list(req: Request, selected):
+    compact = layout.is_compact(req)
+    kind = req.choice('kind', ('', 'tops', 'units'))
+    rows = []
+    for prop in properties.tree(req.db):
+        if (kind == 'tops' and prop['Depth']) or (kind == 'units' and not prop['Depth']):
+            continue
+        place = properties.address(req.db, prop)
+        cells = []
+        if not compact:
+            cells.append(blocks.thumb(files.main_picture(req.db, 'Property', prop['ID'])))
+        cells += [prop['Abbreviation'],
+                  f"{OBJECT_TYPES.get(prop['ObjectType'], '')}"
+                  + ('' if prop['Depth'] else f" · {OWNERSHIP_TYPES[prop['OwnershipType']]}"),
+                  prop['Name'] or prop['Location'],
+                  f"{place['Street']}, {place['PostalCode']} {place['City']}".strip(', '),
+                  (forms.decimal_text(prop['LivingArea']), 'num')]
+        if not compact:
+            cells += [(forms.decimal_text(prop['UsableArea']), 'num'),
+                      (f"{prop['Share']} / " + str(properties.get(req.db, prop['ParentID'])['ShareTotal'])
+                       if prop['Share'] and prop['ParentID'] else '', 'num'),
+                      prop['Notes'][:60]]
+        cells.append(layout.edit_icon(f"/properties?id={prop['ID']}"))
+        rows.append(layout.row(cells, f"/properties?id={prop['ID']}", prop['ID'] == selected,
+                               ' '.join(c for c in ('child' if prop['Depth'] else '', '' if prop['IsActive'] else 'inactive') if c)))
+    headings = ([''] if not compact else []) + ['Kürzel', 'Art', 'Bezeichnung', 'Anschrift', ('Wohnfl.', 'num')]
+    if not compact:
+        headings += [('Nutzfl.', 'num'), ('Anteil', 'num'), 'Zusatzinfos']
+    return layout.table(headings + [''], rows, cls='listTable compact' if compact else 'listTable')
+
+
+def _owners_box(req: Request, prop):
+    back = f"/properties?id={prop['ID']}"
+    lines = []
+    for owner in properties.ownerships(req.db, property_id=prop['ID']):
+        name = owner['Company'] or ', '.join(p for p in (owner['LastName'], owner['FirstName']) if p)
+        cells = [tag('a', name, href=f"/contacts?id={owner['ContactID']}"),
+                 f"{owner['ShareNumerator']}/{owner['ShareDenominator']}",
+                 fmt_date(owner['FromDate']), fmt_date(owner['ToDate']) or t('laufend')]
+        if layout.need_write(req):
+            cells.append(layout.post_button('✖', '/properties/ownership/remove', {'id': owner['ID'], 'back': back},
+                                            icon=True, confirm=t('Diesen Eigentümer vom Objekt lösen?')))
+        lines.append(layout.row(cells))
+    parts = [layout.table(['Eigentümer', 'Anteil', 'seit (Kauf)', 'bis (Verkauf)', ''], lines, cls='plainTable',
+                          empty='Kein Eigentümer eingetragen.')]
+    if layout.need_write(req):
+        options = [tag('option', label, value=value) for value, label in contacts.options(req.db)]
+        parts.append(tag('form', forms.hidden(property=prop['ID'], back=back),
+                         tag('select', options, name='contact'),
+                         tag('input', name='share', value='1/1', size=5, title=t('Anteil als Bruch, zum Beispiel 1/2')),
+                         tag('input', type='date', name='from', title=t('Kaufdatum')),
+                         tag('input', type='date', name='to', title=t('Verkaufsdatum')),
+                         layout.button('Eigentümer zuordnen', 'blue', small=True),
+                         method='post', action='/properties/ownership/add', cls='rowWithObjects'))
+    return layout.box(parts, title='Eigentümer')
+
+
+def _leases_box(req: Request, prop):
+    scope = properties.scope_ids(req.db, prop['ID'])
+    lines = [layout.row([tag('a', lease['Abbreviation'], href=f"/leases?id={lease['ID']}"), lease['Tenants'],
+                         fmt_date(lease['StartDate']), fmt_date(lease['EndDate']) or t('laufend'),
+                         (money.fmt(leases.total_of(term)) if (term := leases.term_at(req.db, lease['ID'], '9999-12-31'))
+                          else '', 'num')])
+             for lease in leases.list_all(req.db, property_ids=scope)]
+    return layout.box(layout.table(['Einheit', 'Mieter', 'Beginn', 'Ende', ('Miete gesamt', 'num')], lines,
+                                   cls='plainTable', empty='Keine Mietverträge.'),
+                      layout.link_button('Neuer Mietvertrag', f"/leases?new=1&property={prop['ID']}", small=True)
+                      if layout.need_write(req) else None, title='Mietverträge')
+
+
+def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):
+    db = req.db
+    req.period()
+    prop = properties.get(db, selected) if selected else None
+    if values is None:
+        values = dict(prop) if prop else {'OwnershipType': 'Sole', 'ObjectType': 'Building', 'Country': 'Deutschland',
+                                         'ShareTotal': 10000, 'IsActive': 1, 'ParentID': req.q_id('parent')}
+        if values.get('ParentID') and not prop:
+            values.update(OwnershipType='Unit', ObjectType='Apartment')
+    title = properties.label(prop) if prop else t('Neues Objekt')
+    buttons = []
+    if layout.need_write(req):
+        buttons = [layout.button('Speichern', name='action', value='save')]
+        if prop:
+            buttons += [layout.button('Als neu speichern', 'blue', name='action', value='copy'),
+                        layout.button('Löschen', 'red', formaction='/properties/delete', formnovalidate=True,
+                                      data_confirm=t('Dieses Objekt wirklich löschen?')),
+                        blocks.with_files_checkbox()]
+    second = []
+    if prop:
+        top = properties.top_of(db, prop['ID'])
+        second = [layout.link_button('Nebenkostenabrechnung erstellen', f"/settlements?new=1&property={top['ID']}", small=True),
+                  layout.link_button('Buchungen', f"/transactions/journal?property={prop['ID']}", 'gray', small=True)]
+        if not prop['ParentID'] and layout.need_write(req):
+            second.append(layout.link_button('Neue Einheit', f"/properties?new=1&parent={prop['ID']}", 'gray', small=True))
+    notes = []
+    if prop and prop['ParentID']:
+        parent = properties.get(db, prop['ParentID'])
+        land = properties.land_area_of_unit(prop, parent)
+        if land is not None:
+            notes.append(layout.hint(t('Grundstücksanteil nach Miteigentumsanteil: ') + forms.decimal_text(land) + ' m²'))
+    if prop and not prop['ParentID']:
+        hint = properties.area_hint(db, prop)
+        if hint:
+            notes.append(tag('p', hint, cls='warnColor'))
+    form = tag('form', forms.hidden(id=prop['ID'] if prop else None),
+               tag('h2', title), tag('div', buttons, cls='rowWithObjects'), tag('div', second, cls='rowWithObjects'),
+               forms.render(_fields(db, selected), values, errors), notes,
+               method='post', action='/properties/save')
+    right = [layout.box(form)]
+    if prop:
+        back = f"/properties?id={prop['ID']}"
+        right += [_owners_box(req, prop), _leases_box(req, prop), blocks.bank_accounts(req, 'Property', prop['ID'], back),
+                  blocks.pictures(req, 'Property', prop['ID'], back), blocks.documents(req, 'Property', prop['ID'], back)]
+    return layout.page(req, 'properties', layout.two_columns(_list(req, selected), right), 'Objekte',
+                       _menu2(req), period=True, status=status)
+
+
+@route('GET', '/properties')
+def page(req: Request):
+    selected = req.q_id()
+    if selected and req.db.get('Properties', selected) is None:
+        selected = None
+    return _page(req, selected)
+
+
+@route('POST', '/properties/save')
+def save(req: Request):
+    property_id = None if req.f('action') == 'copy' else req.f_id()
+    fields = _fields(req.db, property_id)
+    values, errors = forms.parse(fields, req)
+    if not errors:
+        try:
+            saved = properties.save(req.db, property_id, values)
+        except ValidationError as error:
+            errors[error.field or '_'] = error.message
+        else:
+            files.refresh_names_of(req.db, 'Property', saved)
+            req.flash(t('Gespeichert.'))
+            return redirect(f'/properties?id={saved}')
+    req.flash(forms.first_error(errors, fields), 'error')
+    return _page(req, req.f_id(), values, errors, 400)
+
+
+@route('POST', '/properties/delete')
+def delete(req: Request):
+    removed = blocks.delete_entity(req, 'Property', req.f_id(), properties.delete)
+    req.flash(t('Gelöscht.') + (f' {removed} ' + t('Dateien mitgelöscht.') if removed else ''))
+    return redirect('/properties')
+
+
+def _fraction(text: str):
+    parts = text.replace(' ', '').split('/')
+    if len(parts) == 1 and parts[0].isdigit():
+        return int(parts[0]), 1
+    if len(parts) == 2 and all(p.isdigit() for p in parts):
+        return int(parts[0]), int(parts[1])
+    raise ValidationError('Der Anteil ist kein Bruch wie 1/2.')
+
+
+@route('POST', '/properties/ownership/add')
+def ownership_add(req: Request):
+    numerator, denominator = _fraction(req.f('share') or '1/1')
+    properties.add_ownership(req.db, req.f_id('property'), req.f_id('contact'), numerator, denominator,
+                             req.f('from') or None, req.f('to') or None)
+    req.flash(t('Eigentümer zugeordnet.'))
+    return redirect(req.back('/properties'))
+
+
+@route('POST', '/properties/ownership/remove')
+def ownership_remove(req: Request):
+    properties.remove_ownership(req.db, req.f_id())
+    return redirect(req.back('/properties'))
