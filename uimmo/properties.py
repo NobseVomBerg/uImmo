@@ -1,0 +1,284 @@
+"""Properties: whole objects and the units below them.
+
+A row of ``Properties`` is either a whole object (``ParentID`` NULL) or a unit of one. A whole
+object is owned by one party (``Sole``) or is a condominium (``Condominium``); a ``Unit`` is a
+flat, shop or garage inside it - a rental unit in a solely owned house, a separately owned unit
+with a co-ownership share in a condominium. There are exactly two levels.
+
+A whole object without units is its own rentable unit (a single-family house).
+"""
+import sqlite3
+from decimal import Decimal
+
+import re
+
+from .choices import OBJECT_TYPES, OWNERSHIP_TYPES
+from .errors import NotFound, ValidationError
+from .util import fold, squeeze, street_key
+
+# object types that have no living area
+NO_LIVING_AREA = frozenset({'Land', 'Garage', 'ParkingSpace'})
+
+
+def tree(db, active_only: bool = False) -> list:
+    """All properties as dicts, each whole object followed by its units, with ``Depth`` 0 or 1."""
+    rows = [dict(r) for r in db.q('SELECT * FROM Properties ORDER BY Abbreviation COLLATE NOCASE, ID')]
+    if active_only:
+        rows = [r for r in rows if r['IsActive']]
+    by_parent = {}
+    for row in rows:
+        by_parent.setdefault(row['ParentID'], []).append(row)
+    out = []
+    for top in by_parent.get(None, []):
+        top['Depth'] = 0
+        out.append(top)
+        for unit in by_parent.get(top['ID'], []):
+            unit['Depth'] = 1
+            unit['ParentAbbreviation'] = top['Abbreviation']
+            out.append(unit)
+    return out
+
+
+def get(db, property_id) -> dict:
+    row = db.get('Properties', property_id)
+    if row is None:
+        raise NotFound('property')
+    return dict(row)
+
+
+def label(prop) -> str:
+    """Short text naming a property in lists and select boxes."""
+    name = prop['Name'] or prop['Location'] or prop['Street']
+    return f"{prop['Abbreviation']} – {name}" if name else prop['Abbreviation']
+
+
+def options(db, units_only: bool = False, tops_only: bool = False) -> list:
+    """``(ID, label)`` pairs for select boxes, units indented below their object."""
+    out = []
+    for prop in tree(db):
+        if tops_only and prop['Depth']:
+            continue
+        if units_only and not prop['Depth'] and has_units(db, prop['ID']):
+            continue
+        out.append((prop['ID'], ('\u00a0\u00a0\u00a0' if prop['Depth'] and not units_only else '') + label(prop)))
+    return out
+
+
+def has_units(db, property_id) -> bool:
+    return db.val('SELECT 1 FROM Properties WHERE ParentID = ? LIMIT 1', (property_id,)) is not None
+
+
+def top_of(db, property_id) -> dict:
+    """The whole object a property belongs to (itself for a whole object)."""
+    prop = get(db, property_id)
+    return get(db, prop['ParentID']) if prop['ParentID'] else prop
+
+
+def units_of(db, top_id) -> list:
+    """The rentable units of a whole object: its units, or the object itself when it has none."""
+    units = [dict(r) for r in db.q('SELECT * FROM Properties WHERE ParentID = ? ORDER BY Abbreviation COLLATE NOCASE, ID',
+                                   (top_id,))]
+    return units or [get(db, top_id)]
+
+
+def scope_ids(db, property_id) -> list:
+    """The property itself and, for a whole object, all its units - what a property filter covers."""
+    ids = [int(property_id)]
+    ids += [r['ID'] for r in db.q('SELECT ID FROM Properties WHERE ParentID = ?', (property_id,))]
+    return ids
+
+
+def address(db, prop) -> dict:
+    """Street, postal code, city of a property; a unit without its own takes its object's."""
+    if prop['Street'] or not prop['ParentID']:
+        return {k: prop[k] for k in ('Street', 'PostalCode', 'City', 'Country')}
+    parent = get(db, prop['ParentID'])
+    return {k: parent[k] for k in ('Street', 'PostalCode', 'City', 'Country')}
+
+
+def _word_pattern(mark: str):
+    """Pattern for a short mark such as "WE3" or "Wohnung 3" as a word of its own in folded text;
+    a space between letters and digits is optional ("WE 3")."""
+    parts = re.findall(r'[a-z]+|[0-9]+', fold(mark))
+    if not parts:
+        return None
+    return re.compile(r'(?<![a-z0-9])' + r' ?'.join(parts) + r'(?![a-z0-9])')
+
+
+def find_mentioned(props: list, text: str):
+    """The property a text (purpose of a transfer, text of a receipt) talks about.
+
+    ``props`` is the result of :func:`tree`. An object is recognised by its abbreviation or its
+    street ("Lindenstr. 12" finds "Lindenstraße 12"); a unit also by what sets it apart inside
+    its object - the end of its abbreviation ("WE3"), its name ("Wohnung 3") - when the object
+    itself is named. Returns ``(property, what was found)`` or ``(None, '')``; the most
+    specific match wins.
+    """
+    flat, streets, folded = squeeze(text), street_key(text), fold(text)
+    best = None
+    for prop in props:
+        score, why = 0, ''
+        street = street_key(prop['Street'])
+        if len(street) >= 6 and street in streets:
+            score, why = 3, prop['Street']
+        abbreviation = squeeze(prop['Abbreviation'])
+        if len(abbreviation) >= 5 and abbreviation in flat:
+            score, why = 4, prop['Abbreviation']
+        if score and prop['Depth']:
+            score += 2
+        if score and (best is None or score > best[0]):
+            best = (score, prop, why)
+    if best is None or best[1]['Depth']:
+        return (best[1], best[2]) if best else (None, '')
+    top = best[1]
+    for unit in props:
+        if unit.get('ParentID') != top['ID']:
+            continue
+        suffix = unit['Abbreviation'][len(top['Abbreviation']):] if unit['Abbreviation'].startswith(top['Abbreviation']) else ''
+        for mark in (suffix, unit['Name']):
+            pattern = _word_pattern(mark) if len(squeeze(mark)) >= 2 else None
+            if pattern is not None and pattern.search(folded):
+                return unit, f"{best[2]}, {mark.strip(' -')}"
+    return top, best[2]
+
+
+def land_area_of_unit(unit, parent):
+    """Land area that falls to a unit by its co-ownership share. Computed, never stored."""
+    if not unit.get('Share') or not parent.get('LandArea') or not parent.get('ShareTotal'):
+        return None
+    value = Decimal(str(parent['LandArea'])) * unit['Share'] / parent['ShareTotal']
+    return float(value.quantize(Decimal('0.01')))
+
+
+def area_hint(db, top) -> str:
+    """German note when the units of an object do not add up to it, else ''."""
+    units = [dict(r) for r in db.q('SELECT * FROM Properties WHERE ParentID = ?', (top['ID'],))]
+    if not units:
+        return ''
+    notes = []
+    living = sum(Decimal(str(u['LivingArea'] or 0)) for u in units)
+    if top['LivingArea'] and living and abs(living - Decimal(str(top['LivingArea']))) > Decimal('0.05'):
+        notes.append(f"Die Wohnflächen der Einheiten ergeben {_area(living)} m², das Objekt nennt "
+                     f"{_area(top['LivingArea'])} m².")
+    if top['OwnershipType'] == 'Condominium':
+        shares = sum(u['Share'] or 0 for u in units)
+        if shares != top['ShareTotal']:
+            notes.append(f"Die Anteile der Einheiten ergeben {shares} von {top['ShareTotal']}.")
+    return ' '.join(notes)
+
+
+def _area(value) -> str:
+    return f'{Decimal(str(value)):.2f}'.replace('.', ',')
+
+
+def save(db, property_id, values: dict) -> int:
+    """Insert (``property_id`` None) or update a property after checking its consistency."""
+    kind = values.get('OwnershipType')
+    if kind not in OWNERSHIP_TYPES:
+        raise ValidationError('Bitte eine Eigentumsform wählen.', 'OwnershipType')
+    if values.get('ObjectType') not in OBJECT_TYPES:
+        raise ValidationError('Bitte eine Objektart wählen.', 'ObjectType')
+    values['Abbreviation'] = ' '.join((values.get('Abbreviation') or '').split())
+    if not values['Abbreviation']:
+        raise ValidationError('Das Kürzel fehlt.', 'Abbreviation')
+    clash = db.one('SELECT ID FROM Properties WHERE Abbreviation = ? COLLATE NOCASE AND ID IS NOT ?',
+                   (values['Abbreviation'], property_id))
+    if clash:
+        raise ValidationError('Dieses Kürzel ist schon vergeben.', 'Abbreviation')
+
+    if kind == 'Unit':
+        parent = db.get('Properties', values.get('ParentID'))
+        if parent is None or parent['ParentID'] is not None:
+            raise ValidationError('Eine Einheit braucht ein Objekt, zu dem sie gehört.', 'ParentID')
+        if property_id and parent['ID'] == property_id:
+            raise ValidationError('Eine Einheit kann nicht zu sich selbst gehören.', 'ParentID')
+        if property_id and has_units(db, property_id):
+            raise ValidationError('Dieses Objekt hat selbst Einheiten und kann keine Einheit werden.', 'OwnershipType')
+        if parent['OwnershipType'] == 'Condominium':
+            if not values.get('Share') or values['Share'] <= 0:
+                raise ValidationError('Teileigentum braucht einen Miteigentumsanteil.', 'Share')
+            if values['Share'] > parent['ShareTotal']:
+                raise ValidationError(f"Der Anteil ist größer als die Summe aller Anteile ({parent['ShareTotal']}).", 'Share')
+        if values.get('LivingArea') is None and values.get('Share') and parent['LivingArea'] \
+                and values['ObjectType'] not in NO_LIVING_AREA:
+            # the share is the first guess for the living area; the user corrects it
+            guess = Decimal(str(parent['LivingArea'])) * values['Share'] / parent['ShareTotal']
+            values['LivingArea'] = float(guess.quantize(Decimal('0.01')))
+        values['LandArea'] = None
+    else:
+        values['ParentID'] = None
+        values['Share'] = None
+        if values.get('LandArea') is None:
+            raise ValidationError('Die Grundstücksfläche fehlt.', 'LandArea')
+        if values.get('LivingArea') is None and values['ObjectType'] not in NO_LIVING_AREA:
+            raise ValidationError('Die Wohnfläche fehlt.', 'LivingArea')
+        if not values.get('ShareTotal') or values['ShareTotal'] <= 0:
+            values['ShareTotal'] = 10000
+    for name in ('LandArea', 'LivingArea', 'UsableArea'):
+        if values.get(name) is not None and values[name] < 0:
+            raise ValidationError('Eine Fläche kann nicht negativ sein.', name)
+
+    with db.tx():
+        if property_id is None:
+            property_id = db.insert('Properties', values)
+            db.log('insert', 'Properties', property_id, values['Abbreviation'])
+        else:
+            if db.get('Properties', property_id) is None:
+                raise NotFound('property')
+            db.update('Properties', property_id, values)
+            db.log('update', 'Properties', property_id, values['Abbreviation'])
+    return property_id
+
+
+def delete(db, property_id) -> None:
+    """Delete a property that nothing depends on. Links to files and accounts go with it."""
+    prop = get(db, property_id)
+    if has_units(db, property_id):
+        raise ValidationError('Das Objekt hat noch Einheiten. Bitte zuerst die Einheiten löschen.')
+    try:
+        with db.tx():
+            for table in ('DocumentLinks', 'PictureLinks', 'BankAccountLinks'):
+                db.execute(f"DELETE FROM {table} WHERE EntityType = 'Property' AND EntityID = ?", (property_id,))
+            db.delete('Properties', property_id)
+            db.log('delete', 'Properties', property_id, prop['Abbreviation'])
+    except sqlite3.IntegrityError:
+        raise ValidationError('Das Objekt wird noch verwendet (Mietverträge, Buchungen oder Abrechnungen) und '
+                              'kann nicht gelöscht werden. Es lässt sich stattdessen auf „inaktiv“ setzen.') from None
+
+
+# ── ownership ────────────────────────────────────────────────────────────────
+
+def ownerships(db, property_id=None, contact_id=None) -> list:
+    where, params = [], []
+    if property_id is not None:
+        where.append('o.PropertyID = ?')
+        params.append(property_id)
+    if contact_id is not None:
+        where.append('o.ContactID = ?')
+        params.append(contact_id)
+    sql = ('SELECT o.*, p.Abbreviation, p.Name AS PropertyName, c.Company, c.LastName, c.FirstName '
+           'FROM Ownerships o JOIN Properties p ON p.ID = o.PropertyID JOIN Contacts c ON c.ID = o.ContactID '
+           + ('WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY o.FromDate, o.ID')
+    return [dict(r) for r in db.q(sql, params)]
+
+
+def add_ownership(db, property_id, contact_id, numerator, denominator, from_date, to_date) -> int:
+    if db.get('Properties', property_id) is None or db.get('Contacts', contact_id) is None:
+        raise ValidationError('Objekt oder Kontakt fehlt.')
+    if not numerator or not denominator or numerator <= 0 or denominator <= 0 or numerator > denominator:
+        raise ValidationError('Der Eigentumsanteil ist kein gültiger Bruch.')
+    if from_date and to_date and to_date < from_date:
+        raise ValidationError('Das Verkaufsdatum liegt vor dem Kaufdatum.')
+    with db.tx():
+        new_id = db.insert('Ownerships', {'PropertyID': property_id, 'ContactID': contact_id,
+                                          'ShareNumerator': numerator, 'ShareDenominator': denominator,
+                                          'FromDate': from_date, 'ToDate': to_date})
+        db.update('Contacts', contact_id, {'IsOwner': 1})
+        db.log('insert', 'Ownerships', new_id)
+    return new_id
+
+
+def remove_ownership(db, ownership_id) -> None:
+    with db.tx():
+        db.delete('Ownerships', ownership_id)
+        db.log('delete', 'Ownerships', ownership_id)

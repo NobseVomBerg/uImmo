@@ -1,0 +1,243 @@
+"""Leases: who rents which unit, from when to when, and for how much.
+
+A lease belongs to one unit and has one or more tenants. What the tenants owe each month is
+not a column of the lease but a row of ``LeaseTerms`` with a start date: a rent increase or a
+new advance payment is a new term, and the old one stays as history.
+
+The tenant account compares what the terms say is due (Soll) with what was booked to the
+lease (Ist), month by month.
+"""
+import calendar
+import datetime
+import sqlite3
+
+from . import contacts
+from .errors import NotFound, ValidationError
+from .util import add_months, month_end, overlap, to_date
+
+# term column -> cost type code the payment is booked to
+COMPONENTS = (
+    ('OperatingAdvanceCents', 'BK_VORAUSZAHLUNG'),
+    ('HeatingAdvanceCents', 'HK_VORAUSZAHLUNG'),
+    ('OtherCents', 'MIETE_SONSTIGE'),
+    ('ColdRentCents', 'KALTMIETE'),
+)
+RENT_CODES = tuple(code for _, code in COMPONENTS)
+
+
+def get(db, lease_id) -> dict:
+    row = db.get('Leases', lease_id)
+    if row is None:
+        raise NotFound('lease')
+    return dict(row)
+
+
+def tenants(db, lease_id) -> list:
+    """Contacts of a lease, the primary tenant first."""
+    return [dict(r) for r in db.q(
+        'SELECT c.*, t.IsPrimary FROM LeaseTenants t JOIN Contacts c ON c.ID = t.ContactID '
+        'WHERE t.LeaseID = ? ORDER BY t.IsPrimary DESC, c.LastName, c.ID', (lease_id,))]
+
+
+def tenant_names(db, lease_id) -> str:
+    return ' / '.join(contacts.display_name(c) for c in tenants(db, lease_id))
+
+
+def terms(db, lease_id) -> list:
+    return [dict(r) for r in db.q('SELECT * FROM LeaseTerms WHERE LeaseID = ? ORDER BY ValidFrom', (lease_id,))]
+
+
+def term_at(db, lease_id, day):
+    """The term in force on ``day`` (ISO text): the latest one that started on or before it.
+    Before the first term starts, the first term counts. None for a lease without terms."""
+    rows = terms(db, lease_id)
+    if not rows:
+        return None
+    current = rows[0]
+    for row in rows:
+        if row['ValidFrom'] <= day:
+            current = row
+    return current
+
+
+def total_of(term) -> int:
+    return sum(term[column] for column, _ in COMPONENTS)
+
+
+def list_all(db, property_ids=None, period=None, active_on=None) -> list:
+    """Leases with unit and tenant texts. ``period`` = (from, to) keeps leases touching it."""
+    rows = [dict(r) for r in db.q(
+        'SELECT l.*, p.Abbreviation, p.Name AS PropertyName, p.ParentID FROM Leases l '
+        'JOIN Properties p ON p.ID = l.PropertyID ORDER BY p.Abbreviation COLLATE NOCASE, l.StartDate')]
+    out = []
+    for row in rows:
+        if property_ids is not None and row['PropertyID'] not in property_ids:
+            continue
+        if period and not overlap(row['StartDate'], row['EndDate'], period[0], period[1]):
+            continue
+        if active_on and not (row['StartDate'] <= active_on and (row['EndDate'] is None or row['EndDate'] >= active_on)):
+            continue
+        row['Tenants'] = tenant_names(db, row['ID'])
+        out.append(row)
+    return out
+
+
+def label(db, lease) -> str:
+    unit = db.get('Properties', lease['PropertyID'])
+    return f"{unit['Abbreviation']} – {tenant_names(db, lease['ID']) or 'ohne Mieter'}"
+
+
+def options(db) -> list:
+    return [(lease['ID'], f"{lease['Abbreviation']} – {lease['Tenants'] or 'ohne Mieter'}"
+             + (f" (bis {to_date(lease['EndDate']).strftime('%d.%m.%Y')})" if lease['EndDate'] else ''))
+            for lease in list_all(db)]
+
+
+def save(db, lease_id, values: dict, tenant_ids: list) -> int:
+    """Insert or update a lease with its tenants. The first tenant is the primary one."""
+    unit = db.get('Properties', values.get('PropertyID'))
+    if unit is None:
+        raise ValidationError('Bitte die vermietete Einheit wählen.', 'PropertyID')
+    if db.val('SELECT 1 FROM Properties WHERE ParentID = ? LIMIT 1', (unit['ID'],)):
+        raise ValidationError('Dieses Objekt hat Einheiten. Bitte die vermietete Einheit wählen.', 'PropertyID')
+    if not values.get('StartDate'):
+        raise ValidationError('Der Mietbeginn fehlt.', 'StartDate')
+    if values.get('EndDate') and values['EndDate'] < values['StartDate']:
+        raise ValidationError('Das Mietende liegt vor dem Mietbeginn.', 'EndDate')
+    if not 1 <= (values.get('PaymentDay') or 3) <= 31:
+        raise ValidationError('Der Zahltag liegt zwischen 1 und 31.', 'PaymentDay')
+    tenant_ids = list(dict.fromkeys(int(t) for t in tenant_ids if t))
+    if not tenant_ids:
+        raise ValidationError('Ein Mietvertrag braucht mindestens einen Mieter.', 'Tenants')
+    for other in db.q('SELECT ID, StartDate, EndDate FROM Leases WHERE PropertyID = ? AND ID IS NOT ?',
+                      (unit['ID'], lease_id)):
+        if overlap(values['StartDate'], values.get('EndDate'), other['StartDate'], other['EndDate']):
+            raise ValidationError('Für diese Einheit gibt es im selben Zeitraum schon einen Mietvertrag.', 'StartDate')
+    with db.tx():
+        if lease_id is None:
+            lease_id = db.insert('Leases', values)
+            db.log('insert', 'Leases', lease_id)
+        else:
+            if db.get('Leases', lease_id) is None:
+                raise NotFound('lease')
+            db.update('Leases', lease_id, values)
+            db.log('update', 'Leases', lease_id)
+        db.execute('DELETE FROM LeaseTenants WHERE LeaseID = ?', (lease_id,))
+        for position, contact_id in enumerate(tenant_ids):
+            if db.get('Contacts', contact_id) is None:
+                raise ValidationError('Ein gewählter Mieter existiert nicht mehr.', 'Tenants')
+            db.insert('LeaseTenants', {'LeaseID': lease_id, 'ContactID': contact_id, 'IsPrimary': int(position == 0)})
+            db.update('Contacts', contact_id, {'IsTenant': 1})
+    return lease_id
+
+
+def delete(db, lease_id) -> None:
+    get(db, lease_id)
+    try:
+        with db.tx():
+            for table in ('DocumentLinks', 'PictureLinks'):
+                db.execute(f"DELETE FROM {table} WHERE EntityType = 'Lease' AND EntityID = ?", (lease_id,))
+            db.delete('Leases', lease_id)
+            db.log('delete', 'Leases', lease_id)
+    except sqlite3.IntegrityError:
+        raise ValidationError('Zu diesem Mietvertrag gibt es Buchungen oder Abrechnungen. Er kann nicht gelöscht '
+                              'werden; trage stattdessen ein Mietende ein.') from None
+
+
+def save_term(db, lease_id, term_id, values: dict) -> int:
+    get(db, lease_id)
+    if not values.get('ValidFrom'):
+        raise ValidationError('„Gültig ab“ fehlt.', 'ValidFrom')
+    for column, _ in COMPONENTS:
+        if (values.get(column) or 0) < 0:
+            raise ValidationError('Beträge einer Miete sind nicht negativ.', column)
+    if (values.get('Persons') or 0) < 0:
+        raise ValidationError('Die Personenzahl ist nicht negativ.', 'Persons')
+    if db.one('SELECT 1 FROM LeaseTerms WHERE LeaseID = ? AND ValidFrom = ? AND ID IS NOT ?',
+              (lease_id, values['ValidFrom'], term_id)):
+        raise ValidationError('Zu diesem Datum gibt es schon eine Miethöhe.', 'ValidFrom')
+    with db.tx():
+        if term_id is None:
+            term_id = db.insert('LeaseTerms', {**values, 'LeaseID': lease_id})
+        else:
+            db.update('LeaseTerms', term_id, values)
+        db.log('update', 'Leases', lease_id, 'Miethöhe')
+    return term_id
+
+
+def delete_term(db, term_id) -> None:
+    with db.tx():
+        db.delete('LeaseTerms', term_id)
+
+
+# ── what is due ──────────────────────────────────────────────────────────────
+
+def due_in_month(db, lease, month_start_iso: str) -> dict:
+    """What a lease owes for one calendar month: ``{cost type code: cents}``, empty when the
+    lease does not touch the month. A month the lease covers only partly is charged by days."""
+    first = to_date(month_start_iso)
+    last = to_date(month_end(month_start_iso))
+    shared = overlap(lease['StartDate'], lease['EndDate'], first, last)
+    if not shared:
+        return {}
+    term = term_at(db, lease['ID'], shared[0].isoformat())
+    if term is None:
+        return {}
+    days = (shared[1] - shared[0]).days + 1
+    month_days = calendar.monthrange(first.year, first.month)[1]
+    due = {}
+    for column, code in COMPONENTS:
+        amount = term[column]
+        if days != month_days:
+            amount = (amount * days * 2 + month_days) // (month_days * 2)      # rounded half up, integers only
+        if amount:
+            due[code] = amount
+    return due
+
+
+def agreed_advances(db, lease, first, last) -> int:
+    """Sum of the advance payments a lease owes for the months from ``first`` to ``last``."""
+    total = 0
+    month = to_date(first).replace(day=1).isoformat()
+    while month <= to_date(last).isoformat():
+        due = due_in_month(db, lease, month)
+        total += due.get('BK_VORAUSZAHLUNG', 0) + due.get('HK_VORAUSZAHLUNG', 0)
+        month = add_months(month, 1)
+    return total
+
+
+def account(db, lease, year: int) -> list:
+    """Tenant account of one year: per month what was due, what was booked and the difference.
+
+    A booking counts for the month its period starts in (``PeriodFrom``), without a period for
+    the month of its date. Only rent and advance payments count.
+    """
+    marks = ', '.join('?' for _ in RENT_CODES)
+    paid = {}
+    for row in db.q(
+            f"SELECT substr(COALESCE(b.PeriodFrom, b.BookingDate), 1, 7) AS Month, SUM(b.AmountCents) AS Paid "
+            f"FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID "
+            f"WHERE b.LeaseID = ? AND c.Code IN ({marks}) AND COALESCE(b.PeriodFrom, b.BookingDate) BETWEEN ? AND ? "
+            f"GROUP BY Month", (lease['ID'], *RENT_CODES, f'{year}-01-01', f'{year}-12-31')):
+        paid[row['Month']] = row['Paid']
+    rows = []
+    for month in range(1, 13):
+        start = datetime.date(year, month, 1).isoformat()
+        due = sum(due_in_month(db, lease, start).values())
+        got = paid.get(start[:7], 0)
+        if due or got:
+            rows.append({'Month': start, 'DueCents': due, 'PaidCents': got, 'DiffCents': got - due})
+    return rows
+
+
+def arrears(db, until: str) -> list:
+    """Leases whose payments up to the month of ``until`` fall short of what was due, largest first.
+    Looks at the calendar year of ``until``."""
+    year = int(until[:4])
+    out = []
+    for lease in list_all(db, period=(f'{year}-01-01', until)):
+        rows = [r for r in account(db, lease, year) if r['Month'] <= until]
+        missing = -sum(r['DiffCents'] for r in rows)
+        if missing > 0:
+            out.append({**lease, 'MissingCents': missing})
+    return sorted(out, key=lambda r: -r['MissingCents'])
