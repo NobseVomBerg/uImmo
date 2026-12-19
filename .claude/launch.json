@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "uimmo",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["main.py", "--demo"],
+      "port": 8090
+    }
+  ]
+}
