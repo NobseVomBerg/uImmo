@@ -35,7 +35,8 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
   Vorschlag bucht nie von selbst.
 - Mehrere Schreibschritte in `with db.tx():`. SQL immer parametrisiert; Tabellen- und Spaltennamen nie aus
   einer Anfrage.
-- Schemaänderung: Eintrag in `db/schema.MIGRATIONS`, `SCHEMA_VERSION` + 1.
+- Schemaänderung: `SCHEMA_STEP` + 1 und `PATCH` = 0 in `uimmo/version.py`, Eintrag in `db/schema.MIGRATIONS`
+  unter der neuen `SCHEMA_VERSION`.
 
 **HTTP und Ausgabe**
 - Alles läuft durch `web/http.process`. Aktionen mit Seiteneffekt sind POST; keine GET-Route ändert Daten.
@@ -50,6 +51,12 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
 **Oberfläche**
 - Styles nur in `immo.css`, vorhandene Klassen wiederverwenden. CSS oder JS geändert: Version in
   `uimmo/version.py` erhöhen (lange gecacht).
+
+**Version und Release**
+- Jede Änderung an der App bekommt ihren PATCH-Sprung in `uimmo/version.py`; reine Doku- und CI-Änderungen
+  keinen. **Ein Versionssprung auf `main` ist der Release** (Tag und GitHub-Release durch
+  `.github/workflows/release.yml`, nach den Tests). Nach einem Push mit Versionssprung den Lauf nachsehen:
+  Scheitern dort die Tests, gibt es keinen Release.
 - Texte kurz. Keine Rechts- oder Steuerberatung, keine Zusicherungen.
 
 **Vorschläge und Erkennung**

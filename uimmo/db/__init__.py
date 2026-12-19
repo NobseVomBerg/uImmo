@@ -62,7 +62,8 @@ class Database:
                     self.conn.execute(statement)
                 seed.cost_types(self)
             else:
-                for step in range(version + 1, SCHEMA_VERSION + 1):
+                # the numbers are not consecutive across a MAJOR (see version.py): run what lies between
+                for step in sorted(s for s in schema.MIGRATIONS if version < s <= SCHEMA_VERSION):
                     for statement in _statements(schema.MIGRATIONS[step]):
                         self.conn.execute(statement)
             self.conn.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')

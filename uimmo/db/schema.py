@@ -7,8 +7,8 @@ Naming: tables and columns in PascalCase, keys ``ID`` and ``<Table singular>ID``
 INTEGER in cents and its column ends in ``Cents``. Dates are TEXT ``YYYY-MM-DD``; an open end
 is NULL. ``docs/datenmodell.md`` explains what each table is for.
 
-A change to this file needs a new entry in ``MIGRATIONS`` and ``SCHEMA_VERSION`` + 1 in
-``uimmo/version.py``. A fresh database runs ``SCHEMA`` and is stamped with the current version;
+A change to this file needs ``SCHEMA_STEP`` + 1 in ``uimmo/version.py`` (``PATCH`` back to 0)
+and an entry in ``MIGRATIONS`` under the new ``SCHEMA_VERSION``. A fresh database runs ``SCHEMA`` and is stamped with the current version;
 an older one runs the migrations it has not seen.
 """
 
@@ -387,5 +387,5 @@ CREATE TABLE ChangeLog (
 );
 """
 
-#: ``{version: SQL}`` - what turns a database of ``version - 1`` into ``version``.
+#: ``{SCHEMA_VERSION: SQL}`` - what turns a database of the schema version before into this one.
 MIGRATIONS = {}

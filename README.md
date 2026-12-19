@@ -1,5 +1,7 @@
 # uImmo
 
+[![Tests](https://github.com/NobseVomBerg/uImmo/actions/workflows/release.yml/badge.svg)](https://github.com/NobseVomBerg/uImmo/actions/workflows/release.yml)
+[![Release](https://img.shields.io/github/v/release/NobseVomBerg/uImmo)](https://github.com/NobseVomBerg/uImmo/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)](requirements.txt)
 [![SQLite](https://img.shields.io/badge/Datenbank-SQLite-003b57)](docs/datenmodell.md)

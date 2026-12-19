@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
+"""Version numbers: the scheme, what a database is stamped with, and what the release workflow reads."""
+import re
+import runpy
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+import uimmo.db as db_module
+from uimmo import version
+from uimmo.db import Database, SchemaTooNew, schema
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOW = ROOT / '.github' / 'workflows' / 'release.yml'
+
+
+def test_the_version_is_major_schema_step_patch():
+    """APP_VERSION is built from the three numbers and has the form the release workflow accepts."""
+    assert version.APP_VERSION == f'{version.MAJOR}.{version.SCHEMA_STEP}.{version.PATCH}'
+    assert re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version.APP_VERSION)
+    assert 0 <= version.SCHEMA_STEP <= 999
+
+
+def test_the_schema_version_follows_major_and_schema_step():
+    """The number stamped into a database is MAJOR * 1000 + SCHEMA_STEP."""
+    assert version.SCHEMA_VERSION == version.MAJOR * 1000 + version.SCHEMA_STEP
+
+
+def test_a_fresh_database_carries_the_schema_version(db):
+    """A new client database is stamped with the current schema version."""
+    assert db.val('PRAGMA user_version') == version.SCHEMA_VERSION
+
+
+def test_migrations_run_in_order_across_a_major_jump(tmp_path, monkeypatch):
+    """Schema numbers are not consecutive across a MAJOR: every migration between the stored and the
+    current number runs once, lowest first, and the database is stamped with the new number."""
+    path = tmp_path / 'immo.db'
+    Database(path).close()
+    monkeypatch.setattr(schema, 'MIGRATIONS', {
+        version.SCHEMA_VERSION + 1: 'ALTER TABLE Settings ADD COLUMN ProbeA TEXT',
+        1002: "ALTER TABLE Settings ADD COLUMN ProbeB TEXT; UPDATE Settings SET ProbeB = ProbeA",
+        2001: 'ALTER TABLE Settings ADD COLUMN NotYet TEXT',
+    })
+    monkeypatch.setattr(db_module, 'SCHEMA_VERSION', 1002)
+    database = Database(path)
+    columns = [row[0] for row in database.q("SELECT name FROM pragma_table_info('Settings')")]
+    assert columns[-2:] == ['ProbeA', 'ProbeB'] and 'NotYet' not in columns
+    assert database.val('PRAGMA user_version') == 1002
+    database.close()
+
+
+def test_a_database_from_a_newer_version_is_not_opened(tmp_path):
+    """A database stamped with a higher number than the app knows is refused and left as it is."""
+    path = tmp_path / 'immo.db'
+    Database(path).close()
+    con = sqlite3.connect(path)
+    con.execute(f'PRAGMA user_version = {version.SCHEMA_VERSION + 1}')
+    con.close()
+    with pytest.raises(SchemaTooNew):
+        Database(path)
+    con = sqlite3.connect(path)
+    assert con.execute('PRAGMA user_version').fetchone()[0] == version.SCHEMA_VERSION + 1
+    con.close()
+
+
+def test_the_release_workflow_reads_the_version_the_way_it_is_written():
+    """The workflow gets APP_VERSION by running the version file on its own - that has to work without
+    the package - and releases only from a push to main after the tests."""
+    workflow = WORKFLOW.read_text(encoding='utf-8')
+    assert "runpy.run_path('uimmo/version.py')['APP_VERSION']" in workflow
+    assert runpy.run_path(str(ROOT / 'uimmo' / 'version.py'))['APP_VERSION'] == version.APP_VERSION
+    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'" in workflow
+    assert 'needs: tests' in workflow
+    assert re.findall(r'(?m)^permissions:.*$', workflow) == ['permissions: {}']
+    assert 'pull_request_target' not in workflow

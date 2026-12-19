@@ -60,7 +60,8 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Löschkonzept für personenbezogene Daten ausgezogener Mieter (DSGVO): Fristen, Sperren, Löschen.
 - Den Status „CLA-Zustimmung“ in einem Ruleset für `main` als Pflicht-Check eintragen (Einstellung des Repos,
   nicht im Code). Die Prüfung selbst ist an einem echten Pull Request von außen noch nicht gelaufen.
-- Ein Test-Workflow, der bei jedem Push und Pull Request `python -m pytest` ausführt, fehlt noch.
+- Ein veröffentlichtes Container-Image je Release (bei uBuchhaltung über `docker-publish.yml` nach ghcr.io)
+  gibt es noch nicht; das Dockerfile ist geschrieben, aber nie gebaut worden.
 - Herkunft übernommener Bausteine (alle vom selben Rechteinhaber): aus uBuchhaltung `importers/safe_xml.py`,
   `web/multipart.py` und die Logik von `importers/camt.py`; aus uEinkommensteuer `receipts/model.py`.
 

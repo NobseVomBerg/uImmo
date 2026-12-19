@@ -55,6 +55,7 @@ Das Modell wird je Beleg über „Mit Modell lesen“ gefragt; antwortet es nich
 
 ## Aktualisieren
 
-Neuen Stand holen, Server neu starten. Ändert sich das Schema, bringt die App die Datenbank eines Kunden beim
+Veröffentlichte Stände tragen eine Versionsnummer und stehen als Release auf GitHub (Tag `vX.Y.Z`). Neuen
+Stand holen, Server neu starten. Ändert sich das Schema, bringt die App die Datenbank eines Kunden beim
 ersten Öffnen auf den neuen Stand. Eine Datenbank, die von einer neueren Version stammt, wird nicht geöffnet.
 Vor einer Aktualisierung eine Sicherung ziehen.

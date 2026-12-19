@@ -66,7 +66,8 @@ Browser ── web/app.py (Sockets) ── web/http.py process() ── web/page
 und `update` prüfen Tabellen- und Spaltennamen gegen das echte Schema. SQL ist immer parametrisiert; Namen von
 Tabellen und Spalten kommen nie aus einer Anfrage.
 
-Schema: `db/schema.py`. Eine Änderung braucht einen Eintrag in `MIGRATIONS` und `SCHEMA_VERSION` + 1. Eine
+Schema: `db/schema.py`. Eine Änderung braucht `SCHEMA_STEP` + 1 in `uimmo/version.py` und einen Eintrag in
+`MIGRATIONS` unter der neuen `SCHEMA_VERSION` (siehe „Versionen und Releases“). Eine
 frische Datenbank führt `SCHEMA` aus, eine ältere die fehlenden Migrationen; eine neuere wird nicht geöffnet.
 
 ## Der Türsteher (`web/http.py`)
@@ -140,6 +141,21 @@ ID. Ändern sich Datum oder Verknüpfungen, werden Datei und Zeile gemeinsam umb
 `python -m pytest`. Jeder Test hat sein eigenes Datenverzeichnis (`tests/conftest.py`). Feste Daten statt
 „heute“. `tests/test_demo_flow.py` prüft den ganzen Ablauf an den Demodaten; die Zahlen dort sind die Messlatte
 für Änderungen an Vorschlägen und Erkennung.
+
+## Versionen und Releases
+
+Eine Quelle: `uimmo/version.py` mit `MAJOR.MINOR.PATCH`, dasselbe Schema wie bei uBuchhaltung.
+
+- **PATCH** +1 bei jeder Änderung an der App. Reine Doku- und CI-Änderungen bekommen keinen Sprung.
+- **MINOR** zählt die Schemaänderungen: Ändert sich `db/schema.py`, steigt `SCHEMA_STEP` um eins und `PATCH`
+  geht auf 0. Die Datenbank trägt `MAJOR × 1000 + SCHEMA_STEP` als `PRAGMA user_version`.
+- **MAJOR** von Hand bei großen Umbrüchen; `SCHEMA_STEP` und `PATCH` gehen dabei auf 0.
+
+**Ein Versionssprung auf `main` ist der Release.** Der Workflow `.github/workflows/release.yml` („Tests und
+Release“) lässt bei jedem Push auf `main` und jedem Pull Request die Tests auf Python 3.11, 3.12 und 3.13
+laufen. Kommt auf `main` eine Version ohne Tag an, legt er danach den Tag `vX.Y.Z` und das GitHub-Release mit
+automatischen Notizen an. Scheitern die Tests, gibt es keinen Release. Schreiben darf nur der Release-Job, und
+der läuft nie für einen Pull Request.
 
 ## Beiträge von außen: CLA-Prüfung
 
