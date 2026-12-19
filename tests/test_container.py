@@ -128,9 +128,44 @@ def test_what_the_image_copies_exists_and_the_license_goes_along():
 def test_the_workflow_publishes_under_the_documented_name():
     """The image name is lower case and the same in workflow, Dockerfile, compose file and documentation."""
     name = 'ghcr.io/nobsevomberg/uimmo'
-    assert f'images: {name}\n' in read('.github/workflows/release.yml')
+    assert f'            name={name}\n' in read('.github/workflows/release.yml')
     for file in ('Dockerfile', 'compose.yaml', 'README.md', 'DEPLOYMENT.md', 'unraid-template.xml'):
         assert name in read(file), file
+
+
+def test_docker_hub_is_published_to_only_when_it_is_set_up():
+    """Without user name and token the workflow publishes to ghcr.io alone; the login and the second
+    image name depend on the step that checked both."""
+    workflow = read('.github/workflows/release.yml')
+    assert 'echo "enabled=false" >> "$GITHUB_OUTPUT"' in workflow
+    login = workflow[workflow.index('- name: Bei Docker Hub anmelden'):workflow.index('- name: Tags und Labels ableiten')]
+    assert "if: steps.hub.outputs.enabled == 'true'" in login
+    assert '            name=${{ steps.hub.outputs.image }},enable=${{ steps.hub.outputs.enabled }}\n' in workflow
+    # the placeholder of the switched-off case is a name the metadata step accepts and nobody publishes to
+    assert 'echo "image=docker.io/nicht-eingerichtet/uimmo" >> "$GITHUB_OUTPUT"' in workflow
+
+
+def test_the_docker_hub_token_reaches_nothing_but_the_login():
+    """The secret is named twice: as a yes/no for the check and as the password of the login action.
+    Neither it nor the user name is written into a shell line."""
+    workflow = read('.github/workflows/release.yml')
+    lines = [line.strip() for line in workflow.splitlines() if 'secrets.' in line and not line.lstrip().startswith('#')]
+    assert lines == ["HUB_TOKEN_SET: ${{ secrets.DOCKERHUB_TOKEN != '' }}", 'password: ${{ secrets.DOCKERHUB_TOKEN }}']
+    names = [line.strip() for line in workflow.splitlines() if 'vars.' in line and not line.lstrip().startswith('#')]
+    assert names == ['HUB_USER: ${{ vars.DOCKERHUB_USERNAME }}', 'username: ${{ vars.DOCKERHUB_USERNAME }}']
+    for block in re.findall(r'(?ms)^        run: \|\n(.*?)(?=^      - |^  \w|\Z)', workflow):
+        assert '${{' not in block, block[:80]
+
+
+@pytest.mark.parametrize('name, accepted', [
+    ('nobsevomberg', True), ('user1234', True), ('abcd', True),
+    ('abc', False), ('Nobse', False), ('user/other', False), ('user name', False), ('user;id', False),
+    ('user-name', False), ('a' * 31, False), ('', False), ('$(id)', False), ('user\nx', False)])
+def test_only_a_docker_hub_user_name_becomes_part_of_an_image_name(name, accepted):
+    """The pattern the workflow checks the variable with lets nothing through but lower-case letters and digits."""
+    pattern = re.search(r"""printf '%s' "\$HUB_USER" \| grep -Eq '([^']+)'""", read('.github/workflows/release.yml')).group(1)
+    assert pattern.startswith('^') and pattern.endswith('$')
+    assert bool(re.fullmatch(pattern[1:-1], name)) is accepted
 
 
 def test_only_the_image_and_release_jobs_may_write_and_never_for_a_pull_request():

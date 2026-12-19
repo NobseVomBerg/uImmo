@@ -60,9 +60,20 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Löschkonzept für personenbezogene Daten ausgezogener Mieter (DSGVO): Fristen, Sperren, Löschen.
 - Den Status „CLA-Zustimmung“ in einem Ruleset für `main` als Pflicht-Check eintragen (Einstellung des Repos,
   nicht im Code). Die Prüfung selbst ist an einem echten Pull Request von außen noch nicht gelaufen.
+- Docker Hub einrichten, damit Unraid eine Download-Zahl zeigt (der Workflow ist vorbereitet):
+  1. Konto auf Docker Hub anlegen und dort das öffentliche Repository `uimmo`.
+  2. Zugriffstoken mit „Read & Write“ erzeugen (Account settings → Personal access tokens).
+  3. Im GitHub-Repo unter *Settings → Secrets and variables → Actions* die Variable `DOCKERHUB_USERNAME`
+     (Benutzername in Kleinbuchstaben) und das Secret `DOCKERHUB_TOKEN` anlegen.
+  4. Den letzten Lauf „Tests und Release“ erneut ausführen: Er legt auf Docker Hub nur `:edge` an. `:latest`
+     und die Versions-Tags entstehen dort mit dem nächsten Release (Versionssprung).
+  5. Erst wenn `:latest` auf Docker Hub liegt: in `unraid-template.xml` `Repository` auf
+     `<Benutzer>/uimmo:latest` und `Registry` auf `https://hub.docker.com/r/<Benutzer>/uimmo` stellen (Tests in
+     `tests/test_container.py` mitziehen) und Docker Hub in `DEPLOYMENT.md` und im README nennen. Vorher
+     zeigte die Vorlage auf ein Image, das es nicht gibt.
 - uImmo in die Community Applications von Unraid eintragen lassen (Vorlage `unraid-template.xml` und Profil
-  `ca_profile.xml` liegen im Projektstamm); danach die Zeile dazu in `DEPLOYMENT.md` und ein Badge im README
-  anpassen.
+  `ca_profile.xml` liegen im Projektstamm) – nach dem Schritt davor, damit die Vorlage dort gleich auf
+  Docker Hub zeigt. Danach die Zeile dazu in `DEPLOYMENT.md` und ein Badge im README anpassen.
 - Herkunft übernommener Bausteine (alle vom selben Rechteinhaber): aus uBuchhaltung `importers/safe_xml.py`,
   `web/multipart.py` und die Logik von `importers/camt.py`; aus uEinkommensteuer `receipts/model.py`.
 
