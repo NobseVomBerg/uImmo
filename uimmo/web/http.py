@@ -38,6 +38,7 @@ from ..util import to_date
 from .multipart import parse_multipart
 
 COOKIE = 'uimmo_session'
+HEALTH_PATH = '/healthz'
 MAX_FORM_BYTES = 1024 * 1024
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 STATIC_DIR = Path(__file__).resolve().parent / 'static'
@@ -319,6 +320,9 @@ def process(method: str, target: str, headers, body: bytes = b'') -> Response:
     path = urlsplit(target).path
     if path.startswith('/static/'):
         return _static(path)
+    if path == HEALTH_PATH and method in ('GET', 'HEAD'):
+        # the container's health check: answers before any user exists, touches no database
+        return plain('ok')
     found = find_route(method, target)
     if found is None:
         if any((m, path) in ROUTES for m in ('GET', 'POST')):

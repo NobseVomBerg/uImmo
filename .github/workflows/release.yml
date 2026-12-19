@@ -1,29 +1,45 @@
-# Prüft jeden Push auf main und jeden Pull Request mit pytest und legt Releases
-# automatisch an.
+# Prüft jeden Push auf main und jeden Pull Request mit pytest, baut das
+# Docker-Image, veröffentlicht es in der GitHub Container Registry (ghcr.io) und
+# legt Releases automatisch an.
 #
-#   Push auf main, uimmo/version.py mit neuer Version   → Tests, danach Tag vX.Y.Z
-#     (noch kein Tag vX.Y.Z)                               und GitHub-Release mit
-#                                                          automatischen Release-Notizen
-#   Push auf main ohne neue Version (z. B. Doku, CI)    → nur die Tests
+#   Push auf main, uimmo/version.py mit neuer Version   → :0.1.4, :0.1, :latest, :edge
+#     (noch kein Tag v0.1.4)                               (ab Version 1 auch :1)
+#                                                          danach Tag + GitHub-Release
+#                                                          mit automatischen Release-Notizen
+#   Push auf main ohne neue Version (z. B. Doku, CI)    → nur :edge
+#   Release von Hand veröffentlicht                     → :X.Y.Z, :X.Y, :latest
 #   Pull Request                                        → nur die Tests
 #
-# Ein Versionssprung in uimmo/version.py ist damit der Release – ohne Klick. Der
-# Release entsteht erst, wenn die Tests auf allen Python-Versionen bestanden sind.
+# Ein Versionssprung in uimmo/version.py ist damit der Release – ohne Klick. Vor
+# dem Bauen laufen die Tests auf allen Python-Versionen; vor dem Veröffentlichen
+# wird das Image einmal gestartet und befragt (Probestart). Der Release entsteht
+# erst, wenn das Image veröffentlicht ist. Releases, die ein Workflow mit dem
+# GITHUB_TOKEN anlegt, lösen keine weiteren Workflows aus – deshalb baut dieser
+# Lauf selbst. Neu bauen (z. B. für Sicherheitsupdates des Basis-Images): den
+# Lauf unter Actions erneut ausführen.
 #
-# Sicherheit: Oben hat der Lauf keine Rechte. Die Tests lesen nur; schreiben darf
-# allein der Job „release“, und der läuft nie für einen Pull Request. Werte aus
-# einem Pull Request (Titel, Branchnamen) gehen in keine Shell-Zeile; die Version
-# wird vor ihrer Verwendung auf das Muster Zahl.Zahl.Zahl geprüft.
+# Einmalig nach dem ersten Lauf: GitHub -> Profil -> Packages -> uimmo
+# -> Package settings -> "Change visibility" auf Public stellen, damit das Image
+# ohne Anmeldung gezogen werden kann.
+#
+# Sicherheit: Oben hat der Lauf keine Rechte. Die Tests lesen nur; schreiben
+# dürfen allein die Jobs „image“ (Pakete) und „release“ (Tag und Release), und
+# beide laufen nie für einen Pull Request. Werte aus einem Pull Request (Titel,
+# Branchnamen) gehen in keine Shell-Zeile; die Version wird vor ihrer Verwendung
+# auf das Muster Zahl.Zahl.Zahl geprüft.
 name: Tests und Release
 
 on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
 
 permissions: {}
 
-# Nicht abbrechen: Ein laufender Release-Lauf soll seinen Tag vollständig anlegen.
+# Nicht abbrechen: Ein laufender Release-Lauf soll sein Image und seinen Tag
+# vollständig anlegen. Weitere Läufe warten.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -52,30 +68,46 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
+
+      - name: Release-Tag passt zu uimmo/version.py? (nur bei Release von Hand)
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          APP="$(python -c "import runpy; print(runpy.run_path('uimmo/version.py')['APP_VERSION'])")"
+          if [ "$TAG" != "v$APP" ]; then
+            echo "::error::Der Release-Tag passt nicht zu uimmo/version.py (erwartet v$APP)"
+            exit 1
+          fi
+
       - name: Abhängigkeiten installieren
         run: pip install -r requirements-dev.txt
       - name: pytest
         run: python -m pytest -q -rs
 
-  release:
-    name: Release anlegen
+  image:
+    name: Image bauen und veröffentlichen
     needs: tests
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      new: ${{ steps.ver.outputs.new }}
     steps:
-      - name: Versionsdatei holen
+      - name: Code auschecken
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
-          sparse-checkout: |
-            uimmo/version.py
-          sparse-checkout-cone-mode: false
-      - name: Tag und GitHub-Release anlegen, wenn die Version neu ist
+      - name: Version und Release-Bedarf ermitteln
+        id: ver
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REL_TAG: ${{ github.event.release.tag_name }}
         run: |
           APP="$(python3 -c "import runpy; print(runpy.run_path('uimmo/version.py')['APP_VERSION'])")"
           if ! printf '%s' "$APP" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -83,10 +115,100 @@ jobs:
             exit 1
           fi
           TAG="v$APP"
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            echo "Version $APP ist schon veröffentlicht (Tag $TAG) – kein neuer Release."
-            exit 0
+          if [ "$EVENT" = "release" ]; then
+            if [ "$REL_TAG" != "$TAG" ]; then
+              echo "::error::Der Release-Tag passt nicht zu uimmo/version.py (erwartet $TAG)"
+              exit 1
+            fi
+            NEW=false; RELEASE=true
+          elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            NEW=false; RELEASE=false
+          else
+            NEW=true; RELEASE=true
           fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "new=$NEW" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Version $APP – Tag $TAG – Release-Images: $RELEASE – neuer Release: $NEW"
+
+      - name: Buildx einrichten
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
+
+      - name: Image für den Probestart bauen
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
+        with:
+          context: .
+          load: true
+          tags: uimmo:probe
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Das Image wird nur veröffentlicht, wenn der Container damit startet, antwortet,
+      # die Demodaten anlegen kann und die App darin nicht als root läuft.
+      - name: Probestart
+        run: |
+          docker run -d --name probe -e UIMMO_DEMO=1 -p 127.0.0.1:8090:8090 uimmo:probe
+          ok=false
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8090/healthz >/dev/null 2>&1; then ok=true; break; fi
+            sleep 2
+          done
+          docker logs probe
+          if [ "$ok" != "true" ]; then
+            echo "::error::Der Container antwortet nicht auf /healthz"
+            exit 1
+          fi
+          test "$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/login)" = "200"
+          test "$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/static/immo.css)" = "200"
+          test "$(docker exec probe stat -c %u /data/system.db)" = "1000"
+          docker exec probe tesseract --list-langs > langs.txt
+          grep -qx deu langs.txt
+          docker rm -f probe
+
+      - name: Bei GHCR anmelden
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Tags und Labels ableiten
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5.10.0
+        with:
+          images: ghcr.io/nobsevomberg/uimmo
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ steps.ver.outputs.tag }},enable=${{ steps.ver.outputs.release == 'true' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.ver.outputs.tag }},enable=${{ steps.ver.outputs.release == 'true' }}
+            type=semver,pattern={{major}},value=${{ steps.ver.outputs.tag }},enable=${{ steps.ver.outputs.release == 'true' && !startsWith(steps.ver.outputs.tag, 'v0.') }}
+            type=raw,value=latest,enable=${{ steps.ver.outputs.release == 'true' }}
+            type=raw,value=edge,enable=${{ github.event_name == 'push' }}
+
+      - name: Bauen und pushen
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    name: Release anlegen
+    needs: image
+    if: needs.image.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag und GitHub-Release anlegen (Notizen automatisch aus den Pull Requests)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.image.outputs.tag }}
+        run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "$TAG" --generate-notes
-          echo "Release $TAG angelegt."

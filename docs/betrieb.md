@@ -12,12 +12,30 @@ Python 3.11 oder neuer. Alle Daten liegen im Datenverzeichnis (`./data`, `--data
 
 ## Container
 
+Das fertige Image liegt in der GitHub Container Registry: `ghcr.io/nobsevomberg/uimmo`.
+
 ```
-docker compose up -d --build
+docker run -d --name uimmo --restart unless-stopped -p 8090:8090 -v uimmo-data:/data ghcr.io/nobsevomberg/uimmo:latest
 ```
 
-`compose.yaml` legt das Datenverzeichnis als Volume `./data` an und veröffentlicht Port 8090. Das Image enthält
-Tesseract mit deutschem Sprachpaket, damit auch Scans und Fotos gelesen werden.
+| Tag | Inhalt |
+|---|---|
+| `:latest` | der jüngste Release |
+| `:0.1.4`, `:0.1` | ein bestimmter Release bzw. der jüngste dieser Reihe (ab Version 1 auch `:1`) |
+| `:edge` | der jüngste Stand von `main`, auch ohne Release |
+
+- **Daten:** alles liegt im Container unter `/data`. Ein benanntes Volume (`uimmo-data`) oder ein Ordner des
+  Hosts (`-v /pfad/auf/dem/host:/data`) hält sie über Neustarts und Aktualisierungen hinweg.
+- **Rechte:** Der Container startet als root, übergibt `/data` einmalig dem Benutzer `uimmo` (ID 1000) und
+  lässt die App unter diesem Benutzer laufen. Ein Ordner, den Docker als root angelegt hat (Unraid, Proxmox),
+  funktioniert deshalb ohne Handarbeit.
+- **Demo:** `-e UIMMO_DEMO=1` legt beim ersten Start den Demo-Benutzer und die erfundenen Demodaten an.
+- **Zustand:** Der Container meldet sich als „healthy“, sobald die App auf `/healthz` antwortet.
+- **Scans:** Das Image enthält Tesseract mit deutschem Sprachpaket, damit auch Scans und Fotos gelesen werden.
+- **Aktualisieren:** `docker pull ghcr.io/nobsevomberg/uimmo:latest`, Container neu anlegen. Vorher sichern.
+
+Selbst bauen statt ziehen: `docker compose up -d --build` (`compose.yaml`, Datenverzeichnis `./data`). Container
+und einen nativ gestarteten Server nie gleichzeitig auf denselben Daten laufen lassen.
 
 ## Erste Anmeldung
 

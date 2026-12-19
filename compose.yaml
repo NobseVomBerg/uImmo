@@ -1,12 +1,20 @@
-# docker compose up -d --build   ->   http://<host>:8090/
+# uImmo with Docker Compose (local build):
+#   docker compose up -d --build   ->   http://<host>:8090/
+#
+# To run the published image instead of building, replace "build: ." by
+#   image: ghcr.io/nobsevomberg/uimmo:latest
+#
+# CAREFUL: ./data is the same directory a natively started server (python main.py) uses.
+# Never run the container and a native server on the same data at the same time (SQLite locking).
 services:
   uimmo:
     build: .
+    image: uimmo
     container_name: uimmo
     restart: unless-stopped
     ports:
-      - "8090:8090"
+      - "8090:8090"            # host port : container port
     volumes:
-      - ./data:/data
-    # First start with made-up data to try things out:
-    # command: ["python", "main.py", "--host", "0.0.0.0", "--port", "8090", "--demo"]
+      - ./data:/data           # all data: databases, documents, pictures, backups
+    # environment:
+    #   UIMMO_DEMO: "1"        # first start with made-up data to try things out

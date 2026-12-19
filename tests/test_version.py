@@ -68,11 +68,11 @@ def test_a_database_from_a_newer_version_is_not_opened(tmp_path):
 
 def test_the_release_workflow_reads_the_version_the_way_it_is_written():
     """The workflow gets APP_VERSION by running the version file on its own - that has to work without
-    the package - and releases only from a push to main after the tests."""
+    the package - and releases only a new version, after the tests and after the image."""
     workflow = WORKFLOW.read_text(encoding='utf-8')
     assert "runpy.run_path('uimmo/version.py')['APP_VERSION']" in workflow
     assert runpy.run_path(str(ROOT / 'uimmo' / 'version.py'))['APP_VERSION'] == version.APP_VERSION
-    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'" in workflow
-    assert 'needs: tests' in workflow
+    assert 'needs: tests' in workflow and 'needs: image' in workflow       # tests, then the image, then the release
+    assert "if: needs.image.outputs.new == 'true'" in workflow
     assert re.findall(r'(?m)^permissions:.*$', workflow) == ['permissions: {}']
     assert 'pull_request_target' not in workflow

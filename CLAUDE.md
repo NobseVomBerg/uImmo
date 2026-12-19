@@ -54,9 +54,11 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
 
 **Version und Release**
 - Jede Änderung an der App bekommt ihren PATCH-Sprung in `uimmo/version.py`; reine Doku- und CI-Änderungen
-  keinen. **Ein Versionssprung auf `main` ist der Release** (Tag und GitHub-Release durch
-  `.github/workflows/release.yml`, nach den Tests). Nach einem Push mit Versionssprung den Lauf nachsehen:
-  Scheitern dort die Tests, gibt es keinen Release.
+  keinen. **Ein Versionssprung auf `main` ist der Release** (Docker-Image, Tag und GitHub-Release durch
+  `.github/workflows/release.yml`, nach den Tests und dem Probestart des Images). Nach einem Push mit
+  Versionssprung den Lauf nachsehen: Scheitert dort eine Stufe, gibt es weder Image noch Release.
+- Port, Datenordner und Benutzer des Containers stehen in Dockerfile, `docker-entrypoint.sh`, `compose.yaml`
+  und im Workflow; `tests/test_container.py` hält sie zusammen.
 - Texte kurz. Keine Rechts- oder Steuerberatung, keine Zusicherungen.
 
 **Vorschläge und Erkennung**

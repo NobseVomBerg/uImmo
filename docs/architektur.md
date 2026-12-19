@@ -152,10 +152,20 @@ Eine Quelle: `uimmo/version.py` mit `MAJOR.MINOR.PATCH`, dasselbe Schema wie bei
 - **MAJOR** von Hand bei großen Umbrüchen; `SCHEMA_STEP` und `PATCH` gehen dabei auf 0.
 
 **Ein Versionssprung auf `main` ist der Release.** Der Workflow `.github/workflows/release.yml` („Tests und
-Release“) lässt bei jedem Push auf `main` und jedem Pull Request die Tests auf Python 3.11, 3.12 und 3.13
-laufen. Kommt auf `main` eine Version ohne Tag an, legt er danach den Tag `vX.Y.Z` und das GitHub-Release mit
-automatischen Notizen an. Scheitern die Tests, gibt es keinen Release. Schreiben darf nur der Release-Job, und
-der läuft nie für einen Pull Request.
+Release“) arbeitet in drei Stufen:
+
+1. **Tests** auf Python 3.11, 3.12 und 3.13, bei jedem Push auf `main` und jedem Pull Request.
+2. **Image** (nicht bei Pull Requests): baut das Docker-Image, startet es einmal zur Probe – der Container muss
+   auf `/healthz` und `/login` antworten, die Demodaten anlegen können, die App darf nicht als root laufen – und
+   veröffentlicht es als `ghcr.io/nobsevomberg/uimmo`. Ohne neue Version nur mit dem Tag `:edge`; mit einer
+   Version ohne Tag zusätzlich `:X.Y.Z`, `:X.Y`, `:latest` (ab Version 1 auch `:X`).
+3. **Release**: Kam eine Version ohne Tag an, entstehen danach der Tag `vX.Y.Z` und das GitHub-Release mit
+   automatischen Notizen.
+
+Scheitert eine Stufe, gibt es die folgenden nicht. Schreiben dürfen nur die Jobs „image“ und „release“, und
+beide laufen nie für einen Pull Request. Alle Actions sind auf einen Commit festgelegt
+(`tests/test_workflow_pins.py`); was Dockerfile, Startskript, Compose-Datei und Workflow gemeinsam voraussetzen
+(Port, Datenordner, Benutzer, Name des Images), hält `tests/test_container.py` fest.
 
 ## Beiträge von außen: CLA-Prüfung
 

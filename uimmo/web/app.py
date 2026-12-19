@@ -31,6 +31,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self.quiet:
             sys.stderr.write('%s %s\n' % (self.log_date_time_string(), fmt % args))
 
+    def log_request(self, code='-', size='-'):
+        # a request that could not even be parsed (address too long) has no path yet
+        if getattr(self, 'path', None) == http.HEALTH_PATH:
+            return                       # asked every 30 seconds by the container; not worth a line each time
+        super().log_request(code, size)
+
     def do_GET(self):
         self._serve('GET')
 
