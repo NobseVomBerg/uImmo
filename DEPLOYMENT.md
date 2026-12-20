@@ -172,7 +172,7 @@ Zugriff von außerhalb des eigenen Netzes gehört ein Reverse-Proxy mit HTTPS da
   Reverse-Proxy hat oft eine kleinere eigene Grenze (nginx: `client_max_body_size`, Standard 1 MB); sie muss
   mindestens so groß sein wie die größte Datei, die hochgeladen werden soll.
 - **Zeitgrenzen:** Der Server schließt eine Verbindung, auf der 120 Sekunden lang nichts gelesen oder gesendet
-  wird. Das Lesen eines Scans kann je Seite bis zu 120 Sekunden dauern, eine Anfrage an ein Modell bis zu
+  wird. Das Lesen einer hochgeladenen Datei dauert höchstens 120 Sekunden, eine Anfrage an ein Modell bis zu
   300 Sekunden; so lange darf der Proxy die Antwort nicht abbrechen (nginx: `proxy_read_timeout`).
 - **Anmeldung:** Nach fünf Fehlversuchen in Folge ist ein Benutzername für 30 Sekunden gesperrt; jeder weitere
   Fehlversuch sperrt ihn erneut. Gezählt wird je Benutzername, nicht je Absenderadresse (hinter einem Proxy
@@ -224,6 +224,14 @@ im Projektordner) und `UIMMO_DATA` im Dienst hinterlegen.
 - **PDFs mit Textebene** liest die App immer, höchstens die ersten 30 Seiten.
 - **Scans und Fotos** nur mit Tesseract (im Image enthalten). Ohne das Programm bleibt der Beleg ungelesen
   und wird trotzdem abgelegt.
+- **Eigener Prozess:** Eine hochgeladene PDF oder ein Bild liest nie der Server selbst, sondern je Datei ein
+  kurzlebiger Python-Prozess (derselbe Interpreter, dieselben Pakete, keine zusätzliche Installation). Er hat
+  höchstens 120 Sekunden; unter Linux, also auch im Container, gilt zusätzlich eine Speichergrenze von 1 GiB.
+  Je Serverprozess wird eine Datei zurzeit gelesen, weitere warten. Ein langer Scan wird so weit gelesen, wie
+  die Zeit reicht; der Beleg sagt dann, bis zu welcher Seite. Läuft die Zeit ab oder scheitert das Lesen,
+  bleibt der Beleg abgelegt und ungelesen, mit einem Hinweis; „Lesen“ am Beleg versucht es erneut.
+- **Unter Windows** gibt es die Speichergrenze nicht, und ein nach Zeitablauf noch laufendes Tesseract wird
+  nicht mit beendet. Dort schützt allein die Zeitgrenze.
 - **Modell (optional):** Unter *Einstellungen → Kunde* Endpunkt und Namen eines Modells eintragen, das über die
   Ollama-Schnittstelle erreichbar ist, zum Beispiel `http://localhost:11434/api/chat`. Ohne Eintrag arbeiten
   nur die festen Regeln. Das Modell wird je Beleg über „Mit Modell lesen“ gefragt; antwortet es nicht, bleibt

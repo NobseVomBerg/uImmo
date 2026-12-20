@@ -75,7 +75,7 @@ def _store_receipts(db, items, stats) -> list:
     stored = []
     for name, data in items:
         document_id, _ = files.store(db, 'Documents', name, data, today=TODAY)
-        reading = receipts.read_document(db, document_id)
+        reading = receipts.read_document(db, document_id, trusted=True)      # receipts the demo wrote itself
         stats['receipts'] += 1
         stats['receipt_fields'] += len(reading['fields'])
         stored.append(document_id)

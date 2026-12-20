@@ -34,10 +34,12 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 
 ## Belege
 
-- Scans ohne Textebene: Tesseract ist eingebunden, aber auf diesem Entwicklungsrechner nicht installiert und
-  deshalb nur mit einer Attrappe geprüft. Im Container ist es enthalten.
-- Das Lesen eines PDFs läuft im Serverprozess. Ein bösartiges oder defektes PDF kann die Anfrage lange
-  beschäftigen; uBuchhaltung liest dafür in einem eigenen Prozess mit Zeitgrenze (`receipt_reading/isolated.py`).
+- Scans: Tesseract ist auf dem Entwicklungsrechner nicht installiert; die Tests kennen es nur als Attrappe.
+  Echt geprüft wird es im Probestart des Images (`tools/probe_reader.py`): ein Bild mit einer Textzeile und
+  eine PDF ohne Text. Ein echter, mehrseitiger Scan mit Stempeln und Handschrift ist noch nicht gelesen worden.
+- Vorschaubilder entstehen weiter im Serverprozess (Pillow, `files.make_thumbs`); nur das Lesen von Belegen
+  läuft im eigenen Prozess.
+- Unter Windows endet ein nach Zeitablauf noch laufendes Tesseract nicht mit dem Leser-Prozess.
 - Der Modell-Leser ist gegen eine Attrappe getestet, nicht gegen ein echtes Modell.
 - E-Rechnungen (XRechnung, ZUGFeRD) strukturiert lesen statt über den Text.
 - Mehrseitige Sammelscans in einzelne Belege teilen.

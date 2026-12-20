@@ -34,12 +34,14 @@ uimmo/
   properties.py contacts.py leases.py banking.py meters.py files.py    Fachlogik
   suggest.py             Buchungsvorschläge
   importers/             Kontoauszüge: camt.py, csvbank.py -> base.Statement
-  receipts/              Belegerkennung: text.py, rules.py, model.py
+  receipts/              Belegerkennung: text.py, rules.py, model.py; isolated.py und worker.py lesen im Kindprozess
+  childproc.py           Kindprozesse mit Zeit-, Speicher- und Ausgabegrenze
   billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py
   pdfgen.py              PDF-Schreiber
   web/                   http.py (Türsteher), layout.py, forms.py, html.py, blocks.py, pages_*.py, api.py, static/
   demo/                  Demodaten und Testablauf
-tools/                   cla_check.py: prüft die Zustimmung zum CLA an Pull Requests (läuft in GitHub Actions)
+tools/                   cla_check.py (CLA-Prüfung in GitHub Actions), probe_reader.py (Tesseract-Probe im Image),
+                         make_icon.py, make_social_preview.py
 tests/                   pytest
 docs/                    diese Dokumentation
 ```
@@ -139,6 +141,27 @@ Der Rest der App sieht nur `Statement`.
 hochgeladener Auszüge, nach 24 Stunden gelöscht) und `backups/`. Dateinamen folgen
 `JJJJMMTT - <Kürzel oder Name> - <ID>.<Endung>` (`files.py`): Objekt vor Kontakt, bei mehreren die niedrigste
 ID. Ändern sich Datum oder Verknüpfungen, werden Datei und Zeile gemeinsam umbenannt.
+
+## Hochgeladene Dateien lesen
+
+Eine hochgeladene PDF oder ein Bild liest nie der Serverprozess: Eine Datei, die den Leser lange beschäftigt
+oder den Speicher füllt, nähme sonst die ganze App mit. `receipts/isolated.extract` startet je Datei
+`python -m uimmo.receipts.worker` über `childproc.run` (Vorbild: uBuchhaltung):
+
+| Grenze | Wo |
+|---|---|
+| Zeit, hart, für den ganzen Lauf | `isolated.READ_SECONDS`; danach endet das Kind samt allem, was es gestartet hat (POSIX) |
+| Speicher und Rechenzeit | `RLIMIT_AS`, `RLIMIT_CPU` im Kind (`childproc.limit_memory`, `limit_cpu`; nur POSIX) |
+| Ausgabe | höchstens `isolated.MAX_OUTPUT_BYTES` von stdout werden gehalten |
+| Umgebung | nur die Namen aus `childproc.ENV_NAMES`; Einstellungen und Geheimnisse des Servers erbt das Kind nicht |
+| Eine Datei zurzeit | `isolated._slot`; Warten zählt in die eigene Zeit |
+
+Das Kind kennt nur die Bytes, die es bekommt, und antwortet mit genau einem JSON-Objekt. Die Elternseite prüft
+es streng; als Hinweis gelten nur die festen Sätze des Lesers (`text.NOTES`), nie ein Text, den ein gekapertes
+Kind sich ausdenkt. Was schiefgeht, ist ein Ergebnis mit festem Satz und `complete = False`, nie eine Ausnahme.
+Gemerkt wird nur ein gelesener Text; ein Lesen ohne Ergebnis wird beim nächsten Mal wiederholt. Direkt, im
+eigenen Prozess, liest nur die Demo ihre selbst erzeugten Belege (`read_document(..., trusted=True)`).
+Tests: `tests/test_receipt_isolated.py`; echtes Tesseract im Probestart des Images (`tools/probe_reader.py`).
 
 ## Tests
 

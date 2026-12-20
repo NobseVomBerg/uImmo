@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageChops
 
-from uimmo import system
-from uimmo.receipts import model, text
+from uimmo import childproc, system
+from uimmo.receipts import isolated, model, text
 from uimmo.web import app, http
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -146,6 +146,16 @@ def test_a_start_by_hand_rebuilds_the_release_images_on_main_only():
     guard = step.index('[ "$EVENT" = "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/heads/main" ]')
     assert guard < step.index('gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG"')
     assert 'NEW=false\n            if [ "$EVENT" = "workflow_dispatch" ]; then RELEASE=true; else RELEASE=false; fi' in step
+
+
+def test_the_image_is_published_only_if_tesseract_reads_in_it():
+    """The probe start runs the reader probe inside the image, as the app user and before the login to a registry."""
+    workflow = read('.github/workflows/release.yml')
+    probe = 'docker exec -i -u uimmo probe python - < tools/probe_reader.py'
+    assert workflow.index(probe) < workflow.index('- name: Bei GHCR anmelden')
+    assert (ROOT / 'tools' / 'probe_reader.py').exists()
+    for part in ('isolated.extract', "'image/png'", "'application/pdf'", 'text.NOTE_OCR'):
+        assert part in read('tools/probe_reader.py'), part
 
 
 def test_docker_hub_is_published_to_only_when_it_is_set_up():
@@ -338,7 +348,9 @@ def test_the_operating_guide_names_the_limits_the_code_has():
     megabytes = http.MAX_UPLOAD_BYTES // (1024 * 1024)
     assert f'bis {megabytes} MB je Anfrage' in guide and f'client_max_body_size {megabytes}m;' in guide
     assert f'{app.Handler.timeout} Sekunden lang nichts gelesen' in guide
-    assert f'je Seite bis zu {text.OCR_TIMEOUT} Sekunden' in guide
+    assert f'Datei dauert höchstens {isolated.READ_SECONDS} Sekunden' in guide
+    assert f'höchstens {isolated.READ_SECONDS} Sekunden; unter Linux' in guide
+    assert childproc.MEMORY_LIMIT == 1024 ** 3 and 'Speichergrenze von 1 GiB' in guide
     assert f'bis zu\n  {model.TIMEOUT} Sekunden' in guide and f'proxy_read_timeout {model.TIMEOUT}s;' in guide
     assert f'für {system.THROTTLE_SECONDS} Sekunden gesperrt' in guide
     assert f'mindestens {system.MIN_PASSWORD_LENGTH} Zeichen' in guide

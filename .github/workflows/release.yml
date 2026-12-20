@@ -208,6 +208,8 @@ jobs:
           test "$(docker exec probe stat -c %u /data/system.db)" = "1000"
           docker exec probe tesseract --list-langs > langs.txt
           grep -qx deu langs.txt
+          # Liest Tesseract wirklich – im Kindprozess des Belegleser und unter dessen Speichergrenze?
+          docker exec -i -u uimmo probe python - < tools/probe_reader.py
           docker rm -f probe
 
       - name: Bei GHCR anmelden

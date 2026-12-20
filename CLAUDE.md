@@ -47,6 +47,9 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
 - Fehler, die der Nutzer beheben kann: `ValidationError` mit deutschem Satz. Nie Ausnahmetext oder Serverpfad
   in einer Antwort.
 - Jeder neue Upload-Weg braucht Positivliste, Kennbyte-Prüfung und Größengrenze (`max_body`).
+- Eine hochgeladene PDF oder ein Bild liest nie der Serverprozess: nur über `receipts.isolated.extract`
+  (Kindprozess mit Zeit- und Speichergrenze, `docs/architektur.md`). `text.extract` direkt und
+  `read_document(..., trusted=True)` sind nur für Dateien, die die App selbst erzeugt hat.
 
 **Oberfläche**
 - Styles nur in `immo.css`, vorhandene Klassen wiederverwenden. CSS oder JS geändert: Version in

@@ -22,7 +22,7 @@ from .. import files, suggest
 from ..choices import DOCUMENT_TYPES
 from ..errors import NotFound
 from ..util import now
-from . import model, rules, text
+from . import isolated, model, rules, text
 
 __all__ = ['read_document', 'read_new', 'matching_transactions', 'model_settings', 'reading_of']
 
@@ -48,8 +48,12 @@ def reading_of(doc) -> dict:
         return {}
 
 
-def _text_of(db, doc):
-    """Text of a document, extracted once and kept. Returns ``(text, note)``."""
+def _text_of(db, doc, trusted: bool = False):
+    """Text of a document, extracted once and kept. Returns ``(text, note)``.
+
+    The file is read in a child process (``isolated``) - in this process only with ``trusted``,
+    for files the app made itself. Only a text is kept: a reading that did not finish or found
+    nothing is tried again the next time, when the reader is free or Tesseract is installed."""
     row = db.one('SELECT Text FROM DocumentTexts WHERE DocumentID = ?', (doc['ID'],))
     if row is not None:
         return row['Text'], ''
@@ -57,21 +61,27 @@ def _text_of(db, doc):
         data = files.path_of(db, 'Documents', doc).read_bytes()
     except (NotFound, OSError):
         return '', 'Die Datei zum Beleg fehlt.'
-    extracted, _pages, note = text.extract(data, doc['MimeType'])
-    db.execute('INSERT OR REPLACE INTO DocumentTexts (DocumentID, Text) VALUES (?, ?)', (doc['ID'], extracted))
-    return extracted, note
+    if trusted:
+        result = isolated.Extract(*text.extract(data, doc['MimeType']), True)
+    else:
+        result = isolated.extract(data, doc['MimeType'])
+    if result.complete and result.text.strip():
+        db.execute('INSERT OR REPLACE INTO DocumentTexts (DocumentID, Text) VALUES (?, ?)', (doc['ID'], result.text))
+    return result.text, result.note
 
 
-def read_document(db, document_id: int, use_model: bool = False, ctx=None) -> dict:
+def read_document(db, document_id: int, use_model: bool = False, ctx=None, trusted: bool = False) -> dict:
     """Read one document and store the result. Returns the reading as a dict.
 
     A confirmed document keeps its values: only the reading itself is renewed, for comparison.
+    ``trusted``: the file was made by the app itself (demo data) and is read in this process;
+    never for an uploaded file.
     """
     doc = db.get('Documents', document_id)
     if doc is None:
         raise NotFound('document')
     ctx = ctx or rules.ReadContext(db)
-    content, note = _text_of(db, doc)
+    content, note = _text_of(db, doc, trusted)
     reading = rules.read_text(content, ctx)
     if note:
         reading.notes.insert(0, note)
