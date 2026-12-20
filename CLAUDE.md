@@ -61,6 +61,9 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
   `unraid-template.xml`, `DEPLOYMENT.md` und im Workflow; `tests/test_container.py` hält sie zusammen.
   Betriebsanleitung ist `DEPLOYMENT.md` im Projektstamm; das Icon `docs/icon.png` entsteht mit
   `tools/make_icon.py` aus dem Favicon.
+- Das Vorschaubild für Links auf das Repo (`docs/social-preview.png`) entsteht mit
+  `tools/make_social_preview.py` aus den Demodaten (braucht einen Chromium-Browser). Nach größeren Änderungen
+  am Aussehen neu erzeugen; hochgeladen wird es von Hand unter *Settings → General → Social preview*.
 - Texte kurz. Keine Rechts- oder Steuerberatung, keine Zusicherungen.
 
 **Vorschläge und Erkennung**
