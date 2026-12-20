@@ -167,6 +167,8 @@ Release“) arbeitet in drei Stufen:
    Image mit denselben Tags zusätzlich nach `docker.io/<Benutzer>/uimmo`; ohne beides bleibt es bei ghcr.io.
    Der Grund: Die Community Applications von Unraid zeigen als Download-Zahl die Pulls des
    Docker-Hub-Repositorys, ein Image nur auf ghcr.io hat dort keine.
+   Von Hand auf `main` gestartet (*Actions → Run workflow*), baut der Workflow die Release-Tags der aktuellen
+   Version neu, zum Beispiel nach Sicherheitsupdates des Basis-Images.
 3. **Release**: Kam eine Version ohne Tag an, entstehen danach der Tag `vX.Y.Z` und das GitHub-Release mit
    automatischen Notizen.
 

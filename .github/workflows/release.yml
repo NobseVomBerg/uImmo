@@ -8,6 +8,8 @@
 #                                                          mit automatischen Release-Notizen
 #   Push auf main ohne neue Version (z. B. Doku, CI)    → nur :edge
 #   Release von Hand veröffentlicht                     → :X.Y.Z, :X.Y, :latest
+#   Von Hand gestartet (Actions → Run workflow, main)   → :X.Y.Z, :X.Y, :latest der
+#                                                          aktuellen Version neu gebaut
 #   Pull Request                                        → nur die Tests
 #
 # Ein Versionssprung in uimmo/version.py ist damit der Release – ohne Klick. Vor
@@ -15,8 +17,11 @@
 # wird das Image einmal gestartet und befragt (Probestart). Der Release entsteht
 # erst, wenn das Image veröffentlicht ist. Releases, die ein Workflow mit dem
 # GITHUB_TOKEN anlegt, lösen keine weiteren Workflows aus – deshalb baut dieser
-# Lauf selbst. Neu bauen (z. B. für Sicherheitsupdates des Basis-Images): den
-# Lauf unter Actions erneut ausführen.
+# Lauf selbst. Die Images eines bestehenden Release neu bauen (z. B. für
+# Sicherheitsupdates des Basis-Images oder um einen neuen Ort zu befüllen): den
+# Workflow unter Actions von Hand auf main starten. Einen alten Lauf erneut
+# auszuführen genügt dafür nicht – der Tag besteht dann schon, es entstünde nur
+# :edge.
 #
 # Das Paket uimmo ist öffentlich (GitHub -> Profil -> Packages -> uimmo): Das
 # Image lässt sich ohne Anmeldung ziehen.
@@ -43,6 +48,7 @@ on:
   pull_request:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -129,8 +135,13 @@ jobs:
               exit 1
             fi
             NEW=false; RELEASE=true
+          elif [ "$EVENT" = "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Von Hand startet der Workflow nur auf main"
+            exit 1
           elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            NEW=false; RELEASE=false
+            # Den Tag gibt es schon: Ein Push veröffentlicht nur :edge, ein Start von Hand baut die Release-Images neu.
+            NEW=false
+            if [ "$EVENT" = "workflow_dispatch" ]; then RELEASE=true; else RELEASE=false; fi
           else
             NEW=true; RELEASE=true
           fi

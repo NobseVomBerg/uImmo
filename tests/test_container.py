@@ -133,6 +133,17 @@ def test_the_workflow_publishes_under_the_documented_name():
         assert name in read(file), file
 
 
+def test_a_start_by_hand_rebuilds_the_release_images_on_main_only():
+    """workflow_dispatch gives the release tags again for the current version, never from another branch,
+    and makes no second release for a tag that exists."""
+    workflow = read('.github/workflows/release.yml')
+    assert re.search(r'(?m)^  workflow_dispatch:$', workflow)
+    step = workflow[workflow.index('- name: Version und Release-Bedarf ermitteln'):workflow.index('- name: Docker Hub eingerichtet?')]
+    guard = step.index('[ "$EVENT" = "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/heads/main" ]')
+    assert guard < step.index('gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG"')
+    assert 'NEW=false\n            if [ "$EVENT" = "workflow_dispatch" ]; then RELEASE=true; else RELEASE=false; fi' in step
+
+
 def test_docker_hub_is_published_to_only_when_it_is_set_up():
     """Without user name and token the workflow publishes to ghcr.io alone; the login and the second
     image name depend on the step that checked both."""
