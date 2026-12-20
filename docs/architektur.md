@@ -173,6 +173,12 @@ Release“) arbeitet in drei Stufen:
 3. **Release**: Kam eine Version ohne Tag an, entstehen danach der Tag `vX.Y.Z` und das GitHub-Release mit
    automatischen Notizen.
 
+**Schutz von `main`** (Ruleset `main`, eine Einstellung des Repos auf GitHub, nicht im Code): Änderungen kommen
+über einen Pull Request, der die Status „CLA-Zustimmung“ und `pytest (Python 3.11)`, `pytest (Python 3.12)`,
+`pytest (Python 3.13)` braucht; `main` lässt sich nicht löschen oder überschreiben. Die Administratorrolle ist
+ausgenommen, der Owner pusht weiter direkt. Die Namen der Testprüfungen kommen aus dem Workflow: Ändert sich
+dort die Liste der Python-Versionen, zieht das Ruleset mit (`tests/test_version.py`).
+
 Scheitert eine Stufe, gibt es die folgenden nicht. Schreiben dürfen nur die Jobs „image“ und „release“, und
 beide laufen nie für einen Pull Request. Alle Actions sind auf einen Commit festgelegt
 (`tests/test_workflow_pins.py`); was Dockerfile, Startskript, Compose-Datei und Workflow gemeinsam voraussetzen

@@ -58,10 +58,7 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Die SQL-Konsole trennt Lesen und Schreiben, hat aber keine Zeitgrenze und keinen Schutz gegen sehr große
   Abfragen.
 - Löschkonzept für personenbezogene Daten ausgezogener Mieter (DSGVO): Fristen, Sperren, Löschen.
-- CLA-Prüfung: Das Ruleset `main` des Repos verlangt den Status „CLA-Zustimmung“ (Einstellung auf GitHub,
-  nicht im Code; die Administratorrolle ist ausgenommen). An einem echten Pull Request von außen ist die
-  Prüfung noch nicht gelaufen. Anders als bei uBuchhaltung verlangt das Ruleset weder die Tests noch einen
-  Pull Request und schützt `main` nicht vor Löschen und Überschreiben.
+- Die CLA-Prüfung und das Ruleset `main` sind an einem echten Pull Request von außen noch nicht gelaufen.
 - Community Applications von Unraid: Die veröffentlichte Vorlage liegt im Repo von uBuchhaltung
   (`templates/uimmo.xml`), weil Unraid ein Vorlagen-Repository je Konto will. Im Portal `ca.unraid.net` unter
   *Meine Einsendungen* nachsehen, ob uImmo dort als zweite App erscheint; danach die Zeile dazu in

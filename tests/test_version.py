@@ -76,3 +76,16 @@ def test_the_release_workflow_reads_the_version_the_way_it_is_written():
     assert "if: needs.image.outputs.new == 'true'" in workflow
     assert re.findall(r'(?m)^permissions:.*$', workflow) == ['permissions: {}']
     assert 'pull_request_target' not in workflow
+
+
+def test_the_test_jobs_carry_the_names_the_ruleset_of_main_requires():
+    """The ruleset "main" on GitHub requires the checks "pytest (Python 3.11)", "... 3.12" and "... 3.13"
+    for a pull request. They are the names of the test jobs: who changes the job name or the list of
+    Python versions has to change the ruleset too (Settings -> Rules -> Rulesets), or pull requests
+    wait for a check that never comes."""
+    workflow = WORKFLOW.read_text(encoding='utf-8')
+    assert "    name: pytest (Python ${{ matrix.python }})\n" in workflow
+    assert "        python: ['3.11', '3.12', '3.13']\n" in workflow
+    tests_job = workflow[workflow.index('  tests:'):workflow.index('  image:')]
+    assert 'if:' not in tests_job.split('steps:')[0]          # the jobs run for every pull request
+    assert re.search(r'(?m)^  pull_request:$', workflow)
