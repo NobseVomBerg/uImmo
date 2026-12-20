@@ -1,7 +1,7 @@
 # uImmo – Hinweise für Claude Code
 
 Selbst gehostete Immobilienverwaltung: Python-Standardbibliothek (`http.server`, kein Framework), SQLite je
-Kunde, serverseitig erzeugtes HTML, ein Stylesheet (`uimmo/web/static/immo.css`), ein Skript (`app.js`).
+Bestand, serverseitig erzeugtes HTML, ein Stylesheet (`uimmo/web/static/immo.css`), ein Skript (`app.js`).
 Aufbau und Regeln: `docs/architektur.md`. Datenmodell: `docs/datenmodell.md`. Offene Aufgaben:
 `docs/aufgaben.md` (Erledigtes löschen, Historie = `git log`). Die ursprüngliche `todo.md` ist das Lastenheft
 und bleibt unverändert; was daraus wurde, steht in `docs/konzept.md`.
@@ -14,6 +14,10 @@ und Hinweis auf die kommerzielle Lizenz). Das Repo ist öffentlich gedacht: nich
 Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
 
 ## Arbeitsregeln
+
+- Wortwahl in Oberfläche und Doku: Die Daten, in denen man arbeitet, heißen **Bestand** (im Code `client`,
+  Tabelle `Clients`). „Kunde“ steht nur dort, wo eine Hausverwaltung und ihre Kunden gemeint sind
+  (`tests/test_own_stock.py`).
 
 - Der Owner wird geduzt.
 - Sprachen: Code, Kommentare, Docstrings, Tabellen und Spalten englisch (Tabellen und Spalten PascalCase).

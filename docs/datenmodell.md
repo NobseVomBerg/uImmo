@@ -3,7 +3,7 @@
 Zwei Arten von Datenbanken:
 
 - **`data/system.db`** – wer sich anmelden darf und was er sehen darf (`uimmo/system.py`).
-- **`data/clients/<ID>/immo.db`** – der Bestand eines Kunden (`uimmo/db/schema.py`).
+- **`data/clients/<ID>/immo.db`** – ein Bestand (`uimmo/db/schema.py`).
 
 Namen in PascalCase, Schlüssel `ID` und `<Tabelle>ID`. Geld als INTEGER in Cent (`…Cents`), Datum als Text
 `JJJJ-MM-TT`, ein offenes Ende ist `NULL`. Feste Wertelisten stehen in `uimmo/choices.py`.
@@ -13,11 +13,11 @@ Namen in PascalCase, Schlüssel `ID` und `<Tabelle>ID`. Geld als INTEGER in Cent
 | Tabelle | Zweck |
 |---|---|
 | `Users` | Benutzer: `UserName`, `DisplayName`, `PasswordHash` (scrypt), `IsAdmin`, `IsActive` |
-| `Clients` | Kunden (Mandanten): `Name`, `Notes`, `IsActive`. Die ID ist der Name des Ordners unter `data/clients/` |
-| `UserClients` | Freigabe eines Kunden für einen Benutzer mit `Role` (`read` oder `write`). Nur sie entscheidet, wer die Daten eines Kunden sieht – auch bei Administratoren |
-| `Sessions` | Sitzungen: `TokenHash` (SHA-256 des Cookie-Werts), gewählter Kunde, CSRF-Token, gemerkte Filter (`Prefs`), Meldung der letzten Aktion (`Flash`), Ablauf |
+| `Clients` | Bestände (bei einer Hausverwaltung einer je Kunde): `Name`, `Notes`, `IsActive`. Die ID ist der Name des Ordners unter `data/clients/` |
+| `UserClients` | Freigabe eines Bestands für einen Benutzer mit `Role` (`read` oder `write`). Nur sie entscheidet, wer die Daten eines Bestands sieht – auch bei Administratoren |
+| `Sessions` | Sitzungen: `TokenHash` (SHA-256 des Cookie-Werts), gewählter Bestand, CSRF-Token, gemerkte Filter (`Prefs`), Meldung der letzten Aktion (`Flash`), Ablauf |
 
-## Bestand eines Kunden
+## Ein Bestand
 
 ```
 Properties ─┬─< Properties (Einheiten, ParentID)
@@ -54,7 +54,7 @@ Settlements ─┬─< SettlementItems >── CostTypes
 
 | Tabelle | Zweck und wichtige Spalten |
 |---|---|
-| `BankAccounts` | Konten des Kunden: `AccountType` (Mietenkonto, Kautionskonto, WEG-Konto, Kasse …), `IBAN`, `OpeningBalanceCents` |
+| `BankAccounts` | Konten des Bestands: `AccountType` (Mietenkonto, Kautionskonto, WEG-Konto, Kasse …), `IBAN`, `OpeningBalanceCents` |
 | `Imports` | Ein importierter Auszug: Datei, Format, Zahl neuer und doppelter Zeilen. Ein Import lässt sich zurücknehmen |
 | `BankTransactions` | Zeile eines Auszugs, unverändert wie von der Bank: Datum, `AmountCents` (negativ = Ausgang), Gegenseite, IBAN, Verwendungszweck, Referenzen, `DedupKey` (eindeutig), `Status` (`open`, `booked`, `ignored`) |
 | `Bookings` | Wofür ein (Teil-)Betrag war: `CostTypeID`, `PropertyID`, `LeaseID`, `ContactID`, `PeriodFrom`/`PeriodTo` (Leistungszeitraum; leer = Buchungsdatum), `LaborCents` (Arbeitskosten nach § 35a EStG), `Source`. Ohne `TransactionID` ist es eine Handbuchung (Kasse) |
@@ -89,5 +89,5 @@ Ein Bild oder Dokument am Objekt gilt ohne weitere Verknüpfung auch für dessen
 
 | Tabelle | Zweck |
 |---|---|
-| `Settings` | Einstellungen des Kunden als Schlüssel und Wert: Absender, Texte der Abrechnung, Modell-Endpunkt |
+| `Settings` | Einstellungen des Bestands als Schlüssel und Wert: Absender, Texte der Abrechnung, Modell-Endpunkt |
 | `ChangeLog` | Wer wann was angelegt, geändert, gebucht oder gelöscht hat. Eine Spur, keine Kopie der Daten |

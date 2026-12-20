@@ -14,8 +14,8 @@ Diese Datei beschreibt, wie uImmo gebaut ist und welche Regeln für jede Änderu
    gesammelt freigibt („Sichere Vorschläge buchen“).
 3. **Geld in ganzen Cent.** Beträge sind Integer, Spalten enden auf `Cents`. Nur `uimmo/money.py` macht aus Text
    Cent und aus Cent Text. Verteilt wird mit dem Verfahren der größten Reste, die Teile ergeben immer die Summe.
-4. **Ein Kunde, ein Bestand.** Jeder Kunde hat seine eigene SQLite-Datei und seinen eigenen Dateiordner. Keine
-   Abfrage kann Daten eines anderen Kunden sehen, weil sie nicht in derselben Datenbank liegen.
+4. **Jeder Bestand für sich.** Ein Bestand (im Code `client`; bei einer Hausverwaltung einer je Kunde) hat seine
+   eigene SQLite-Datei und seinen eigenen Dateiordner. Keine Abfrage kann Daten eines anderen Bestands sehen, weil sie nicht in derselben Datenbank liegen.
 5. **Sprachen.** Code, Kommentare, Tabellen und Spalten englisch (Tabellen und Spalten in PascalCase), die
    Oberfläche deutsch. Texte der Oberfläche laufen durch `i18n.t`.
 
@@ -29,8 +29,8 @@ uimmo/
   errors.py              ValidationError (Satz für den Nutzer), NotFound
   choices.py             feste Wertelisten: Code -> deutsche Bezeichnung
   i18n.py                Übersetzungsfunktion t()
-  system.py              Systemdatenbank: Benutzer, Kunden, Freigaben, Sitzungen
-  db/                    Datenbank eines Kunden: Verbindung, Schema, vorbelegte Kostenarten
+  system.py              Systemdatenbank: Benutzer, Bestände, Freigaben, Sitzungen
+  db/                    Datenbank eines Bestands: Verbindung, Schema, vorbelegte Kostenarten
   properties.py contacts.py leases.py banking.py meters.py files.py    Fachlogik
   suggest.py             Buchungsvorschläge
   importers/             Kontoauszüge: camt.py, csvbank.py -> base.Statement
@@ -51,7 +51,7 @@ docs/                    diese Dokumentation
 ```
 Browser ── web/app.py (Sockets) ── web/http.py process() ── web/pages_*.py ── Fachmodule ── db.Database
                                         │                                         │
-                                   system.py (Sitzung, Rollen)            Dateien des Kunden
+                                   system.py (Sitzung, Rollen)            Dateien des Bestands
 ```
 
 - **Fachmodule** (`properties`, `leases`, `banking` …) kennen kein HTTP. Sie bekommen eine `Database` und
@@ -83,8 +83,8 @@ Jede Anfrage läuft durch `process`. Dort stehen die Regeln, nicht in den Seiten
 | Aktionen nie per GET | Es gibt keine GET-Route, die Daten ändert (`tests/test_web_gate.py`) |
 | CSRF | Jeder POST einer Sitzung trägt deren Token (Feld `csrf` oder Header `X-CSRF-Token`); `Origin` muss zum Host passen |
 | Größengrenzen | Je Route (`max_body`), geprüft vor dem Lesen des Bodys; Standard 1 MB, Uploads 60 MB |
-| Kunde und Rolle | Routen mit `client=True` öffnen die Datenbank des gewählten Kunden nur bei Freigabe; POST braucht `write` |
-| Administrator | `admin=True` für Benutzer, Kunden und SQL-Konsole. Die Daten eines Kunden öffnet auch er nur mit Freigabe (`system.clients_of_user`, `tests/test_admin_grants.py`) |
+| Bestand und Rolle | Routen mit `client=True` öffnen die Datenbank des gewählten Bestands nur bei Freigabe; POST braucht `write` |
+| Administrator | `admin=True` für Benutzer, Bestände und SQL-Konsole. Die Daten eines Bestands öffnet auch er nur mit Freigabe (`system.clients_of_user`, `tests/test_admin_grants.py`) |
 | Fehler | `ValidationError` wird zur Meldung auf der Herkunftsseite; alles andere wird protokolliert und mit einem festen Satz beantwortet |
 
 Sitzungen: Zufallstoken im Cookie (`HttpOnly`, `SameSite=Lax`, `Secure` hinter HTTPS), in der Datenbank nur
@@ -135,7 +135,7 @@ Ein Modul in `importers/` mit `parse(data: bytes) -> Statement` (oder einer List
 `importers.parse_upload`. Zeilen tragen die Schlüssel aus `banking.TX_FIELDS`; Beträge in Cent, Datum als ISO-Text.
 Der Rest der App sieht nur `Statement`.
 
-## Dateien eines Kunden
+## Dateien eines Bestands
 
 `data/clients/<ID>/` enthält `immo.db`, `documents/`, `pictures/`, `thumbs/`, `imports/` (Vorschauen
 hochgeladener Auszüge, nach 24 Stunden gelöscht) und `backups/`. Dateinamen folgen

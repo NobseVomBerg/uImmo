@@ -17,8 +17,8 @@ SETUP_FIELDS = [forms.Field('username', 'Benutzername', required=True, max_lengt
                             help=f'Mindestens {system.MIN_PASSWORD_LENGTH} Zeichen.'),
                 forms.Field('client', 'Name des Bestands', max_length=80,
                             help='Leer lassen für eigene Immobilien: Der Bestand heißt dann „Eigener Bestand“. '
-                                 'Eine Hausverwaltung trägt hier ihren ersten Kunden ein; weitere folgen unter '
-                                 'Einstellungen → Kunden.')]
+                                 'Eine Hausverwaltung trägt hier den Namen ihres ersten Kunden ein; weitere '
+                                 'Bestände folgen unter Einstellungen → Bestände.')]
 OWN_STOCK = 'Eigener Bestand'            # the stock of somebody who manages his own properties
 
 
@@ -132,7 +132,7 @@ def own_client(req: Request):
         raise ValidationError(str(error)) from None
     system.set_grant(req.user['ID'], client_id, 'write')
     system.update_session(req.session['TokenHash'], ClientID=client_id)
-    req.flash(t('Dein eigener Bestand ist angelegt. Den Namen änderst Du unter Einstellungen → Kunden.'))
+    req.flash(t('Dein eigener Bestand ist angelegt. Den Namen änderst Du unter Einstellungen → Bestände.'))
     return redirect('/')
 
 
@@ -143,12 +143,13 @@ def no_client(req: Request):
                    tag('p', t('Für Deinen Benutzer gibt es noch keinen Bestand, in dem Du arbeiten kannst. '
                               'Für eigene Immobilien legst Du Deinen eigenen an.')),
                    tag('form', layout.button('Eigenen Bestand anlegen'), method='post', action='/own-client'),
-                   tag('p', t('Kunden braucht nur, wer Immobilien für andere verwaltet (Hausverwaltung): '),
-                       tag('a', t('Kunden verwalten'), href='/admin/clients'), '. ',
+                   tag('p', t('Mehrere Bestände braucht nur, wer Immobilien für andere verwaltet (Hausverwaltung, '
+                              'je Kunde ein Bestand): '),
+                       tag('a', t('Bestände verwalten'), href='/admin/clients'), '. ',
                        t('Einen bestehenden Bestand gibst Du Dir unter '),
                        tag('a', t('Benutzer'), href='/admin/users'), t(' frei.')),
                    cls='narrow')
         return layout.page(req, '', body, 'Noch kein Bestand')
-    return layout.message_page(req, 'Kein Kunde freigeschaltet',
-                               'Für Deinen Benutzer ist noch kein Kunde freigeschaltet. '
+    return layout.message_page(req, 'Kein Bestand freigegeben',
+                               'Für Deinen Benutzer ist noch kein Bestand freigegeben. '
                                'Bitte wende Dich an einen Administrator.')

@@ -40,5 +40,5 @@ def ensure_demo() -> str:
     else:
         client_id, note = client['ID'], ''
     system.set_grant(user_id, client_id, 'write')
-    return (f'Demodaten angelegt: Kunde „{DEMO_CLIENT}“, Benutzer „{DEMO_USER}“ '
+    return (f'Demodaten angelegt: Bestand „{DEMO_CLIENT}“, Benutzer „{DEMO_USER}“ '
             f'(Passwort siehe uimmo/demo/__init__.py).\n{note}')

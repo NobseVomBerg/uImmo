@@ -165,6 +165,6 @@ def test_the_settings_say_which_client_they_are_for(site):
     page = chief.get('/settings').text
     labels = re.findall(r'<a[^>]*href="(/settings[^"]*|/admin/[^"]*)"[^>]*>([^<]+)</a>', page)
     assert re.search(r'<span[^>]*class="activePage"[^>]*>Allgemein</span>', page)       # the tab one is on
-    assert ('/admin/clients', 'Kunden') in labels
-    assert 'Kunde' not in [label for _, label in labels]
-    assert 'Einstellungen für A' in page and 'in dem Du gerade arbeitest' in page
+    assert ('/admin/clients', 'Bestände') in labels
+    assert not [label for _, label in labels if 'Kunde' in label]
+    assert 'Einstellungen für A' in page and 'für den Bestand, in dem Du gerade arbeitest' in page

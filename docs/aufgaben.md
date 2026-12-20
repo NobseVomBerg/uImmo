@@ -50,7 +50,7 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
   noch nicht.
 - Mobile Seiten oder App: Gerätetoken für die JSON-Schnittstelle, Beleg fotografieren und zuordnen.
 - Felder im Objektformular je nach Eigentumsform ein- und ausblenden (heute stehen alle Felder mit Hinweis da).
-- Mehrere Dateien eines Kunden gesammelt umbenennen, wenn sich ein Kürzel ändert, läuft synchron in der Anfrage.
+- Mehrere Dateien eines Bestands gesammelt umbenennen, wenn sich ein Kürzel ändert, läuft synchron in der Anfrage.
 
 ## Betrieb und Sicherheit
 

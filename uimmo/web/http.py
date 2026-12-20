@@ -365,11 +365,11 @@ def process(method: str, target: str, headers, body: bytes = b'') -> Response:
                 chosen = available[0]
                 system.update_session(req.session['TokenHash'], ClientID=chosen['ID'])
             if chosen is None:
-                return refuse(403, 'Kein Kunde freigeschaltet.') if wants_data or method == 'POST' \
+                return refuse(403, 'Kein Bestand freigegeben.') if wants_data or method == 'POST' \
                     else redirect('/no-client')
             req.client, req.role = chosen, chosen['Role']
             if method == 'POST' and found.write and req.role != 'write':
-                return refuse(403, 'Für diesen Kunden hast Du nur Lesezugriff.')
+                return refuse(403, 'Für diesen Bestand hast Du nur Lesezugriff.')
             req.db = open_client(chosen['ID'], req.user['UserName'])
         try:
             response = found.handler(req)

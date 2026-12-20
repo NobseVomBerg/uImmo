@@ -61,7 +61,7 @@ Eine einmal bestätigte Zuordnung über die IBAN ist beim nächsten Mal mit 86 P
 Ein Objekt wird an seinem Kürzel oder seiner Straße erkannt („Lindenstr. 12“ findet „Lindenstraße 12“). Eine
 Einheit zusätzlich an dem, was sie im Objekt unterscheidet: dem Ende ihres Kürzels („WE3“, auch „WE 3“) oder
 ihrem Namen („Wohnung 3“). Ohne Nennung gilt das Objekt, zu dem das Konto als einziges gehört, sonst das
-einzige Objekt des Kunden.
+einzige Objekt des Bestands.
 
 ## Belegerkennung (`uimmo/receipts/`)
 

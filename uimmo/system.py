@@ -3,7 +3,7 @@
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Users, clients, grants and sessions: the system database.
 
-A *client* (Kunde, Mandant) owns a complete stock of data in its own SQLite file and its own
+A *client* (in the interface: "Bestand"; for a property manager one per customer) owns a complete stock of data in its own SQLite file and its own
 file directory. A *user* logs in and works for one client at a time. Which clients a user may
 open, and whether reading only or writing too, is a row in ``UserClients``. An administrator
 may open every client and manages users and clients.
@@ -310,10 +310,10 @@ def get_client(client_id):
 def create_client(name: str, notes: str = '') -> int:
     name = ' '.join(name.split())
     if not 1 <= len(name) <= 80:
-        raise ValueError('Der Kunde braucht einen Namen (höchstens 80 Zeichen).')
+        raise ValueError('Der Bestand braucht einen Namen (höchstens 80 Zeichen).')
     with _connect() as con:
         if con.execute('SELECT 1 FROM Clients WHERE Name = ?', (name,)).fetchone():
-            raise ValueError('Einen Kunden mit diesem Namen gibt es schon.')
+            raise ValueError('Einen Bestand mit diesem Namen gibt es schon.')
         cur = con.execute('INSERT INTO Clients (Name, Notes, CreatedAt) VALUES (?, ?, ?)', (name, notes[:2000], now()))
         return cur.lastrowid
 
@@ -321,10 +321,10 @@ def create_client(name: str, notes: str = '') -> int:
 def update_client(client_id: int, name: str, notes: str, is_active: bool) -> None:
     name = ' '.join(name.split())
     if not 1 <= len(name) <= 80:
-        raise ValueError('Der Kunde braucht einen Namen (höchstens 80 Zeichen).')
+        raise ValueError('Der Bestand braucht einen Namen (höchstens 80 Zeichen).')
     with _connect() as con:
         if con.execute('SELECT 1 FROM Clients WHERE Name = ? AND ID <> ?', (name, client_id)).fetchone():
-            raise ValueError('Einen Kunden mit diesem Namen gibt es schon.')
+            raise ValueError('Einen Bestand mit diesem Namen gibt es schon.')
         con.execute('UPDATE Clients SET Name = ?, Notes = ?, IsActive = ? WHERE ID = ?',
                     (name, notes[:2000], int(bool(is_active)), client_id))
 

@@ -11,7 +11,8 @@
 
 Selbst gehostete Immobilienverwaltung für das eigene Netz: Objekte und Einheiten, Kontakte, Mietverträge,
 Bankkonten mit Kontoauszug-Import, Buchungen mit Vorschlägen, Belege mit Erkennung, Bilder und die
-Nebenkostenabrechnung als PDF. Mehrere Benutzer, mehrere Kunden (Mandanten) mit getrenntem Bestand.
+Nebenkostenabrechnung als PDF. Mehrere Benutzer; auf Wunsch mehrere getrennte Bestände, etwa je Kunde einer
+Hausverwaltung.
 
 Python-Standardbibliothek (`http.server`, `sqlite3`), serverseitig erzeugtes HTML, ein Stylesheet, ein Skript.
 Kein Framework, keine Cloud.
@@ -23,10 +24,10 @@ pip install -r requirements.txt
 python main.py --demo
 ```
 
-Danach <http://localhost:8090/> öffnen. `--demo` legt beim ersten Start den Kunden „Demo Immobilien“ und den
+Danach <http://localhost:8090/> öffnen. `--demo` legt beim ersten Start den Bestand „Demo Immobilien“ und den
 Benutzer `demo` an; das Passwort steht in [uimmo/demo/__init__.py](uimmo/demo/__init__.py). Ohne `--demo`
-richtet die erste Seite den Administrator ein und legt seinen eigenen Bestand an. Kunden braucht nur, wer
-Immobilien für andere verwaltet.
+richtet die erste Seite den Administrator ein und legt seinen eigenen Bestand an. Mehrere Bestände braucht nur,
+wer Immobilien für andere verwaltet.
 
 | Option | Bedeutung |
 |---|---|
@@ -74,7 +75,7 @@ Januar 2025 bis November 2026 und zehn Belege als PDF.
 | Bilder | Bilder mit Vorschau und Vollansicht |
 | Abrechnungen | Nebenkostenabrechnung: Posten, Schlüssel, Ergebnis je Nutzer, PDF je Mietvertrag |
 | Stammdaten | Kostenarten, Umlageschlüssel je Objekt, Zähler und Zählerstände |
-| Einstellungen | Absender und Texte, Export, Sicherung, SQL-Konsole, Benutzer, Kunden |
+| Einstellungen | Absender und Texte, Export, Sicherung, SQL-Konsole, Benutzer, Bestände |
 
 ## Dokumentation
 

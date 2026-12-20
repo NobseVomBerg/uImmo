@@ -2,7 +2,7 @@
 
 Alle Seiten haben denselben Kopf: Hauptmenü, darunter Untermenü und Filter der Seite, darunter der Zeitraum
 (aktuelles Jahr und die drei davor, „Alle“, Von–Bis). Zeitraum, Objektfilter und Listenansicht gelten für die
-ganze Sitzung. Rechts oben stehen der Kunde (bei mehreren als Auswahl), der Benutzer und „Abmelden“. Wer nur
+ganze Sitzung. Rechts oben stehen der Bestand (bei mehreren als Auswahl), der Benutzer und „Abmelden“. Wer nur
 Leserecht hat, sieht die Seiten ohne Knöpfe zum Ändern.
 
 Das Grundmuster: links die Liste, ein Klick auf eine Zeile lädt den Eintrag rechts ins Formular. Rechts oben
@@ -10,7 +10,7 @@ Das Grundmuster: links die Liste, ein Klick auf eine Zeile lädt den Eintrag rec
 
 ## Übersicht `/`
 
-Kennzahlen des Kunden; „Zu erledigen“ (offene Kontobewegungen, unbestätigte Belege, Belege ohne
+Kennzahlen des Bestands; „Zu erledigen“ (offene Kontobewegungen, unbestätigte Belege, Belege ohne
 Kontobewegung); Mietrückstände des laufenden Jahres (Soll gegen Ist); Einnahmen und Ausgaben des gewählten
 Zeitraums nach Gruppen; Stand der Nebenkostenabrechnung des Vorjahres je Objekt. Bei leerem Bestand eine Liste
 der ersten Schritte.
@@ -133,12 +133,13 @@ Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Rechenregeln: `n
 
 ## Einstellungen `/settings`
 
-- **Allgemein** (für den Kunden, in dem man gerade arbeitet): Absender, Anschrift, IBAN für Nachzahlungen, Texte und Zahlungsziel der Abrechnung, Endpunkt und
+- **Allgemein** (für den Bestand, in dem man gerade arbeitet): Absender, Anschrift, IBAN für Nachzahlungen, Texte und Zahlungsziel der Abrechnung, Endpunkt und
   Name des Modells; eigenes Passwort ändern.
 - **Daten:** ganze Datenbank als SQL, einzelne Tabelle als CSV oder SQL (auf Wunsch nur für ein Objekt),
   Sicherung als ZIP (Datenbank und Dateien), Übersicht der Tabellen. Für Administratoren die SQL-Konsole: ohne
   Haken nur lesend, mit „Schreiben erlauben“ alle Befehle in einer Transaktion.
-- **Benutzer** (Administratoren): anlegen, Passwort setzen, sperren, Kunden freigeben (lesen oder schreiben).
+- **Benutzer** (Administratoren): anlegen, Passwort setzen, sperren, Bestände freigeben (lesen oder schreiben).
   Die Freigabe gilt für jeden, auch für Administratoren.
-- **Kunden** (Administratoren): anlegen, umbenennen, deaktivieren, Benutzer freigeben.
+- **Bestände** (Administratoren): anlegen, umbenennen, deaktivieren, Benutzer freigeben. Mehrere braucht nur,
+  wer Immobilien für andere verwaltet (je Kunde einer); für eigene Immobilien genügt der eigene Bestand.
 - **Info:** Version, Datenverzeichnis, ob Tesseract vorhanden ist, Grenzen.

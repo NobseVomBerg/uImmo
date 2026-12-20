@@ -15,7 +15,7 @@ in der ersten Ausbaustufe umgesetzt, soweit die Nebenkostenabrechnung sie brauch
 
 | Frage | Entscheidung |
 |---|---|
-| Kunden | Ein Kunde ist ein Mandant mit eigenem Bestand: eigene SQLite-Datei, eigener Dateiordner. Benutzer werden je Kunde freigeschaltet. |
+| Kunden | Je Kunde einer Hausverwaltung ein **Bestand**: eigene SQLite-Datei, eigener Dateiordner. Wer eigene Immobilien verwaltet, hat nur den eigenen Bestand. Benutzer werden je Bestand freigegeben, auch Administratoren. |
 | Umfang | Erste Stufe: Mietverwaltung komplett, WEG im Datenmodell vorbereitet. Hausgeldabrechnung und Wirtschaftsplan folgen. |
 | Belegerkennung | Feste Regeln, dazu ein lokales Modell (Ollama-Endpunkt) als Option. |
 | Git | Commits je Meilenstein, mit Push. |
@@ -51,9 +51,9 @@ in der ersten Ausbaustufe umgesetzt, soweit die Nebenkostenabrechnung sie brauch
     Dienstleister) statt eines einzigen Typs.
 11. **Mieterkonto.** Soll (aus dem Vertrag) gegen Ist (aus den Buchungen) je Monat, als Grundlage für
     Rückstände und für die Zuordnungsvorschläge.
-12. **Benutzer und Kunden** (vom Owner nachgereicht): Anmeldung, Benutzerverwaltung, Kunden mit Freigaben je
-    Benutzer und Rolle (lesen oder schreiben).
-13. **Sicherung.** Neben dem Export als SQL und CSV gibt es die Sicherung eines Kunden als ZIP.
+12. **Benutzer und Kunden** (vom Owner nachgereicht): Anmeldung, Benutzerverwaltung, getrennte Bestände (bei
+    einer Hausverwaltung einer je Kunde) mit Freigaben je Benutzer und Rolle (lesen oder schreiben).
+13. **Sicherung.** Neben dem Export als SQL und CSV gibt es die Sicherung eines Bestands als ZIP.
 
 ## Was unklar oder widersprüchlich war
 

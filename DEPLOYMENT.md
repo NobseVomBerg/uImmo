@@ -1,7 +1,7 @@
 # uImmo betreiben (Netzwerk, Docker, Mehrbenutzer, HTTPS)
 
 uImmo ist für den Betrieb im eigenen Netz gebaut, nicht fürs offene Internet. Alle Daten liegen in einem
-Datenverzeichnis: die Benutzerverwaltung in `system.db`, je Kunde ein Ordner `clients/<ID>/` mit eigener
+Datenverzeichnis: die Benutzerverwaltung in `system.db`, je Bestand ein Ordner `clients/<ID>/` mit eigener
 Datenbank. Beim ersten Aufruf im Browser legt die **Ersteinrichtung** den Administrator und seinen Bestand an;
 eine Einstellungsdatei gibt es nicht.
 
@@ -129,37 +129,37 @@ denselben Daten laufen lassen.**
 ## Erste Anmeldung
 
 Ohne Benutzer führt jede Adresse zur Ersteinrichtung. Sie legt den Administrator an und dazu seinen Bestand:
-ohne weitere Angabe „Eigener Bestand“ für eigene Immobilien, bei einer Hausverwaltung den ersten Kunden unter
+ohne weitere Angabe „Eigener Bestand“ für eigene Immobilien, bei einer Hausverwaltung den Bestand ihres ersten Kunden unter
 dem eingetragenen Namen. Ein Passwort braucht mindestens 8 Zeichen. Solange die Ersteinrichtung offen ist, kann jeder im Netz sie ausfüllen; sie gehört
 deshalb gleich nach dem ersten Start erledigt.
 
-## Benutzer und Kunden
+## Benutzer und Bestände
 
-Ein **Kunde** ist ein Mandant mit eigenem Bestand: `clients/<ID>/immo.db` und daneben seine Dokumente und
-Bilder. Kunden braucht nur, wer Immobilien für andere verwaltet (Hausverwaltung). Wer eigene Immobilien
-verwaltet, arbeitet in seinem eigenen Bestand – technisch ein Kunde wie jeder andere, angelegt von der
-Ersteinrichtung oder von einem Administrator ohne Bestand mit einem Klick. Ein **Benutzer** bekommt je Kunde das Recht
-„lesen“ oder „lesen und schreiben“; ohne Freigabe sieht er den Kunden nicht. Das gilt auch für
-**Administratoren**: Sie verwalten Benutzer, Kunden und Freigaben unter *Einstellungen*, die Daten eines Kunden
-öffnen sie nur mit Freigabe (die sie sich selbst geben können). Die Ersteinrichtung gibt dem ersten
-Administrator den ersten Kunden frei; wer einen Kunden anlegt, bekommt ihn im Formular vorgeschlagen. Ein Kunde
-wird nicht gelöscht, nur deaktiviert; sein Ordner bleibt liegen.
+Ein **Bestand** sind die Daten, in denen man arbeitet: `clients/<ID>/immo.db` und daneben die Dokumente und
+Bilder. Wer eigene Immobilien verwaltet, hat einen, den eigenen – angelegt von der Ersteinrichtung oder von
+einem Administrator ohne Bestand mit einem Klick. Mehrere Bestände braucht nur, wer Immobilien für andere
+verwaltet: Eine Hausverwaltung führt je Kunde einen (*Einstellungen → Bestände*). Ein **Benutzer** bekommt je
+Bestand das Recht „lesen“ oder „lesen und schreiben“; ohne Freigabe sieht er ihn nicht. Das gilt auch für
+**Administratoren**: Sie verwalten Benutzer, Bestände und Freigaben unter *Einstellungen*, die Daten eines
+Bestands öffnen sie nur mit Freigabe (die sie sich selbst geben können). Die Ersteinrichtung gibt dem ersten
+Administrator den ersten Bestand frei; wer einen Bestand anlegt, bekommt ihn im Formular vorgeschlagen. Ein
+Bestand wird nicht gelöscht, nur deaktiviert; sein Ordner bleibt liegen.
 
 ## Daten und Sicherung
 
 Im Datenverzeichnis liegen:
 
-- `system.db` – Benutzer, Kunden, Rechte und Sitzungen.
-- `clients/<ID>/` – je Kunde: `immo.db`, `documents/`, `pictures/`, `thumbs/` (Vorschaubilder), `imports/`
+- `system.db` – Benutzer, Bestände, Rechte und Sitzungen.
+- `clients/<ID>/` – je Bestand: `immo.db`, `documents/`, `pictures/`, `thumbs/` (Vorschaubilder), `imports/`
   (eingelesene Kontoauszüge) und `backups/`.
 
 Sichern und zurückspielen:
 
-- **Je Kunde:** *Einstellungen → Daten → Sicherung als ZIP* liefert eine konsistente Kopie der Datenbank (über
+- **Je Bestand:** *Einstellungen → Daten → Sicherung als ZIP* liefert eine konsistente Kopie der Datenbank (über
   die Backup-Schnittstelle von SQLite) und alle Dokumente und Bilder.
 - **Alles:** das Datenverzeichnis sichern, während der Server steht. Bei laufendem Server die Datenbanken nicht
   einfach kopieren, sondern über die ZIP-Sicherung oder `sqlite3 immo.db ".backup kopie.db"` ziehen.
-- **Zurückspielen:** Server anhalten, `immo.db`, `documents/` und `pictures/` des Kunden durch den Inhalt der
+- **Zurückspielen:** Server anhalten, `immo.db`, `documents/` und `pictures/` des Bestands durch den Inhalt der
   Sicherung ersetzen, Server starten. Eine Rückspiel-Funktion in der Oberfläche gibt es noch nicht.
 - Auf ein Datenverzeichnis gehört nur ein Serverprozess.
 
@@ -238,7 +238,7 @@ im Projektordner) und `UIMMO_DATA` im Dienst hinterlegen.
   bleibt der Beleg abgelegt und ungelesen, mit einem Hinweis; „Lesen“ am Beleg versucht es erneut.
 - **Unter Windows** gibt es die Speichergrenze nicht, und ein nach Zeitablauf noch laufendes Tesseract wird
   nicht mit beendet. Dort schützt allein die Zeitgrenze.
-- **Modell (optional):** Unter *Einstellungen → Kunde* Endpunkt und Namen eines Modells eintragen, das über die
+- **Modell (optional):** Unter *Einstellungen → Allgemein* Endpunkt und Namen eines Modells eintragen, das über die
   Ollama-Schnittstelle erreichbar ist, zum Beispiel `http://localhost:11434/api/chat`. Ohne Eintrag arbeiten
   nur die festen Regeln. Das Modell wird je Beleg über „Mit Modell lesen“ gefragt; antwortet es nicht, bleibt
   alles, wie es ist.
@@ -248,7 +248,7 @@ im Projektordner) und `UIMMO_DATA` im Dienst hinterlegen.
 
 ## Demodaten (ausprobieren)
 
-`--demo` bzw. `UIMMO_DEMO=1` im Container legt den Benutzer `demo` und den Kunden „Demo Immobilien“ mit
+`--demo` bzw. `UIMMO_DEMO=1` im Container legt den Benutzer `demo` und den Bestand „Demo Immobilien“ mit
 erfundenen Daten an:
 
 ```
@@ -256,8 +256,8 @@ docker run --rm -p 8090:8090 -e UIMMO_DEMO=1 nobsevomberg/uimmo:latest
 python main.py --demo
 ```
 
-- Angelegt wird nur, was fehlt: Gibt es Benutzer und Kunde schon, ändert ein weiterer Start nichts. Andere
-  Kunden werden nie angefasst.
+- Angelegt wird nur, was fehlt: Gibt es Benutzer und Bestand schon, ändert ein weiterer Start nichts. Andere
+  Bestände werden nie angefasst.
 - Das Passwort von `demo` steht in `uimmo/demo/__init__.py` und ist damit **öffentlich bekannt**. Auf einer
   frischen Installation ist `demo` zugleich Administrator. Vor echten Daten: das Passwort ändern oder den
   Benutzer löschen – und die Demodaten nie auf einer Instanz anlegen, die von außen erreichbar ist.
@@ -273,7 +273,7 @@ Image in der Registry.
 1. Sicherung ziehen.
 2. Neuen Stand holen: `docker pull nobsevomberg/uimmo:latest` und den Container neu anlegen (Unraid:
    **Docker → Check for Updates**), ohne Docker den Quelltext des Releases.
-3. Starten. Ändert sich das Schema, bringt die App die Datenbank eines Kunden beim ersten Öffnen auf den neuen
+3. Starten. Ändert sich das Schema, bringt die App die Datenbank eines Bestands beim ersten Öffnen auf den neuen
    Stand.
 
 Eine Datenbank, die von einer neueren Version stammt, wird nicht geöffnet. Ein Zurück auf eine ältere Version

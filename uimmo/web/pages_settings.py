@@ -27,7 +27,7 @@ LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0'
 COMMERCIAL_CONTACT = 'office@unsix.com'
 
 SUBMENU = [('client', '/settings', 'Allgemein'), ('data', '/settings/data', 'Daten'), ('users', '/admin/users', 'Benutzer'),
-           ('clients', '/admin/clients', 'Kunden'), ('about', '/settings/about', 'Info')]
+           ('clients', '/admin/clients', 'Bestände'), ('about', '/settings/about', 'Info')]
 MAX_SQL_ROWS = 500
 
 CLIENT_FIELDS = [
@@ -62,9 +62,8 @@ def _settings_page(req: Request, values=None, errors=None, status: int = 200):
         values = {f.name: db.setting(f.name) for f in CLIENT_FIELDS}
         values['sender_iban'] = fmt_iban(values['sender_iban'])
     form = tag('form', tag('h2', f"{t('Einstellungen für')} {req.client['Name']}"),
-               layout.hint(t('Diese Angaben gelten für den Kunden, in dem Du gerade arbeitest: Absender und Texte '
-                             'seiner Abrechnungen und seine Belegerkennung. „Kunde“ heißt hier ein Bestand mit '
-                             'eigenen Daten – bei eigenen Immobilien bist das Du selbst.')),
+               layout.hint(t('Diese Angaben gelten für den Bestand, in dem Du gerade arbeitest: Absender und Texte '
+                             'seiner Abrechnungen und seine Belegerkennung.')),
                layout.button('Speichern') if layout.need_write(req) else None,
                forms.render(CLIENT_FIELDS, values, errors), method='post', action='/settings/save')
     password = tag('form', forms.render(PASSWORD_FIELDS, {}), layout.button('Passwort ändern', 'blue'),
@@ -136,7 +135,7 @@ def _data_page(req: Request, sql: str = '', output=None, status: int = 200):
             cls='rowWithObjects'),
         table_form,
         layout.hint(t('Der Objektfilter gilt für Tabellen mit einer Spalte PropertyID (und für die Objekte selbst); '
-                      'ein Objekt schließt seine Einheiten ein. Die Sicherung enthält die Datenbank dieses Kunden und '
+                      'ein Objekt schließt seine Einheiten ein. Die Sicherung enthält die Datenbank dieses Bestands und '
                       'alle seine Dokumente und Bilder.')),
         title='Export und Sicherung')
     right = [export, layout.box(layout.table(['Tabelle', ('Zeilen', 'num')], counts, cls='plainTable'),
@@ -151,7 +150,7 @@ def _data_page(req: Request, sql: str = '', output=None, status: int = 200):
                             placeholder='SELECT * FROM Properties;'),
                 tag('div', tag('label', tag('input', type='checkbox', name='write', value='1'), ' ', t('Schreiben erlauben')),
                     layout.button('SQL ausführen', 'orange',
-                                  data_confirm=t('Die Befehle laufen direkt auf der Datenbank dieses Kunden. Ausführen?')),
+                                  data_confirm=t('Die Befehle laufen direkt auf der Datenbank dieses Bestands. Ausführen?')),
                     cls='rowWithObjects'),
                 layout.hint(t('Mehrere Befehle mit Semikolon trennen. Ohne Haken läuft die Konsole nur lesend. Mit Haken '
                               'laufen alle Befehle in einer Transaktion: Scheitert einer, wird nichts geändert. Vorher '
@@ -318,7 +317,7 @@ def _user_fields(new: bool) -> list:
                     help='Leer lassen, um das Passwort zu behalten.' if not new else
                     f'Mindestens {system.MIN_PASSWORD_LENGTH} Zeichen.'),
         forms.Field('IsAdmin', 'Administrator', 'bool',
-                    help='Darf Benutzer, Kunden und Freigaben verwalten. Die Daten eines Kunden sieht auch ein '
+                    help='Darf Benutzer, Bestände und Freigaben verwalten. Die Daten eines Bestands sieht auch ein '
                          'Administrator nur mit Freigabe.'),
         forms.Field('IsActive', 'Aktiv', 'bool'),
     ]
@@ -357,11 +356,11 @@ def _users_page(req: Request, selected=None, values=None, errors=None, status: i
     form = tag('form', forms.hidden(id=user['ID'] if user else None),
                tag('h2', user['UserName'] if user else t('Neuer Benutzer')), tag('div', buttons, cls='rowWithObjects'),
                forms.render(_user_fields(user is None), values, errors),
-               tag('h3', t('Freigegebene Kunden')),
+               tag('h3', t('Freigegebene Bestände')),
                tag('table', _grant_rows(clients, grants, 'client_'), cls='form-table') if clients
-               else layout.hint(t('Noch keine Kunden angelegt.')),
+               else layout.hint(t('Noch keine Bestände angelegt.')),
                layout.hint(t('Die Freigabe gilt für jeden Benutzer, auch für Administratoren: Ohne Freigabe ist ein '
-                             'Kunde für ihn nicht sichtbar.')),
+                             'Bestand für ihn nicht sichtbar.')),
                method='post', action='/admin/users/save')
     extra = join([tag('span', cls='spacer'), layout.link_button('Neuer Benutzer', '/admin/users?new=1', small=True)])
     return layout.page(req, 'settings', layout.two_columns(left, [layout.box(form)]), 'Benutzer',
@@ -418,17 +417,18 @@ def users_delete(req: Request):
 
 # ── clients (administrators) ─────────────────────────────────────────────────
 
-CLIENT_ADMIN_FIELDS = [forms.Field('Name', 'Name des Kunden', required=True, max_length=80),
+CLIENT_ADMIN_FIELDS = [forms.Field('Name', 'Name des Bestands', required=True, max_length=80,
+                                   help='Bei einer Hausverwaltung der Name des Kunden.'),
                        forms.Field('Notes', 'Notizen', 'textarea', max_length=2000),
                        forms.Field('IsActive', 'Aktiv', 'bool',
-                                   help='Ein inaktiver Kunde ist für niemanden mehr sichtbar. Seine Daten bleiben erhalten.')]
+                                   help='Ein inaktiver Bestand ist für niemanden mehr sichtbar. Seine Daten bleiben erhalten.')]
 
 
 def _clients_page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     lines = [layout.row([c['Name'], c['Notes'][:60], '✔' if c['IsActive'] else '–', c['CreatedAt'][:10],
                          layout.edit_icon(f"/admin/clients?id={c['ID']}")], f"/admin/clients?id={c['ID']}",
                         c['ID'] == selected, '' if c['IsActive'] else 'inactive') for c in system.list_clients()]
-    left = layout.table(['Kunde', 'Notizen', 'Aktiv', 'Angelegt', ''], lines, empty='Noch kein Kunde.')
+    left = layout.table(['Bestand', 'Notizen', 'Aktiv', 'Angelegt', ''], lines, empty='Noch kein Bestand.')
     client = system.get_client(selected) if selected else None
     if values is None:
         values = dict(client) if client else {'IsActive': 1}
@@ -436,16 +436,16 @@ def _clients_page(req: Request, selected=None, values=None, errors=None, status:
     grants = system.grants_of_client(client['ID']) if client else {req.user['ID']: 'write'}
     people = [(u['ID'], u['UserName'] + (' (Administrator)' if u['IsAdmin'] else '')) for u in system.list_users()]
     form = tag('form', forms.hidden(id=client['ID'] if client else None),
-               tag('h2', client['Name'] if client else t('Neuer Kunde')), layout.button('Speichern'),
+               tag('h2', client['Name'] if client else t('Neuer Bestand')), layout.button('Speichern'),
                forms.render(CLIENT_ADMIN_FIELDS, values, errors), tag('h3', t('Freigaben für Benutzer')),
                tag('table', _grant_rows(people, grants, 'user_'), cls='form-table'),
-               layout.hint(t('Kunden braucht nur, wer Immobilien für andere verwaltet (Hausverwaltung). Für eigene '
-                             'Immobilien genügt der eigene Bestand. Jeder Kunde hat seinen eigenen Bestand: eine '
-                             'eigene Datenbank und einen eigenen Dateiordner. Ein Kunde wird nicht gelöscht, nur '
-                             'deaktiviert.')),
+               layout.hint(t('Mehrere Bestände braucht nur, wer Immobilien für andere verwaltet: Eine Hausverwaltung '
+                             'führt je Kunde einen Bestand. Für eigene Immobilien genügt der eigene. Jeder Bestand '
+                             'hat seine eigene Datenbank und seinen eigenen Dateiordner. Ein Bestand wird nicht '
+                             'gelöscht, nur deaktiviert.')),
                method='post', action='/admin/clients/save')
-    extra = join([tag('span', cls='spacer'), layout.link_button('Neuer Kunde', '/admin/clients?new=1', small=True)])
-    return layout.page(req, 'settings', layout.two_columns(left, [layout.box(form)]), 'Kunden',
+    extra = join([tag('span', cls='spacer'), layout.link_button('Neuer Bestand', '/admin/clients?new=1', small=True)])
+    return layout.page(req, 'settings', layout.two_columns(left, [layout.box(form)]), 'Bestände',
                        join([_menu2(req, 'clients'), extra]), status=status)
 
 

@@ -9,6 +9,7 @@ administrator who has no stock yet makes it with one click instead of running in
 lead nowhere. Technically it is a client like any other. Names and passwords are made up.
 """
 import re
+from pathlib import Path
 
 from tests.web_client import PASSWORD, Client, clean_state, site, stranger, value  # noqa: F401
 from uimmo import system
@@ -132,3 +133,32 @@ def test_a_user_without_rights_is_told_to_ask_and_gets_no_button(stranger):
 def test_the_clients_page_says_who_needs_clients(site):
     page = administrator().get('/admin/clients').text
     assert 'Hausverwaltung' in page and 'eigene Immobilien' in page
+
+
+#: Where the app may say "Kunde": numbers on receipts, and the sentences that explain what a
+#: property manager does with several stocks.
+CUSTOMER_WORDS = ('Kundennummer', 'Kunden-, Rechnungs-', 'ihres ersten Kunden', 'je Kunde ein', 'der Name des Kunden')
+
+
+def test_the_app_says_bestand_and_names_customers_only_for_a_property_manager():
+    """Every German text of the app calls the thing one works in a "Bestand". "Kunde" is left for the
+    few places that speak of a property manager and his customers."""
+    package = Path(__file__).resolve().parent.parent / 'uimmo'
+    files = sorted(package.rglob('*.py')) + sorted((package / 'web' / 'static').glob('*.js'))
+    assert len(files) > 40
+    stray = [f'{path.relative_to(package)}:{number}: {line.strip()}'
+             for path in files for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1)
+             if re.search(r'Kunde|Mandant(?!s?referenz)', line) and not any(word in line for word in CUSTOMER_WORDS)]
+    assert stray == []
+
+
+def test_the_messages_of_the_gate_speak_of_the_stock(site, stranger):
+    reader_id = system.create_user('leser', PASSWORD)
+    system.set_grant(reader_id, site.a, 'read')
+    reader = Client()
+    reader.login('leser')
+    refused = reader.post('/properties/save', {'Abbreviation': 'X'})
+    assert refused.status == 403 and 'Für diesen Bestand hast Du nur Lesezugriff.' in refused.text
+    missing = stranger.get('/properties', headers={'Accept': 'application/json'})
+    assert missing.status == 403 and 'Kein Bestand freigegeben.' in missing.text
+    assert 'Kein Bestand freigegeben' in stranger.get('/no-client').text

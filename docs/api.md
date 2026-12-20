@@ -9,7 +9,7 @@ Derzeit dieselbe Sitzung wie im Browser: `POST /login` mit `username` und `passw
 `uimmo_session`. `GET /api/v1/session` liefert danach das CSRF-Token; jeder POST muss es im Header
 `X-CSRF-Token` tragen. Gerätetoken statt Cookie stehen in `aufgaben.md`.
 
-Der Kunde ist der der Sitzung; wechseln mit `POST /switch-client` (`client=<ID>`).
+Der Bestand ist der der Sitzung; wechseln mit `POST /switch-client` (`client=<ID>`).
 
 Fehler kommen als `{"error": "Satz für den Nutzer"}` mit passendem Status (400, 401, 403, 404, 413, 500).
 

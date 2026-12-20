@@ -50,7 +50,7 @@ def _menu(req: Request, active: str) -> Safe:
     if len(clients) > 1:
         options = [tag('option', c['Name'], value=c['ID'], selected=bool(req.client and c['ID'] == req.client['ID']))
                    for c in clients]
-        items.append(tag('form', tag('select', options, name='client', data_autosubmit=True, title=t('Kunde wechseln')),
+        items.append(tag('form', tag('select', options, name='client', data_autosubmit=True, title=t('Bestand wechseln')),
                          method='post', action='/switch-client'))
     elif req.client:
         items.append(tag('span', req.client['Name'], cls='muted'))

@@ -317,7 +317,7 @@ def _property(reading: Reading, text: str, ctx: ReadContext) -> None:
         return
     tops = [p for p in ctx.props if not p['Depth'] and p['IsActive']]
     if len(tops) == 1:
-        reading.set('property_id', tops[0]['ID'], 'einziges Objekt des Kunden', 'context')
+        reading.set('property_id', tops[0]['ID'], 'einziges Objekt im Bestand', 'context')
 
 
 def _keyword_scores(lines: list, ctx: ReadContext) -> dict:
