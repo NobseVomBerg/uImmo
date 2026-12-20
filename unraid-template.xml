@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>uImmo</Name>
-  <Repository>ghcr.io/nobsevomberg/uimmo:latest</Repository>
-  <Registry>https://ghcr.io</Registry>
+  <Repository>nobsevomberg/uimmo:latest</Repository>
+  <Registry>https://hub.docker.com/r/nobsevomberg/uimmo</Registry>
   <Network>bridge</Network>
   <Shell>sh</Shell>
   <Support>https://github.com/NobseVomBerg/uImmo/issues</Support>

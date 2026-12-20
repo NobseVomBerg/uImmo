@@ -35,24 +35,28 @@ Im Image stehen Adresse und Port fest; den Port nach außen legt die Portfreigab
 
 ## Docker (Unraid, Proxmox, NAS)
 
-Das fertige Image kommt aus der GitHub Container Registry, gebaut, zur Probe gestartet und veröffentlicht durch
-`.github/workflows/release.yml`:
+Das fertige Image baut `.github/workflows/release.yml`, startet es zur Probe und veröffentlicht es an zwei
+Orten, mit denselben Tags und demselben Inhalt:
 
 ```
-ghcr.io/nobsevomberg/uimmo:latest
+nobsevomberg/uimmo:latest            # Docker Hub
+ghcr.io/nobsevomberg/uimmo:latest    # GitHub Container Registry
 ```
+
+Die Beispiele hier und die Vorlage für Unraid nehmen Docker Hub: Die Community Applications von Unraid zeigen
+als Download-Zahl die Pulls von dort.
 
 | Tag | Inhalt |
 |---|---|
 | `:latest` | der jüngste Release (empfohlen) |
-| `:0.1.4`, `:0.1` (Beispiel) | ein bestimmter Release bzw. der jüngste dieser Reihe, zum Festhalten einer Version (ab Version 1 auch `:1`) |
+| `:0.1.5`, `:0.1` (Beispiel) | ein bestimmter Release bzw. der jüngste dieser Reihe, zum Festhalten einer Version (ab Version 1 auch `:1`) |
 | `:edge` | der jüngste Stand von `main`, auch ohne Release |
 
 Ein Versionssprung in `uimmo/version.py` auf `main` ist der Release: Tests, Image, Tag und GitHub-Release
 entstehen automatisch. Änderungen ohne neue Version (zum Beispiel an der Dokumentation) bauen nur `:edge`.
 
 ```
-docker run -d --name uimmo --restart unless-stopped -p 8090:8090 -v uimmo-data:/data ghcr.io/nobsevomberg/uimmo:latest
+docker run -d --name uimmo --restart unless-stopped -p 8090:8090 -v uimmo-data:/data nobsevomberg/uimmo:latest
 ```
 
 - **Daten:** Alles liegt im Container unter `/data`. Ein benanntes Volume (`uimmo-data`) oder ein Ordner des
@@ -77,7 +81,7 @@ docker run -d --name uimmo --restart unless-stopped -p 8090:8090 -v uimmo-data:/
   **Docker → Add Container** die Vorlage „uImmo“ auswählen. Port (`8090`) und Datenpfad
   (`/mnt/user/appdata/uimmo`) sind vorbelegt; „Demodaten“ steht unter den erweiterten Einstellungen und bleibt
   im normalen Betrieb leer.
-- **Von Hand:** **Docker → Add Container**, Repository `ghcr.io/nobsevomberg/uimmo:latest`, Port `8090 → 8090`,
+- **Von Hand:** **Docker → Add Container**, Repository `nobsevomberg/uimmo:latest`, Port `8090 → 8090`,
   Pfad `/mnt/user/appdata/uimmo → /data`.
 - In den Community Applications ist uImmo nicht gelistet; die Suche im Tab **Apps** findet es deshalb nicht.
 - Sicherung: `/mnt/user/appdata/uimmo` gehört in die Sicherung der appdata (Container dafür anhalten).
@@ -90,7 +94,7 @@ verwenden oder direkt:
 ```bash
 docker run -d --name uimmo --restart unless-stopped \
   -p 8090:8090 -v /opt/uimmo/data:/data \
-  ghcr.io/nobsevomberg/uimmo:latest
+  nobsevomberg/uimmo:latest
 ```
 
 Ohne Docker geht es in einem LXC genauso: Python und die Pakete aus `requirements.txt` installieren und uImmo
@@ -103,7 +107,7 @@ als Dienst einrichten (siehe [Dauerbetrieb ohne Docker](#dauerbetrieb-ohne-docke
 ```yaml
 services:
   uimmo:
-    image: ghcr.io/nobsevomberg/uimmo:latest
+    image: nobsevomberg/uimmo:latest
     restart: unless-stopped
     ports:
       - "8090:8090"
@@ -234,7 +238,7 @@ im Projektordner) und `UIMMO_DATA` im Dienst hinterlegen.
 erfundenen Daten an:
 
 ```
-docker run --rm -p 8090:8090 -e UIMMO_DEMO=1 ghcr.io/nobsevomberg/uimmo:latest
+docker run --rm -p 8090:8090 -e UIMMO_DEMO=1 nobsevomberg/uimmo:latest
 python main.py --demo
 ```
 
@@ -253,7 +257,7 @@ Veröffentlichte Stände tragen eine Versionsnummer und stehen als Release auf G
 Image in der Registry.
 
 1. Sicherung ziehen.
-2. Neuen Stand holen: `docker pull ghcr.io/nobsevomberg/uimmo:latest` und den Container neu anlegen (Unraid:
+2. Neuen Stand holen: `docker pull nobsevomberg/uimmo:latest` und den Container neu anlegen (Unraid:
    **Docker → Check for Updates**), ohne Docker den Quelltext des Releases.
 3. Starten. Ändert sich das Schema, bringt die App die Datenbank eines Kunden beim ersten Öffnen auf den neuen
    Stand.

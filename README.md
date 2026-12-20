@@ -3,7 +3,7 @@
 [![Tests](https://github.com/NobseVomBerg/uImmo/actions/workflows/release.yml/badge.svg)](https://github.com/NobseVomBerg/uImmo/actions/workflows/release.yml)
 [![Release](https://img.shields.io/github/v/release/NobseVomBerg/uImmo)](https://github.com/NobseVomBerg/uImmo/releases)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![Docker Ready](https://img.shields.io/badge/Docker-Container-2496ed)](https://github.com/NobseVomBerg/uImmo/pkgs/container/uimmo)
+[![Docker Ready](https://img.shields.io/badge/Docker-Container-2496ed)](https://hub.docker.com/r/nobsevomberg/uimmo)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab)](requirements.txt)
 [![SQLite](https://img.shields.io/badge/Datenbank-SQLite-003b57)](docs/datenmodell.md)
 [![Selbst gehostet](https://img.shields.io/badge/Betrieb-selbst_gehostet-2e7d32)](DEPLOYMENT.md)
@@ -37,7 +37,7 @@ richtet die erste Seite den Administrator und den ersten Kunden ein.
 Oder als Container, ohne Python auf dem Rechner – hier mit den erfundenen Demodaten zum Ausprobieren:
 
 ```
-docker run --rm -p 8090:8090 -e UIMMO_DEMO=1 ghcr.io/nobsevomberg/uimmo:latest
+docker run --rm -p 8090:8090 -e UIMMO_DEMO=1 nobsevomberg/uimmo:latest
 ```
 
 Dauerhafter Betrieb im Container (Unraid, Proxmox, Compose), Sicherung, Reverse-Proxy und HTTPS:

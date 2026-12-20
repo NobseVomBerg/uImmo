@@ -2,7 +2,7 @@
 #   docker compose up -d --build   ->   http://<host>:8090/
 #
 # To run the published image instead of building, replace "build: ." by
-#   image: ghcr.io/nobsevomberg/uimmo:latest
+#   image: nobsevomberg/uimmo:latest              (Docker Hub; the same image: ghcr.io/nobsevomberg/uimmo)
 #
 # CAREFUL: ./data is the same directory a natively started server (python main.py) uses.
 # Never run the container and a native server on the same data at the same time (SQLite locking).

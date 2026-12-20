@@ -163,8 +163,9 @@ Release“) arbeitet in drei Stufen:
    auf `/healthz` und `/login` antworten, die Demodaten anlegen können, die App darf nicht als root laufen – und
    veröffentlicht es als `ghcr.io/nobsevomberg/uimmo`. Ohne neue Version nur mit dem Tag `:edge`; mit einer
    Version ohne Tag zusätzlich `:X.Y.Z`, `:X.Y`, `:latest` (ab Version 1 auch `:X`).
-   Sind im Repo die Variable `DOCKERHUB_USERNAME` und das Secret `DOCKERHUB_TOKEN` hinterlegt, geht dasselbe
-   Image mit denselben Tags zusätzlich nach `docker.io/<Benutzer>/uimmo`; ohne beides bleibt es bei ghcr.io.
+   Mit der Variable `DOCKERHUB_USERNAME` und dem Secret `DOCKERHUB_TOKEN` im Repo geht dasselbe Image mit
+   denselben Tags zusätzlich nach Docker Hub (`nobsevomberg/uimmo`, darauf zeigt die Vorlage für Unraid); ohne
+   beides, etwa in einem Fork, bleibt es bei ghcr.io.
    Der Grund: Die Community Applications von Unraid zeigen als Download-Zahl die Pulls des
    Docker-Hub-Repositorys, ein Image nur auf ghcr.io hat dort keine.
    Von Hand auf `main` gestartet (*Actions → Run workflow*), baut der Workflow die Release-Tags der aktuellen

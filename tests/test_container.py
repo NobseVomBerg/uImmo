@@ -126,11 +126,15 @@ def test_what_the_image_copies_exists_and_the_license_goes_along():
 
 
 def test_the_workflow_publishes_under_the_documented_name():
-    """The image name is lower case and the same in workflow, Dockerfile, compose file and documentation."""
+    """The image names are lower case and the same in workflow, Dockerfile, compose file and documentation:
+    ghcr.io by its fixed name, Docker Hub by the user name the Unraid template pulls from."""
     name = 'ghcr.io/nobsevomberg/uimmo'
     assert f'            name={name}\n' in read('.github/workflows/release.yml')
-    for file in ('Dockerfile', 'compose.yaml', 'README.md', 'DEPLOYMENT.md', 'unraid-template.xml'):
+    for file in ('Dockerfile', 'compose.yaml', 'DEPLOYMENT.md'):
         assert name in read(file), file
+    assert 'echo "image=docker.io/$HUB_USER/uimmo" >> "$GITHUB_OUTPUT"' in read('.github/workflows/release.yml')
+    for file in ('Dockerfile', 'compose.yaml', 'README.md', 'DEPLOYMENT.md', 'unraid-template.xml'):
+        assert re.search(r'(?<![\w./-])nobsevomberg/uimmo(?![\w-])', read(file)), file
 
 
 def test_a_start_by_hand_rebuilds_the_release_images_on_main_only():
@@ -203,10 +207,12 @@ def settings(kind: str) -> list:
 
 
 def test_the_unraid_template_starts_the_published_image_on_the_right_port():
-    """Repository, port and address of the web page in the template are those of the image."""
+    """Repository, port and address of the web page in the template are those of the image. The template
+    pulls from Docker Hub, because Unraid shows the pulls from there as the number of downloads."""
     root = template()
     assert root.tag == 'Container'
-    assert root.findtext('Repository') == 'ghcr.io/nobsevomberg/uimmo:latest'
+    assert root.findtext('Repository') == 'nobsevomberg/uimmo:latest'
+    assert root.findtext('Registry') == 'https://hub.docker.com/r/nobsevomberg/uimmo'
     assert root.findtext('WebUI') == f'http://[IP]:[PORT:{PORT}]'
     assert [(port.get('Target'), port.get('Default'), port.text) for port in settings('Port')] == [(PORT, PORT, PORT)]
 

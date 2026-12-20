@@ -1,5 +1,5 @@
 # uImmo as a container.
-#   Ready-made image:  ghcr.io/nobsevomberg/uimmo   (built by GitHub Actions, see .github/workflows/release.yml)
+#   Ready-made image:  nobsevomberg/uimmo on Docker Hub, ghcr.io/nobsevomberg/uimmo   (built by GitHub Actions, see .github/workflows/release.yml)
 #   Build it yourself: docker compose up -d --build  (see compose.yaml)
 FROM python:3.13-slim
 
