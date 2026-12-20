@@ -273,6 +273,23 @@ def path_points(path: str) -> tuple:
     return tuple(points)
 
 
+def test_the_unraid_files_have_what_the_submission_to_community_applications_checks():
+    """What the submission scan of Community Applications asks for: a profile file in the root with a
+    non-empty Profile under the documented root tag, a template with name, image, overview, support
+    and project address, the template's own raw address, and an OSI-approved license in the root."""
+    profile = ElementTree.parse(ROOT / 'ca_profile.xml').getroot()
+    assert profile.tag == 'CommunityApplications'
+    assert len((profile.findtext('Profile') or '').strip()) > 40
+    assert profile.findtext('WebPage') == 'https://github.com/NobseVomBerg/uImmo'
+    root = template()
+    for tag in ('Name', 'Repository', 'Overview', 'Category', 'Icon'):
+        assert (root.findtext(tag) or '').strip(), tag
+    assert root.findtext('TemplateURL') == RAW + 'unraid-template.xml'
+    assert root.findtext('Project') == 'https://github.com/NobseVomBerg/uImmo'
+    assert root.findtext('Support') == 'https://github.com/NobseVomBerg/uImmo/issues'
+    assert 'GNU AFFERO GENERAL PUBLIC LICENSE' in read('LICENSE')
+
+
 def test_the_icon_is_drawn_from_the_shapes_of_the_favicon():
     """tools/make_icon.py repeats the favicon by hand; grid, colour, corner and house must still be
     the same, and docs/icon.png is what the tool draws."""

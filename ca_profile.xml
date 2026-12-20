@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Maintainer>
-  <Profile>uImmo – selbst gehostete Immobilienverwaltung für das eigene Netz: Objekte, Mietverträge, Kontoauszüge mit Buchungsvorschlägen, Belege, Nebenkostenabrechnung. Oberfläche auf Deutsch. Entwickelt von unsix IT Engineering.
+<CommunityApplications>
+  <Profile>uImmo – selbst gehostete Immobilienverwaltung für das eigene Netz: Objekte, Mietverträge, Kontoauszüge mit Buchungsvorschlägen, Belege, Nebenkostenabrechnung. Oberfläche auf Deutsch. Fragen und Fehler: GitHub Issues. Entwickelt von unsix IT Engineering.
 
 Self-hosted property management for landlords in Germany (German-language UI).</Profile>
   <Icon>https://raw.githubusercontent.com/NobseVomBerg/uImmo/main/docs/icon.png</Icon>
   <WebPage>https://github.com/NobseVomBerg/uImmo</WebPage>
-</Maintainer>
+  <Forum>https://github.com/NobseVomBerg/uImmo/issues</Forum>
+</CommunityApplications>

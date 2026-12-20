@@ -11,6 +11,7 @@
   <Category>Productivity: Tools:</Category>
   <WebUI>http://[IP]:[PORT:8090]</WebUI>
   <Icon>https://raw.githubusercontent.com/NobseVomBerg/uImmo/main/docs/icon.png</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/NobseVomBerg/uImmo/main/unraid-template.xml</TemplateURL>
   <Config Name="WebUI-Port" Target="8090" Default="8090" Mode="tcp" Description="Port der Weboberfläche" Type="Port" Display="always" Required="true" Mask="false">8090</Config>
   <Config Name="Daten" Target="/data" Default="/mnt/user/appdata/uimmo" Mode="rw" Description="Alle Nutzdaten: Benutzer, Datenbanken der Kunden, Dokumente, Bilder, Sicherungen" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/uimmo</Config>
   <Config Name="Demodaten" Target="UIMMO_DEMO" Default="" Mode="" Description="1 = beim Start den Benutzer „demo“ mit erfundenen Demodaten anlegen, falls es ihn noch nicht gibt. Sein Passwort ist öffentlich bekannt: nur zum Ausprobieren, nicht neben echten Daten. Leer lassen für den normalen Betrieb." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>

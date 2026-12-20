@@ -60,8 +60,10 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Löschkonzept für personenbezogene Daten ausgezogener Mieter (DSGVO): Fristen, Sperren, Löschen.
 - Den Status „CLA-Zustimmung“ in einem Ruleset für `main` als Pflicht-Check eintragen (Einstellung des Repos,
   nicht im Code). Die Prüfung selbst ist an einem echten Pull Request von außen noch nicht gelaufen.
-- uImmo in die Community Applications von Unraid eintragen lassen (Vorlage `unraid-template.xml` und Profil
-  `ca_profile.xml` liegen im Projektstamm, die Vorlage zeigt auf Docker Hub). Danach die Zeile dazu in
+- uImmo in die Community Applications von Unraid eintragen: unter `https://ca.unraid.net/submit/new` mit dem
+  Unraid-Konto anmelden, die Adresse des Repos eingeben, „Validate“ und „Scan“ laufen lassen und einreichen.
+  Vorlage `unraid-template.xml` und Profil `ca_profile.xml` liegen im Projektstamm und zeigen auf Docker Hub
+  (`tests/test_container.py` hält fest, was die Prüfung verlangt). Nach der Aufnahme die Zeile dazu in
   `DEPLOYMENT.md` und ein Badge im README anpassen.
 - Das Zugriffstoken für Docker Hub (Secret `DOCKERHUB_TOKEN`) erneuern, bevor es abläuft: Mit einem ungültigen
   Token scheitert der Lauf, und es entsteht weder Image noch Release.
