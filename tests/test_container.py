@@ -234,10 +234,9 @@ def test_the_unraid_template_offers_only_variables_the_start_script_reads():
         assert variable.get('Required') == 'false' and not (variable.text or '') and variable.get('Default') == ''
 
 
-@pytest.mark.parametrize('file', ['unraid-template.xml', 'ca_profile.xml'])
-def test_the_icon_the_unraid_files_point_to_is_in_the_repository(file):
+def test_the_icon_the_unraid_template_points_to_is_in_the_repository():
     """The icon address leads to a file of this repository, and that file is a square PNG."""
-    address = ElementTree.parse(ROOT / file).getroot().findtext('Icon')
+    address = template().findtext('Icon')
     assert address.startswith(RAW)
     icon = ROOT / address[len(RAW):]
     assert icon.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
@@ -273,18 +272,19 @@ def path_points(path: str) -> tuple:
     return tuple(points)
 
 
-def test_the_unraid_files_have_what_the_submission_to_community_applications_checks():
-    """What the submission scan of Community Applications asks for: a profile file in the root with a
-    non-empty Profile under the documented root tag, a template with name, image, overview, support
-    and project address, the template's own raw address, and an OSI-approved license in the root."""
-    profile = ElementTree.parse(ROOT / 'ca_profile.xml').getroot()
-    assert profile.tag == 'CommunityApplications'
-    assert len((profile.findtext('Profile') or '').strip()) > 40
-    assert profile.findtext('WebPage') == 'https://github.com/NobseVomBerg/uImmo'
+def test_the_unraid_template_has_what_community_applications_checks():
+    """What the scan of Community Applications asks of a template: name, image, overview, support and
+    project address, and the raw address it is published under.
+
+    Unraid wants one template repository per account. That one is the repository of uBuchhaltung:
+    the published template is templates/uimmo.xml there, and this file is its copy for installing by
+    hand. Both carry the same TemplateURL, so they can be kept identical. No ca_profile.xml here: a
+    second profile would only suggest a second template repository."""
     root = template()
     for tag in ('Name', 'Repository', 'Overview', 'Category', 'Icon'):
         assert (root.findtext(tag) or '').strip(), tag
-    assert root.findtext('TemplateURL') == RAW + 'unraid-template.xml'
+    assert root.findtext('TemplateURL') == 'https://raw.githubusercontent.com/NobseVomBerg/uBuchhaltung/main/templates/uimmo.xml'
+    assert not (ROOT / 'ca_profile.xml').exists()
     assert root.findtext('Project') == 'https://github.com/NobseVomBerg/uImmo'
     assert root.findtext('Support') == 'https://github.com/NobseVomBerg/uImmo/issues'
     assert 'GNU AFFERO GENERAL PUBLIC LICENSE' in read('LICENSE')

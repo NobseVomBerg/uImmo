@@ -61,6 +61,9 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
   `unraid-template.xml`, `DEPLOYMENT.md` und im Workflow; `tests/test_container.py` hält sie zusammen.
   Betriebsanleitung ist `DEPLOYMENT.md` im Projektstamm; das Icon `docs/icon.png` entsteht mit
   `tools/make_icon.py` aus dem Favicon.
+- Die Unraid-Vorlage gibt es zweimal mit gleichem Inhalt: `unraid-template.xml` hier (zum Einrichten von Hand)
+  und `templates/uimmo.xml` im Repo von uBuchhaltung, aus dem die Community Applications von Unraid lesen
+  (ein Vorlagen-Repository je Konto). Eine Änderung an der Vorlage gehört in beide.
 - Das Vorschaubild für Links auf das Repo (`docs/social-preview.png`) entsteht mit
   `tools/make_social_preview.py` aus den Demodaten (braucht einen Chromium-Browser). Nach größeren Änderungen
   am Aussehen neu erzeugen; hochgeladen wird es von Hand unter *Settings → General → Social preview*.
