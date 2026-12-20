@@ -82,7 +82,8 @@ def setup(req: Request):
     if not errors:
         try:
             user_id = system.create_user(values['username'], values['password'], values['display_name'], is_admin=True)
-            system.create_client(values['client'])
+            client_id = system.create_client(values['client'])
+            system.set_grant(user_id, client_id, 'write')            # grants decide, for administrators too
         except ValueError as error:
             errors['username'] = str(error)
         else:

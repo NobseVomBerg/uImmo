@@ -392,7 +392,9 @@ def test_a_save_after_switching_lands_in_the_other_client(admin, site):
 def test_a_user_cannot_switch_to_a_client_without_a_grant(writer, site):
     """The session of a user without a grant for B stays with A."""
     other = Client()
-    system.create_user('owner', PASSWORD, is_admin=True)
+    owner = system.create_user('owner', PASSWORD, is_admin=True)
+    for client_id in (site.a, site.b):
+        system.set_grant(owner, client_id, 'write')
     other.login('owner')
     other.post('/properties/save', {**PROPERTY_FORM, 'Abbreviation': 'Owner-A'})
     other.post('/switch-client', {'client': site.b})

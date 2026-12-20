@@ -169,8 +169,10 @@ def _signed_in(site, name: str, role, is_admin: bool = False, client_id=None) ->
 
 @pytest.fixture
 def admin(site) -> Client:
-    """An administrator; works for client A first."""
-    return _signed_in(site, 'admin', None, is_admin=True)
+    """An administrator with a grant for both clients (being an administrator opens none); works for client A first."""
+    client = _signed_in(site, 'admin', 'write', is_admin=True)
+    system.set_grant(client.user_id, site.b, 'write')
+    return client
 
 
 @pytest.fixture

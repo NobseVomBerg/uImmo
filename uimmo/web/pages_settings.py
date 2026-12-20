@@ -26,7 +26,7 @@ SOURCE_URL = 'https://github.com/NobseVomBerg/uImmo'
 LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0'
 COMMERCIAL_CONTACT = 'office@unsix.com'
 
-SUBMENU = [('client', '/settings', 'Kunde'), ('data', '/settings/data', 'Daten'), ('users', '/admin/users', 'Benutzer'),
+SUBMENU = [('client', '/settings', 'Allgemein'), ('data', '/settings/data', 'Daten'), ('users', '/admin/users', 'Benutzer'),
            ('clients', '/admin/clients', 'Kunden'), ('about', '/settings/about', 'Info')]
 MAX_SQL_ROWS = 500
 
@@ -62,6 +62,9 @@ def _settings_page(req: Request, values=None, errors=None, status: int = 200):
         values = {f.name: db.setting(f.name) for f in CLIENT_FIELDS}
         values['sender_iban'] = fmt_iban(values['sender_iban'])
     form = tag('form', tag('h2', f"{t('Einstellungen für')} {req.client['Name']}"),
+               layout.hint(t('Diese Angaben gelten für den Kunden, in dem Du gerade arbeitest: Absender und Texte '
+                             'seiner Abrechnungen und seine Belegerkennung. „Kunde“ heißt hier ein Bestand mit '
+                             'eigenen Daten – bei eigenen Immobilien bist das Du selbst.')),
                layout.button('Speichern') if layout.need_write(req) else None,
                forms.render(CLIENT_FIELDS, values, errors), method='post', action='/settings/save')
     password = tag('form', forms.render(PASSWORD_FIELDS, {}), layout.button('Passwort ändern', 'blue'),
@@ -314,7 +317,9 @@ def _user_fields(new: bool) -> list:
         forms.Field('Password', 'Neues Passwort' if not new else 'Passwort', 'password', required=new,
                     help='Leer lassen, um das Passwort zu behalten.' if not new else
                     f'Mindestens {system.MIN_PASSWORD_LENGTH} Zeichen.'),
-        forms.Field('IsAdmin', 'Administrator', 'bool', help='Darf Benutzer und Kunden verwalten und sieht alle Kunden.'),
+        forms.Field('IsAdmin', 'Administrator', 'bool',
+                    help='Darf Benutzer, Kunden und Freigaben verwalten. Die Daten eines Kunden sieht auch ein '
+                         'Administrator nur mit Freigabe.'),
         forms.Field('IsActive', 'Aktiv', 'bool'),
     ]
 
@@ -355,7 +360,8 @@ def _users_page(req: Request, selected=None, values=None, errors=None, status: i
                tag('h3', t('Freigegebene Kunden')),
                tag('table', _grant_rows(clients, grants, 'client_'), cls='form-table') if clients
                else layout.hint(t('Noch keine Kunden angelegt.')),
-               layout.hint(t('Administratoren haben immer Zugriff auf alle Kunden.')),
+               layout.hint(t('Die Freigabe gilt für jeden Benutzer, auch für Administratoren: Ohne Freigabe ist ein '
+                             'Kunde für ihn nicht sichtbar.')),
                method='post', action='/admin/users/save')
     extra = join([tag('span', cls='spacer'), layout.link_button('Neuer Benutzer', '/admin/users?new=1', small=True)])
     return layout.page(req, 'settings', layout.two_columns(left, [layout.box(form)]), 'Benutzer',
@@ -426,7 +432,8 @@ def _clients_page(req: Request, selected=None, values=None, errors=None, status:
     client = system.get_client(selected) if selected else None
     if values is None:
         values = dict(client) if client else {'IsActive': 1}
-    grants = system.grants_of_client(client['ID']) if client else {}
+    # a new client is offered to the one who creates it: without a grant he could not open it
+    grants = system.grants_of_client(client['ID']) if client else {req.user['ID']: 'write'}
     people = [(u['ID'], u['UserName'] + (' (Administrator)' if u['IsAdmin'] else '')) for u in system.list_users()]
     form = tag('form', forms.hidden(id=client['ID'] if client else None),
                tag('h2', client['Name'] if client else t('Neuer Kunde')), layout.button('Speichern'),
@@ -471,7 +478,7 @@ def clients_save(req: Request):
 
 # ── about ────────────────────────────────────────────────────────────────────
 
-@route('GET', '/settings/about')
+@route('GET', '/settings/about', client=False)          # license and source: for every user, with or without a client
 def about(req: Request):
     from ..receipts import text
     facts = [('Version', APP_VERSION), ('Schema der Datenbank', SCHEMA_VERSION),

@@ -14,7 +14,7 @@ Namen in PascalCase, Schlüssel `ID` und `<Tabelle>ID`. Geld als INTEGER in Cent
 |---|---|
 | `Users` | Benutzer: `UserName`, `DisplayName`, `PasswordHash` (scrypt), `IsAdmin`, `IsActive` |
 | `Clients` | Kunden (Mandanten): `Name`, `Notes`, `IsActive`. Die ID ist der Name des Ordners unter `data/clients/` |
-| `UserClients` | Freigabe eines Kunden für einen Benutzer mit `Role` (`read` oder `write`). Administratoren sehen alle Kunden |
+| `UserClients` | Freigabe eines Kunden für einen Benutzer mit `Role` (`read` oder `write`). Nur sie entscheidet, wer die Daten eines Kunden sieht – auch bei Administratoren |
 | `Sessions` | Sitzungen: `TokenHash` (SHA-256 des Cookie-Werts), gewählter Kunde, CSRF-Token, gemerkte Filter (`Prefs`), Meldung der letzten Aktion (`Flash`), Ablauf |
 
 ## Bestand eines Kunden

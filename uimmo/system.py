@@ -350,13 +350,13 @@ def set_grant(user_id: int, client_id: int, role) -> None:
 
 
 def clients_of_user(user: dict) -> list:
-    """Active clients a user may open, each with the key ``Role``. Administrators get all, writing."""
+    """Active clients a user may open, each with the key ``Role``.
+
+    Only grants count, for administrators too: being an administrator means managing users,
+    clients and grants, not seeing every client's data. He can grant himself a client."""
     with _connect() as con:
-        if user['IsAdmin']:
-            rows = con.execute("SELECT *, 'write' AS Role FROM Clients WHERE IsActive = 1 ORDER BY Name")
-        else:
-            rows = con.execute('SELECT c.*, uc.Role FROM Clients c JOIN UserClients uc ON uc.ClientID = c.ID '
-                               'WHERE uc.UserID = ? AND c.IsActive = 1 ORDER BY c.Name', (user['ID'],))
+        rows = con.execute('SELECT c.*, uc.Role FROM Clients c JOIN UserClients uc ON uc.ClientID = c.ID '
+                           'WHERE uc.UserID = ? AND c.IsActive = 1 ORDER BY c.Name', (user['ID'],))
         return [dict(r) for r in rows]
 
 

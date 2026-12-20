@@ -133,11 +133,12 @@ Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Rechenregeln: `n
 
 ## Einstellungen `/settings`
 
-- **Kunde:** Absender, Anschrift, IBAN für Nachzahlungen, Texte und Zahlungsziel der Abrechnung, Endpunkt und
+- **Allgemein** (für den Kunden, in dem man gerade arbeitet): Absender, Anschrift, IBAN für Nachzahlungen, Texte und Zahlungsziel der Abrechnung, Endpunkt und
   Name des Modells; eigenes Passwort ändern.
 - **Daten:** ganze Datenbank als SQL, einzelne Tabelle als CSV oder SQL (auf Wunsch nur für ein Objekt),
   Sicherung als ZIP (Datenbank und Dateien), Übersicht der Tabellen. Für Administratoren die SQL-Konsole: ohne
   Haken nur lesend, mit „Schreiben erlauben“ alle Befehle in einer Transaktion.
 - **Benutzer** (Administratoren): anlegen, Passwort setzen, sperren, Kunden freigeben (lesen oder schreiben).
+  Die Freigabe gilt für jeden, auch für Administratoren.
 - **Kunden** (Administratoren): anlegen, umbenennen, deaktivieren, Benutzer freigeben.
 - **Info:** Version, Datenverzeichnis, ob Tesseract vorhanden ist, Grenzen.

@@ -135,9 +135,12 @@ deshalb gleich nach dem ersten Start erledigt.
 ## Benutzer und Kunden
 
 Ein **Kunde** ist ein Mandant mit eigenem Bestand: `clients/<ID>/immo.db` und daneben seine Dokumente und
-Bilder. Ein **Benutzer** bekommt je Kunde das Recht „lesen“ oder „lesen und schreiben“. Administratoren sehen
-alle Kunden und verwalten Benutzer und Kunden unter *Einstellungen*. Ein Kunde wird nicht gelöscht, nur
-deaktiviert; sein Ordner bleibt liegen.
+Bilder. Wer eigene Immobilien verwaltet, ist sein eigener Kunde. Ein **Benutzer** bekommt je Kunde das Recht
+„lesen“ oder „lesen und schreiben“; ohne Freigabe sieht er den Kunden nicht. Das gilt auch für
+**Administratoren**: Sie verwalten Benutzer, Kunden und Freigaben unter *Einstellungen*, die Daten eines Kunden
+öffnen sie nur mit Freigabe (die sie sich selbst geben können). Die Ersteinrichtung gibt dem ersten
+Administrator den ersten Kunden frei; wer einen Kunden anlegt, bekommt ihn im Formular vorgeschlagen. Ein Kunde
+wird nicht gelöscht, nur deaktiviert; sein Ordner bleibt liegen.
 
 ## Daten und Sicherung
 

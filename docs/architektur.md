@@ -84,7 +84,7 @@ Jede Anfrage läuft durch `process`. Dort stehen die Regeln, nicht in den Seiten
 | CSRF | Jeder POST einer Sitzung trägt deren Token (Feld `csrf` oder Header `X-CSRF-Token`); `Origin` muss zum Host passen |
 | Größengrenzen | Je Route (`max_body`), geprüft vor dem Lesen des Bodys; Standard 1 MB, Uploads 60 MB |
 | Kunde und Rolle | Routen mit `client=True` öffnen die Datenbank des gewählten Kunden nur bei Freigabe; POST braucht `write` |
-| Administrator | `admin=True` für Benutzer, Kunden und SQL-Konsole |
+| Administrator | `admin=True` für Benutzer, Kunden und SQL-Konsole. Die Daten eines Kunden öffnet auch er nur mit Freigabe (`system.clients_of_user`, `tests/test_admin_grants.py`) |
 | Fehler | `ValidationError` wird zur Meldung auf der Herkunftsseite; alles andere wird protokolliert und mit einem festen Satz beantwortet |
 
 Sitzungen: Zufallstoken im Cookie (`HttpOnly`, `SameSite=Lax`, `Secure` hinter HTTPS), in der Datenbank nur
