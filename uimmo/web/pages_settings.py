@@ -439,8 +439,10 @@ def _clients_page(req: Request, selected=None, values=None, errors=None, status:
                tag('h2', client['Name'] if client else t('Neuer Kunde')), layout.button('Speichern'),
                forms.render(CLIENT_ADMIN_FIELDS, values, errors), tag('h3', t('Freigaben für Benutzer')),
                tag('table', _grant_rows(people, grants, 'user_'), cls='form-table'),
-               layout.hint(t('Jeder Kunde hat seinen eigenen Bestand: eine eigene Datenbank und einen eigenen '
-                             'Dateiordner. Ein Kunde wird nicht gelöscht, nur deaktiviert.')),
+               layout.hint(t('Kunden braucht nur, wer Immobilien für andere verwaltet (Hausverwaltung). Für eigene '
+                             'Immobilien genügt der eigene Bestand. Jeder Kunde hat seinen eigenen Bestand: eine '
+                             'eigene Datenbank und einen eigenen Dateiordner. Ein Kunde wird nicht gelöscht, nur '
+                             'deaktiviert.')),
                method='post', action='/admin/clients/save')
     extra = join([tag('span', cls='spacer'), layout.link_button('Neuer Kunde', '/admin/clients?new=1', small=True)])
     return layout.page(req, 'settings', layout.two_columns(left, [layout.box(form)]), 'Kunden',

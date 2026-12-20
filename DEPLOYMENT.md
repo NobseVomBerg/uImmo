@@ -2,8 +2,8 @@
 
 uImmo ist für den Betrieb im eigenen Netz gebaut, nicht fürs offene Internet. Alle Daten liegen in einem
 Datenverzeichnis: die Benutzerverwaltung in `system.db`, je Kunde ein Ordner `clients/<ID>/` mit eigener
-Datenbank. Beim ersten Aufruf im Browser richtet die **Ersteinrichtung** den Administrator und den ersten
-Kunden ein; eine Einstellungsdatei gibt es nicht.
+Datenbank. Beim ersten Aufruf im Browser legt die **Ersteinrichtung** den Administrator und seinen Bestand an;
+eine Einstellungsdatei gibt es nicht.
 
 Aufbau und Schutzmaßnahmen des Servers stehen in [docs/architektur.md](docs/architektur.md). Hier steht, was
 beim Betrieb zu beachten ist.
@@ -128,14 +128,17 @@ denselben Daten laufen lassen.**
 
 ## Erste Anmeldung
 
-Ohne Benutzer führt jede Adresse zur Ersteinrichtung: Administrator und erster Kunde. Ein Passwort braucht
-mindestens 8 Zeichen. Solange die Ersteinrichtung offen ist, kann jeder im Netz sie ausfüllen; sie gehört
+Ohne Benutzer führt jede Adresse zur Ersteinrichtung. Sie legt den Administrator an und dazu seinen Bestand:
+ohne weitere Angabe „Eigener Bestand“ für eigene Immobilien, bei einer Hausverwaltung den ersten Kunden unter
+dem eingetragenen Namen. Ein Passwort braucht mindestens 8 Zeichen. Solange die Ersteinrichtung offen ist, kann jeder im Netz sie ausfüllen; sie gehört
 deshalb gleich nach dem ersten Start erledigt.
 
 ## Benutzer und Kunden
 
 Ein **Kunde** ist ein Mandant mit eigenem Bestand: `clients/<ID>/immo.db` und daneben seine Dokumente und
-Bilder. Wer eigene Immobilien verwaltet, ist sein eigener Kunde. Ein **Benutzer** bekommt je Kunde das Recht
+Bilder. Kunden braucht nur, wer Immobilien für andere verwaltet (Hausverwaltung). Wer eigene Immobilien
+verwaltet, arbeitet in seinem eigenen Bestand – technisch ein Kunde wie jeder andere, angelegt von der
+Ersteinrichtung oder von einem Administrator ohne Bestand mit einem Klick. Ein **Benutzer** bekommt je Kunde das Recht
 „lesen“ oder „lesen und schreiben“; ohne Freigabe sieht er den Kunden nicht. Das gilt auch für
 **Administratoren**: Sie verwalten Benutzer, Kunden und Freigaben unter *Einstellungen*, die Daten eines Kunden
 öffnen sie nur mit Freigabe (die sie sich selbst geben können). Die Ersteinrichtung gibt dem ersten

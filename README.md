@@ -25,7 +25,8 @@ python main.py --demo
 
 Danach <http://localhost:8090/> öffnen. `--demo` legt beim ersten Start den Kunden „Demo Immobilien“ und den
 Benutzer `demo` an; das Passwort steht in [uimmo/demo/__init__.py](uimmo/demo/__init__.py). Ohne `--demo`
-richtet die erste Seite den Administrator und den ersten Kunden ein.
+richtet die erste Seite den Administrator ein und legt seinen eigenen Bestand an. Kunden braucht nur, wer
+Immobilien für andere verwaltet.
 
 | Option | Bedeutung |
 |---|---|

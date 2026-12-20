@@ -3,6 +3,7 @@
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Signing in and out, first-time setup, switching the client."""
 from .. import system
+from ..errors import ValidationError
 from ..i18n import t
 from . import forms, layout
 from .html import tag
@@ -14,8 +15,11 @@ SETUP_FIELDS = [forms.Field('username', 'Benutzername', required=True, max_lengt
                 forms.Field('display_name', 'Anzeigename', max_length=80),
                 forms.Field('password', 'Passwort', 'password', required=True, max_length=200,
                             help=f'Mindestens {system.MIN_PASSWORD_LENGTH} Zeichen.'),
-                forms.Field('client', 'Name des ersten Kunden', required=True, max_length=80,
-                            help='Zum Beispiel der eigene Name oder „Privat“. Jeder Kunde hat seinen eigenen Bestand.')]
+                forms.Field('client', 'Name des Bestands', max_length=80,
+                            help='Leer lassen für eigene Immobilien: Der Bestand heißt dann „Eigener Bestand“. '
+                                 'Eine Hausverwaltung trägt hier ihren ersten Kunden ein; weitere folgen unter '
+                                 'Einstellungen → Kunden.')]
+OWN_STOCK = 'Eigener Bestand'            # the stock of somebody who manages his own properties
 
 
 def _login_page(req: Request, values=None, error: str = '', status: int = 200):
@@ -60,7 +64,7 @@ def logout(req: Request):
 
 def _setup_page(req: Request, values=None, errors=None, status: int = 200):
     body = tag('div', tag('h1', t('uImmo einrichten')),
-               tag('p', t('Es gibt noch keinen Benutzer. Lege jetzt den Administrator und den ersten Kunden an.')),
+               tag('p', t('Es gibt noch keinen Benutzer. Lege jetzt den Administrator an.')),
                tag('form', forms.render(SETUP_FIELDS, values or {}, errors or {}),
                    layout.button('Einrichten'), method='post', action='/setup'),
                cls='narrow')
@@ -82,7 +86,7 @@ def setup(req: Request):
     if not errors:
         try:
             user_id = system.create_user(values['username'], values['password'], values['display_name'], is_admin=True)
-            client_id = system.create_client(values['client'])
+            client_id = system.create_client(values['client'] or OWN_STOCK)
             system.set_grant(user_id, client_id, 'write')            # grants decide, for administrators too
         except ValueError as error:
             errors['username'] = str(error)
@@ -104,10 +108,47 @@ def switch_client(req: Request):
     return redirect('/')
 
 
+def _own_stock_name(user: dict) -> str:
+    """A free name for the own stock of ``user``: the plain one, else with his user name, else counted on."""
+    taken = {client['Name'] for client in system.list_clients()}
+    if OWN_STOCK not in taken:
+        return OWN_STOCK
+    base = f"{OWN_STOCK} ({user['UserName']})"
+    name, number = base, 1
+    while name in taken:
+        number += 1
+        name = f'{base} {number}'
+    return name
+
+
+@route('POST', '/own-client', admin=True, client=False)
+def own_client(req: Request):
+    """An administrator without a stock makes his own with one click. Who has one gets no second by accident."""
+    if system.clients_of_user(req.user):
+        return redirect('/')
+    try:
+        client_id = system.create_client(_own_stock_name(req.user), 'Eigene Immobilien.')
+    except ValueError as error:                         # the name was taken in this very moment
+        raise ValidationError(str(error)) from None
+    system.set_grant(req.user['ID'], client_id, 'write')
+    system.update_session(req.session['TokenHash'], ClientID=client_id)
+    req.flash(t('Dein eigener Bestand ist angelegt. Den Namen änderst Du unter Einstellungen → Kunden.'))
+    return redirect('/')
+
+
 @route('GET', '/no-client', client=False)
 def no_client(req: Request):
     if req.user['IsAdmin']:
-        return redirect('/admin/clients')
+        body = tag('div', tag('h1', t('Noch kein Bestand')),
+                   tag('p', t('Für Deinen Benutzer gibt es noch keinen Bestand, in dem Du arbeiten kannst. '
+                              'Für eigene Immobilien legst Du Deinen eigenen an.')),
+                   tag('form', layout.button('Eigenen Bestand anlegen'), method='post', action='/own-client'),
+                   tag('p', t('Kunden braucht nur, wer Immobilien für andere verwaltet (Hausverwaltung): '),
+                       tag('a', t('Kunden verwalten'), href='/admin/clients'), '. ',
+                       t('Einen bestehenden Bestand gibst Du Dir unter '),
+                       tag('a', t('Benutzer'), href='/admin/users'), t(' frei.')),
+                   cls='narrow')
+        return layout.page(req, '', body, 'Noch kein Bestand')
     return layout.message_page(req, 'Kein Kunde freigeschaltet',
                                'Für Deinen Benutzer ist noch kein Kunde freigeschaltet. '
                                'Bitte wende Dich an einen Administrator.')

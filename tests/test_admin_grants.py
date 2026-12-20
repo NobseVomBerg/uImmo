@@ -84,9 +84,10 @@ def test_an_administrator_without_a_grant_still_manages_users_and_clients(site, 
     assert administrator().get(path).status == 200
 
 
-def test_without_a_client_an_administrator_is_led_to_the_clients(site):
+def test_without_a_client_an_administrator_is_shown_what_to_do(site):
+    """Not a dead end: the page offers his own stock and the way to the clients (tests/test_own_stock.py)."""
     response = administrator().get('/no-client')
-    assert response.status == 303 and response.header('Location') == '/admin/clients'
+    assert response.status == 200 and '/own-client' in response.text and '/admin/clients' in response.text
 
 
 # ── the forms ────────────────────────────────────────────────────────────────
