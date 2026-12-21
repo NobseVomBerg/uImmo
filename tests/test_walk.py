@@ -103,6 +103,34 @@ def test_every_field_of_the_papers_was_read_right(done):
     assert stats['fields_right'] >= 90
 
 
+def test_the_written_contracts_filled_the_forms_of_their_leases(done):
+    """Three contracts, each written another way: what the form of the new lease showed was right."""
+    stats = done.walk.stats
+    assert stats['contracts'] == len(world.CONTRACTS) == 3
+    assert (stats['contract_wrong'], stats['contract_empty']) == (0, 0), done.walk.findings
+    assert stats['contract_right'] == 30
+
+
+@pytest.mark.parametrize('key', sorted(world.CONTRACTS))
+def test_a_contract_hangs_on_its_lease_and_is_no_bill(done, db, key):
+    lease = db.get('Leases', done.ids['lease'][key])
+    assert lease['DepositCents'] == world.CONTRACTS[key]['deposit']
+    document = db.one("SELECT d.* FROM Documents d JOIN DocumentLinks l ON l.DocumentID = d.ID WHERE l.EntityType = 'Lease' "
+                      'AND l.EntityID = ?', (lease['ID'],))
+    assert (document['DocumentTypes'], document['BaseType']) == ('lease', 'basic')
+    assert (document['AmountCents'], document['CostTypeID'], document['LaborCents']) == (None, None, 0)
+    assert receipts.lease_documents(db) == []                         # none is offered a second time
+
+
+def test_the_stored_files_are_named_by_what_they_are(done, db):
+    """A look into the folder must tell the papers apart without the app."""
+    names = {row['FileName'] for row in db.q('SELECT FileName FROM Documents')}
+    tenant = world.CONTACTS[world.LEASES['we5']['tenants'][0]]['LastName']
+    assert any(f' - Esche8-WE5 - Mietvertrag {tenant} - ' in name for name in names), sorted(names)
+    assert any(' - Birke12-WE2 - Wirtschaftsplan Hausverwaltung Kranich GmbH - ' in name for name in names), sorted(names)
+    assert not [name for name in names if len(name.split(' - ')) < 4], 'a name of nothing but date, object and number'
+
+
 def test_every_movement_carries_the_booking_it_needs(done, db):
     code = {row['ID']: row['Code'] for row in db.q('SELECT ID, Code FROM CostTypes')}
     name = {row['ID']: row['Abbreviation'] for row in db.q('SELECT ID, Abbreviation FROM Properties')}

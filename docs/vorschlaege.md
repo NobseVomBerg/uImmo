@@ -90,7 +90,8 @@ einziges gehört, sonst das einzige Objekt des Bestands.
 | Betrag | Zeilen mit „Rechnungsbetrag“, „Gesamtbetrag“, „Zu zahlen“, „Nachzahlung“, „Jahresbetrag“ … (Rang 1) vor „Summe“, „Betrag“ (Rang 2); nie Netto, Zwischensumme, Abschlag. Innerhalb eines Rangs die letzte Zeile. Ohne Beschriftung der größte Betrag, mit Hinweis |
 | Nummer | Hinter Rechnungsnummer, Belegnummer, Kassenzeichen, Buchungszeichen, Vertragskonto, Kundennummer … Die erste dieser Reihenfolge wird die Belegnummer, alle zusammen stehen als „weitere Nummern“ |
 | Zeitraum | „Abrechnungszeitraum 01.01.2025 – 31.12.2025“ oder „Kalenderjahr 2025“ |
-| Aussteller | Kontakt über eine IBAN im Beleg, sonst über seinen Namen im Kopf oder Fuß, sonst eine Kopfzeile mit Rechtsform. Eigene IBANs und Namen zählen nicht |
+| Aussteller | Kontakt über eine IBAN im Beleg, sonst über seinen Namen im Kopf oder Fuß, sonst eine Kopfzeile mit Rechtsform („EG“ in Großbuchstaben ist das Erdgeschoss, keine Genossenschaft). Eigene IBANs und Namen zählen nicht |
+| Beschreibung | Typ, Aussteller und Nummer – oder das, was der Name der hochgeladenen Datei sagte, wenn das mehr ist („Mietvertrag Maier, Schulz“ statt „Mietvertrag“) |
 | Objekt | wie bei den Buchungsvorschlägen (`find_mentioned`) |
 | Kostenart | Bisherige Buchungen des Kontakts: eine Kostenart → diese; mehrere → die, auf die die Stichwörter zeigen. Sonst die Stichwörter allein |
 | Lohnanteil | Zeilen mit „Lohnanteil“, „Lohnkosten“, „Arbeitskosten“ |
@@ -128,6 +129,30 @@ ist Wasser, „Niederschlagswasser“ Entwässerung); die Stichwörter der Koste
 Nicht gelesen wird, zu welcher Wohnung ein Papier gehört, wenn es das nur in einem Kopf mit Wohnungsnummern
 anderer Art sagt, und kein Papier, das die Kosten nicht als Tabelle mit einer Kopfzeile bringt.
 
+### Der Mietvertrag (`receipts/lease.py`)
+
+Ein Dokument vom Typ Mietvertrag ist kein Beleg: Betrag, Kostenart, Lohnanteil und ein aus dem Text geratener
+Aussteller werden bei ihm (und bei jedem anderen Basisdokument) nicht gelesen. Stattdessen liest `lease.read`,
+was das Formular eines neuen Mietvertrags braucht – als Angebot mit Fundstelle, gespeichert wird nichts:
+
+| Angabe | Wie |
+|---|---|
+| Mieter | Die Stelle, an der der Vertrag seine Mieter nennt: hinter „Mieter:“ oder zwischen den Vermietern und dem Wort „Mieter“. Angeboten werden nur Kontakte, deren Name dort steht; Eigentümer nie. Steht dort ein Name ohne Kontakt, sagt die Seite das |
+| Einheit | Wo der Vertrag sagt, was vermietet wird („Mietsache“, „Vermietet wird“), sonst irgendwo (`find_mentioned`). Ein Haus mit mehreren Einheiten bleibt offen. Vorrang hat die Einheit, an der das Dokument hängt |
+| Beginn, Ende | Datum hinter „beginn…“; „Mietzeit: … bis …“, „endet am“, „befristet bis“. Kündigungsfrist, Kündigungsverzicht und Renovierungsbeginn zählen nicht |
+| Kaltmiete, Vorauszahlungen, Sonstiges, Kaution | Der erste Betrag direkt hinter dem Wort, das ihn benennt (höchstens 90 Zeichen, nichts mit „jährlich“ oder „erhöht sich“ dazwischen). „880,- €“ und „210 €“ sind Beträge, „88,00 m²“ und „3 Zimmer“ nicht |
+| Personen, Vertragsnummer | „von 2 Personen“, „Mietvertrag Nr. …“ |
+
+Ein Satz endet nicht, wo das Papier umbricht: Wort und Betrag oder Datum dürfen in zwei Zeilen stehen. Stehen
+aber mehrere Bezeichnungen untereinander und die Beträge danach (eine spaltenweise gelesene Tabelle), wird nichts
+zugeordnet. Eine Miete „einschließlich Nebenkosten“ ist keine Kaltmiete; Betriebs- und Heizkosten in einem Betrag
+stehen bei den Betriebskosten, mit Hinweis; bei Staffel- und Indexmiete gilt die erste Miete, mit Hinweis.
+
+**Selbstprüfung:** Nennt der Vertrag die Gesamtmiete, müssen die gelesenen Teile sie ergeben. Sonst sagt die
+Seite, welche Summe nicht aufgeht.
+
+Das Modell liest Mietverträge noch nicht mit.
+
 ### Das Modell
 
 Übernommen aus uEinkommensteuer (`estlib/reading.py`), mit denselben drei Eigenschaften: nie blockierend (keine
@@ -155,7 +180,9 @@ Vorschlag.
 eingegeben wird (`uimmo/demo/walk.py`): ein Haus mit Laden, Eigennutzung und einer Wohnung mit eigenem Eingang,
 dazu vier Wohnungen in drei WEG mit drei Hausverwaltungen. Dort gilt außerdem: Jedes geprüfte Feld der 19
 Papiere ist richtig gelesen, und was aus den Hausgeldabrechnungen in die Abrechnungen der Mieter kommt, stimmt
-auf den Cent mit den Zahlen überein, aus denen die Papiere erzeugt wurden.
+auf den Cent mit den Zahlen überein, aus denen die Papiere erzeugt wurden. Drei der Mietverträge entstehen aus
+ihrem hochgeladenen Vertrag, jeder anders geschrieben (Tabelle, Sätze ohne Cent, Liste mit „insgesamt“): Was das
+vorbelegte Formular zeigt, muss stimmen.
 
 Die Demodaten sind sauberer als echte Auszüge. Die Zahlen zeigen, dass die Mechanik trägt, nicht, wie hoch die
 Quote im eigenen Bestand sein wird.

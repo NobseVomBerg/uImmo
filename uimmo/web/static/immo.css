@@ -99,6 +99,7 @@ tr.sum td				{ font-weight: 700; border-top: 2px solid #888; }
 /* Forms */
 .form-table				{ border: none; border-collapse: collapse; max-width: 760px; }
 .form-table tr, .form-table tr:hover	{ background: none; }
+.form-table tr[hidden]		{ display: none; }
 .form-table td			{ padding: 4px 8px 4px 0; }
 .form-table td:first-child	{ white-space: nowrap; width: 1%; }
 .form-table input:not([type=checkbox]):not([type=radio]):not([type=file]), .form-table select, .form-table textarea	{ width: 100%; box-sizing: border-box; }

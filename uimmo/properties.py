@@ -155,7 +155,11 @@ def find_mentioned(props: list, text: str):
         if unit.get('ParentID') != top['ID']:
             continue
         suffix = unit['Abbreviation'][len(top['Abbreviation']):] if unit['Abbreviation'].startswith(top['Abbreviation']) else ''
-        for mark in (suffix, unit['Name']):
+        # "Wohnung 1. OG" is also meant by "die Wohnung im 1. OG": what follows the word for a flat
+        # counts alone, if it is more than a number
+        words = fold(unit['Name']).split()
+        rest = ' '.join(words[1:]) if words and words[0] in _UNIT_WORDS else ''
+        for mark in (suffix, unit['Name'], rest if re.search('[a-z]', rest) else ''):
             pattern = _word_pattern(mark) if len(squeeze(mark)) >= 2 else None
             if pattern is not None and pattern.search(folded):
                 return unit, f"{best[2]}, {mark.strip(' -')}"

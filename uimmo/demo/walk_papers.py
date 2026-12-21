@@ -470,6 +470,126 @@ def _letter(sender: str, day: str, title: str, body: list, extra: str = '') -> b
     return _close(doc, sender, extra)
 
 
+# ── tenancy agreements ───────────────────────────────────────────────────────
+# Three leases come with their written contract, each written the way another landlord writes
+# his: lease key -> what the contract adds to the lease (the deposit, the day it was signed).
+CONTRACTS = {
+    'og1': dict(deposit=264000, signed='2018-08-10'),
+    'we11': dict(deposit=216000, signed='2019-05-14'),
+    'we5': dict(deposit=237000, signed='2023-12-12'),
+}
+
+
+_MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November',
+           'Dezember']
+
+
+def _named(contact_key: str) -> str:
+    contact = CONTACTS[contact_key]
+    return f"{contact['FirstName']} {contact['LastName']}"
+
+
+def _contract_sheet(key: str, title: str):
+    signed = datetime.date.fromisoformat(CONTRACTS[key]['signed'])
+    doc = pdfgen.Document(title=title, author=OWNERS, created=datetime.datetime.combine(signed, datetime.time(9, 0)))
+    doc.text(title, size=14, bold=True)
+    doc.space(10)
+    return doc, signed.strftime('%d.%m.%Y')
+
+
+def _sign(doc, signed: str) -> bytes:
+    doc.space(30)
+    doc.text(f'Beispielstadt, den {signed}', size=10)
+    doc.space(28)
+    doc.text('(Vermieter)                                                  (Mieter)', size=9, gray=True)
+    return doc.render()
+
+
+def _contract_table(key: str) -> bytes:
+    """Parties in lines of their own with the role below, the rent as a table with its total."""
+    lease, extra = LEASES[key], CONTRACTS[key]
+    weg, flat, where = _flat_text(lease['unit'])
+    doc, signed = _contract_sheet(key, 'Wohnraummietvertrag')
+    start = datetime.date.fromisoformat(lease['start']).strftime('%d.%m.%Y')
+    for line in ('zwischen', f"{OWNERS}, {', '.join(OWNER_ADDRESS)}", '- Vermieter -', 'und',
+                 ' und '.join(f"{CONTACTS[t]['Salutation']} {_named(t)}" for t in lease['tenants']), '- Mieterin -',
+                 'wird folgender Mietvertrag geschlossen:'):
+        doc.text(line, size=10)
+    doc.space(8)
+    doc.text('§ 1 Mieträume', size=10, bold=True)
+    doc.text(f"Vermietet wird die Wohnung Nr. {flat['no']} im Haus {where} ({flat['Location']}, {flat['LivingArea']},00 m², "
+             f"{flat['Rooms']} Zimmer). Die Wohnung wird von {lease['persons']} Personen bezogen.", size=10)
+    doc.space(6)
+    doc.text('§ 2 Mietzeit', size=10, bold=True)
+    doc.text(f'Das Mietverhältnis beginnt am {start} und läuft auf unbestimmte Zeit. Die Kündigung ist spätestens am '
+             'dritten Werktag eines Kalendermonats zum Ablauf des übernächsten Monats zulässig.', size=10)
+    doc.space(6)
+    doc.text('§ 3 Miete', size=10, bold=True)
+    doc.table([('Die Miete beträgt monatlich', 330, 'left'), ('EUR', 100, 'right')], [
+        ['Grundmiete', f"{_eur(lease['rent'])} EUR"], ['Betriebskostenvorauszahlung', f"{_eur(lease['advance'])} EUR"],
+        _bold('Gesamtmiete', f"{_eur(lease['rent'] + lease['advance'])} EUR")], size=10)
+    doc.space(6)
+    doc.text('§ 4 Kaution', size=10, bold=True)
+    doc.text(f"Der Mieter leistet eine Mietsicherheit in Höhe von {_eur(extra['deposit'])} EUR.", size=10)
+    return _sign(doc, signed)
+
+
+def _contract_sentences(key: str) -> bytes:
+    """Parties behind their role, everything else in numbered sentences, amounts without cents."""
+    lease, extra = LEASES[key], CONTRACTS[key]
+    unit = HOUSE_UNITS[lease['unit']]
+    doc, signed = _contract_sheet(key, f"Mietvertrag Nr. MV-{lease['start'][:7]}")
+    start = datetime.date.fromisoformat(lease['start'])
+    month = _MONTHS[start.month - 1]
+    whole = lambda cents: _number(cents // 100)      # noqa: E731
+    for line in (f"Vermieter: {OWNERS}, {', '.join(OWNER_ADDRESS)}",
+                 f"Mieter: {' und '.join(_named(t) for t in lease['tenants'])}, bisher wohnhaft Neuer Weg 2, 54321 Beispielstadt",
+                 f"1. Mietsache ist die Wohnung im {unit['Location']} des Hauses {HOUSE['Street']} in {HOUSE['City']} "
+                 f"({unit['LivingArea']} m², {unit['Rooms']} Zimmer). Sie wird von {lease['persons']} Personen bewohnt.",
+                 f'2. Das Mietverhältnis beginnt am {start.day}. {month} {start.year} und läuft auf unbestimmte Zeit.',
+                 f"3. Die monatliche Nettokaltmiete beträgt {whole(lease['rent'])},- €. Daneben zahlt der Mieter eine "
+                 f"Vorauszahlung auf die Betriebskosten in Höhe von {whole(lease['advance'])} € monatlich. Über die "
+                 'Betriebskosten wird jährlich abgerechnet.',
+                 f"4. Die Mieter zahlen eine Kaution von {whole(extra['deposit'])} Euro.",
+                 '5. Schönheitsreparaturen und kleine Instandhaltungen bis 100,00 EUR im Einzelfall trägt der Mieter.'):
+        doc.text(line, size=10)
+        doc.space(5)
+    return _sign(doc, signed)
+
+
+def _contract_list(key: str) -> bytes:
+    """Parties in one sentence, the rent as a list with a heating advance and "insgesamt"."""
+    lease, extra = LEASES[key], CONTRACTS[key]
+    weg, flat, where = _flat_text(lease['unit'])
+    tenant = CONTACTS[lease['tenants'][0]]
+    doc, signed = _contract_sheet(key, 'Mietvertrag über Wohnraum')
+    start = datetime.date.fromisoformat(lease['start'])
+    total = lease['rent'] + lease['advance'] + lease['heating']
+    doc.text(f"Zwischen Jana Sommer und Felix Sommer, {', '.join(OWNER_ADDRESS)} (nachfolgend Vermieter genannt) und den "
+             f"Eheleuten {tenant['FirstName']} {tenant['LastName']} (nachfolgend Mieter genannt) wird folgender Vertrag "
+             'geschlossen.', size=10)
+    doc.space(8)
+    doc.text(f"Vermietet wird die Wohnung Nr. {flat['no']} im {flat['Location'].replace('OG', 'Obergeschoss')} des Hauses "
+             f"{weg['street']} in {weg['place']}. Das Mietverhältnis beginnt am {start.day}. {_MONTHS[start.month - 1]} "
+             f"{start.year}.", size=10)
+    doc.space(8)
+    doc.text('Die Miete setzt sich monatlich wie folgt zusammen:', size=10)
+    for label, cents in (('Nettokaltmiete', lease['rent']), ('Vorauszahlung auf die Betriebskosten', lease['advance']),
+                         ('Vorauszahlung auf Heizung und Warmwasser', lease['heating']), ('insgesamt monatlich', total)):
+        doc.text(f'{label}: {_eur(cents)} €', size=10)
+    doc.space(8)
+    doc.text(f"Die Mieter zahlen eine Kaution in Höhe von drei Nettokaltmieten, das sind {_eur(extra['deposit'])} €. "
+             f"Die Wohnung wird von {lease['persons']} Personen bewohnt.", size=10)
+    return _sign(doc, signed)
+
+
+def contract(key: str) -> tuple:
+    """``(file name, PDF)`` of the written tenancy agreement of a lease."""
+    writer = {'og1': _contract_sentences, 'we11': _contract_list, 'we5': _contract_table}[key]
+    names = ' '.join(CONTACTS[t]['LastName'] for t in LEASES[key]['tenants'][:1])
+    return f"{CONTRACTS[key]['signed'].replace('-', '')} Mietvertrag {names}.pdf", writer(key)
+
+
 def tax_notice(unit: str) -> tuple:
     """``(file name, PDF)`` of the land tax notice of 2025 for one flat in a condominium."""
     weg, flat, where = _flat_text(unit)

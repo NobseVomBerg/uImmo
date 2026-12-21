@@ -29,12 +29,18 @@ READING_LABELS = {'document_type': 'Art', 'date': 'Datum', 'amount': 'Betrag', '
 SOURCES = {'rule': 'Regel', 'model': 'Modell', 'context': 'Bestand'}
 
 
+#: what only a bill has. On a contract, a plan or a letter these rows are hidden and their columns stay as they are.
+VOUCHER_FIELDS = ('AmountCents', 'InvoiceNumber', 'CounterpartyName', 'CounterpartyIBAN', 'CostTypeID', 'CostBearer',
+                  'LaborCents')
+
+
 def _fields(db) -> list:
     cost_types = [(r['ID'], r['Name']) for r in db.q('SELECT ID, Name FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
-    return [
+    fields = [
         forms.Field('DocumentTypes', 'Dokumenttyp', 'checks', choices=list(DOCUMENT_TYPES.items())),
         forms.Field('BaseType', 'Grundtyp', 'select', True, list(BASE_TYPES.items()), empty_label=None,
-                    help='Belege sind buchungsrelevant und werden Kontobewegungen zugeordnet.'),
+                    help='Belege sind buchungsrelevant und werden Kontobewegungen zugeordnet. Nur sie haben Betrag, '
+                         'Aussteller und Kostenart.'),
         forms.Field('DocumentDate', 'Datum', 'date', True),
         forms.Field('Description', 'Beschreibung', max_length=200),
         forms.Field('AmountCents', 'Betrag', 'money', help='Gesamtbetrag des Belegs (brutto).'),
@@ -49,6 +55,10 @@ def _fields(db) -> list:
         forms.Field('PeriodTo', 'Zeitraum bis', 'date'),
         forms.Field('LaborCents', 'Lohnanteil', 'money', help='Darin enthaltene Arbeitskosten (§ 35a EStG).'),
     ]
+    for field in fields:
+        if field.name in VOUCHER_FIELDS:
+            field.only_for = ('BaseType', 'voucher')
+    return fields
 
 
 def _query(req: Request) -> list:
@@ -232,6 +242,20 @@ def _statement_box(req: Request, doc):
                       title='Wirtschaftsplan: Kostentabelle' if is_budget else 'Abrechnung der Hausverwaltung: Kostentabelle')
 
 
+def _lease_box(req: Request, doc):
+    """What was read from a tenancy agreement, and the way to the lease it belongs to."""
+    reading = receipts.lease_of(req.db, doc)
+    if reading is None:
+        return None
+    linked = [link for link in files.links_of(req.db, 'Documents', doc['ID']) if link['EntityType'] == 'Lease']
+    actions = [layout.link_button(f"{t('Zum Mietvertrag')} {link['Label']}", f"/leases?id={link['EntityID']}", 'gray',
+                                  small=True) for link in linked]
+    if not linked and layout.need_write(req):
+        actions.append(layout.link_button('Mietvertrag daraus anlegen', f"/leases?new=1&document={doc['ID']}", small=True))
+    return layout.box(blocks.lease_reading(req, reading), tag('div', actions, cls='rowWithObjects') if actions else None,
+                      title='Mietvertrag: gelesene Angaben')
+
+
 def _matches_box(req: Request, doc) -> Safe:
     if doc['BaseType'] != 'voucher':
         return Safe('')
@@ -306,7 +330,8 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                    tag('div', second, cls='rowWithObjects'),
                    layout.hint(f"{t('Status')}: {t(DOCUMENT_STATUS[doc['Status']])} · {t('Original')}: {doc['OriginalName']}"),
                    forms.render(_fields(db), values, errors), method='post', action='/documents/save')
-        right += [layout.box(form), _statement_box(req, doc), _matches_box(req, doc), _reading_box(req, doc),
+        right += [layout.box(form), _statement_box(req, doc), _lease_box(req, doc), _matches_box(req, doc),
+                  _reading_box(req, doc),
                   blocks.links(req, 'Documents', doc['ID'], back), _preview(doc)]
     new_count = db.val("SELECT COUNT(*) FROM Documents WHERE Status = 'new'")
     extra = layout.post_button(f"{new_count} {t('neue Dokumente lesen')}", '/documents/read-new', {}, 'blue') \
@@ -366,10 +391,16 @@ def save(req: Request):
         raise NotFound('document')
     fields = _fields(db)
     values, errors = forms.parse(fields, req)
+    is_voucher = values.get('BaseType') == 'voucher'
+    if not is_voucher:
+        # the rows of a bill are hidden: whatever they hold is neither checked nor stored
+        for name in VOUCHER_FIELDS:
+            errors.pop(name, None)
+            values[name] = doc[name]
     if not errors:
         from ..util import clean_iban, valid_iban
         values['CounterpartyIBAN'] = clean_iban(values['CounterpartyIBAN'])
-        if values['CounterpartyIBAN'] and not valid_iban(values['CounterpartyIBAN']):
+        if is_voucher and values['CounterpartyIBAN'] and not valid_iban(values['CounterpartyIBAN']):
             errors['CounterpartyIBAN'] = t('Das ist keine gültige IBAN.')
         if values['PeriodFrom'] and values['PeriodTo'] and values['PeriodTo'] < values['PeriodFrom']:
             errors['PeriodTo'] = t('Der Zeitraum endet vor seinem Beginn.')
@@ -385,7 +416,7 @@ def save(req: Request):
         if values['PropertyID'] and not db.one("SELECT 1 FROM DocumentLinks WHERE DocumentID = ? AND EntityType = 'Property'",
                                                (document_id,)):
             files.add_link(db, 'Documents', document_id, 'Property', values['PropertyID'], rename=False)
-        if values['ContactID'] and values['CounterpartyIBAN']:
+        if is_voucher and values['ContactID'] and values['CounterpartyIBAN']:
             contacts.add_iban(db, values['ContactID'], values['CounterpartyIBAN'])
         files.refresh_name(db, 'Documents', document_id)
         db.log('update', 'Documents', document_id)

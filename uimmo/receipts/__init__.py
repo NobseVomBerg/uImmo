@@ -19,12 +19,13 @@ Reading never assigns anything for good. The document gets the status ``read``; 
 import json
 
 from .. import files, suggest
-from ..choices import DOCUMENT_TYPES
+from ..choices import DOCUMENT_TYPES, VOUCHER_TYPES
 from ..errors import NotFound
-from ..util import now
-from . import isolated, model, rules, statement, text
+from ..util import now, tokens
+from . import isolated, lease, model, rules, statement, text
 
-__all__ = ['read_document', 'read_new', 'matching_transactions', 'model_settings', 'reading_of', 'statement_of']
+__all__ = ['read_document', 'read_new', 'matching_transactions', 'model_settings', 'reading_of', 'statement_of',
+           'lease_of', 'lease_documents']
 
 #: document types whose cost table is read (``statement.read``)
 STATEMENT_TYPES = frozenset({'weg_statement', 'budget'})
@@ -34,6 +35,8 @@ _COLUMNS = {'date': 'DocumentDate', 'amount': 'AmountCents', 'invoice_number': '
             'counterparty_name': 'CounterpartyName', 'counterparty_iban': 'CounterpartyIBAN',
             'contact_id': 'ContactID', 'property_id': 'PropertyID', 'cost_type_id': 'CostTypeID',
             'period_from': 'PeriodFrom', 'period_to': 'PeriodTo', 'labor': 'LaborCents'}
+#: what only a bill has; read from any other kind of document it is a number that means something else
+_VOUCHER_ONLY = ('amount', 'cost_type_id', 'labor')
 _EMPTY = {'AmountCents': None, 'InvoiceNumber': '', 'CounterpartyName': '', 'CounterpartyIBAN': '',
           'ContactID': None, 'PropertyID': None, 'CostTypeID': None, 'PeriodFrom': None, 'PeriodTo': None,
           'LaborCents': 0}
@@ -62,6 +65,31 @@ def statement_of(db, doc):
         return statement.Statement(notes=['Das Dokument ist noch nicht gelesen. Bitte „Neu lesen“ wählen.'])
     cost_types = [dict(r) for r in db.q('SELECT ID, Code, Name, Keywords, IsAllocatable FROM CostTypes WHERE IsActive = 1')]
     return statement.read(row['Text'], cost_types)
+
+
+def lease_of(db, doc):
+    """What a tenancy agreement says about the lease (``lease.LeaseReading``), or None for any
+    other document. Like :func:`statement_of` it works on the text kept when the document was
+    read; a contract without one gives a reading with nothing but a note."""
+    if 'lease' not in (doc['DocumentTypes'] or '').split(','):
+        return None
+    row = db.one('SELECT Text FROM DocumentTexts WHERE DocumentID = ?', (doc['ID'],))
+    return lease.read(row['Text'] if row else '', rules.ReadContext(db))
+
+
+def lease_documents(db, property_ids=None) -> list:
+    """The tenancy agreements among the documents that belong to no lease yet, newest first.
+    ``property_ids``: only those of these properties (by their own property or a link)."""
+    rows = [dict(r) for r in db.q(
+        "SELECT d.* FROM Documents d WHERE (',' || d.DocumentTypes || ',') LIKE '%,lease,%' AND NOT EXISTS "
+        "(SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID AND l.EntityType = 'Lease') "
+        'ORDER BY d.DocumentDate DESC, d.ID DESC')]
+    if property_ids is None:
+        return rows
+    wanted = set(property_ids)
+    return [row for row in rows if row['PropertyID'] in wanted or wanted & {
+        link['EntityID'] for link in db.q("SELECT EntityID FROM DocumentLinks WHERE DocumentID = ? AND "
+                                          "EntityType = 'Property'", (row['ID'],))}]
 
 
 def _text_of(db, doc, trusted: bool = False):
@@ -119,6 +147,15 @@ def read_document(db, document_id: int, use_model: bool = False, ctx=None, trust
             model.merge_into(reading, record, content if len(content.strip()) >= text.MIN_TEXT else None)
             read_by = f"Regeln + {settings['name']}"
 
+    type_code = reading.get('document_type')
+    if type_code in STATEMENT_TYPES:
+        _as_statement(db, reading, content, type_code)
+    elif type_code in DOCUMENT_TYPES and type_code not in VOUCHER_TYPES:
+        for name in _VOUCHER_ONLY:                      # a contract or a plan is no bill, whatever numbers it holds
+            reading.fields.pop(name, None)
+        for name in ('counterparty_name', 'counterparty_iban'):
+            if reading.fields.get(name, {}).get('source') == 'rule':
+                del reading.fields[name]                # and nobody issued it: only a known contact stays
     values = {'Reading': json.dumps(reading.as_dict(), ensure_ascii=False), 'ReadAt': now(), 'ReadBy': read_by}
     if doc['Status'] != 'confirmed':
         values.update(_EMPTY)
@@ -127,13 +164,6 @@ def read_document(db, document_id: int, use_model: bool = False, ctx=None, trust
                 values[column] = reading.fields[name]['value']
         if 'date' not in reading.fields:
             values.pop('DocumentDate', None)
-        type_code = reading.get('document_type')
-        if type_code in STATEMENT_TYPES:
-            _as_statement(db, reading, content, type_code)
-            for name, column in _COLUMNS.items():
-                values[column] = reading.fields[name]['value'] if name in reading.fields else _EMPTY.get(column)
-            if 'date' not in reading.fields:
-                values.pop('DocumentDate', None)
         if type_code in DOCUMENT_TYPES:
             values['DocumentTypes'] = type_code
             values['BaseType'] = files.document_defaults(type_code)['BaseType']
@@ -144,7 +174,10 @@ def read_document(db, document_id: int, use_model: bool = False, ctx=None, trust
             label = DOCUMENT_TYPES.get(values.get('DocumentTypes', doc['DocumentTypes']), '')
             parts = [label if type_code else '', values.get('CounterpartyName') or '',
                      values.get('InvoiceNumber') or '']
-            values['Description'] = ' '.join(p for p in parts if p)[:200]
+            made = ' '.join(p for p in parts if p)[:200]
+            # the name the user gave his file says more than "Mietvertrag" - unless the reading knows more
+            named = files.upload_words(db, 'Documents', doc)
+            values['Description'] = named if named and tokens(made) <= tokens(named) else made
         values['Status'] = 'read'
     with db.tx():
         db.update('Documents', document_id, values)

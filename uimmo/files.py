@@ -7,15 +7,18 @@ Both kinds work the same way: a row in ``Documents`` or ``Pictures``, a file in 
 ``documents/`` or ``pictures/`` directory, and any number of links to properties, contacts,
 leases and bank transactions. This module is the only place that touches these files.
 
-**File names** are made by the app, never taken from the upload::
+**File names** are made by the app: date, what the file belongs to, a subject, the ID::
 
-    20250314 - Linden12 - 57.pdf        linked to a property: its abbreviation
-    20250314 - Schmidt - 58.pdf         otherwise linked to a contact: its name
-    20250314 - ohne Zuordnung - 59.pdf  not linked
+    20250314 - Linden12 - Rechnung Stadtwerke 4711 - 57.pdf   linked to a property: its abbreviation
+    20250314 - Schmidt - Mietvertrag - 58.pdf                 otherwise linked to a contact: its name
+    20250314 - ohne Zuordnung - 59.pdf                        not linked, and nothing known about it
 
 A property wins over a contact; among several the one with the lowest ID is taken. The date
-is the document's date. Whenever the date or the links change, ``refresh_name`` renames the
-file and the row together. The ID keeps every name unique.
+is the document's date. The subject is the description or what the name of the upload said
+(``name_words``), whichever knows more (``_subject``); it never comes from the upload unchecked
+(``safe_name_part``), and the path is never built from it alone. Whenever the date, the links,
+the description or the type change, ``refresh_name`` renames the file and the row together.
+The ID keeps every name unique.
 
 **Safety**: the extension must be on the allow list and the first bytes must agree with it;
 a path is always built from the directory and the stored name and checked to stay inside.
@@ -27,9 +30,10 @@ import re
 from pathlib import Path
 
 from . import contacts
-from .choices import LINK_TARGETS, VOUCHER_TYPES
+from .choices import DOCUMENT_TYPES as DOCUMENT_LABELS
+from .choices import LINK_TARGETS, PICTURE_TYPES, VOUCHER_TYPES
 from .errors import NotFound, ValidationError
-from .util import now, parse_date, safe_name_part, sha256_bytes
+from .util import fold, now, parse_date, safe_name_part, sha256_bytes, squeeze, tokens
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
 THUMB_SIZES = {'s': 120, 'm': 480}
@@ -65,6 +69,13 @@ KINDS = {
 
 _DATE_IN_NAME = (re.compile(r'(?<![0-9])(20[0-9]{2})[-_.]?([01][0-9])[-_.]?([0-3][0-9])(?![0-9])'),
                  re.compile(r'(?<![0-9])([0-3][0-9])\.([01][0-9])\.(20[0-9]{2})(?![0-9])'))
+SUBJECT_LENGTH = 80
+# a word of a file name (folded, without spaces) that a device wrote and no person: what scanners,
+# cameras and messengers call their files, long numbers, hashes
+_MACHINE_WORD = re.compile(
+    r'(?:scan|scans|scanned|img|image|images|dsc|dscn|dscf|pxl|photo|foto|bild|picture|doc|document|dokument|pdf|file|datei|'
+    r'unbenannt|untitled|kopie|copy|whatsapp|signal|telegram|screenshot|bildschirmfoto)[0-9]*|[0-9]{5,}|'
+    r'(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{12,}')
 
 
 def date_from_name(filename: str):
@@ -127,7 +138,20 @@ def thumb_path(db, picture_id: int, size: str) -> Path:
 
 # ── names ────────────────────────────────────────────────────────────────────
 
-def _name_owner(db, kind: str, row_id: int) -> str:
+def _property_words(db, prop) -> set:
+    """Words that only repeat which property a file belongs to: abbreviation, town, a one-word name."""
+    words = set()
+    for row in (prop, db.get('Properties', prop['ParentID']) if prop['ParentID'] else None):
+        if row is not None:
+            words.add(squeeze(row['Abbreviation']))
+            words |= tokens(row['City'], 4)
+            if len(fold(row['Name']).split()) == 1:
+                words |= tokens(row['Name'], 4)
+    return words
+
+
+def _name_owner(db, kind: str, row_id: int) -> tuple:
+    """What a file belongs to, as it stands in its name, and the words that say the same."""
     spec = KINDS[kind]
     links = db.q(f"SELECT EntityType, EntityID FROM {spec['links']} WHERE {spec['key']} = ? ORDER BY EntityID", (row_id,))
     for wanted in ('Property', 'Contact', 'Lease'):
@@ -138,23 +162,71 @@ def _name_owner(db, kind: str, row_id: int) -> str:
             if target is None:
                 continue
             if wanted == 'Property':
-                return target['Abbreviation']
+                return target['Abbreviation'], _property_words(db, target)
             if wanted == 'Contact':
-                return target['Company'] or target['LastName']
+                return target['Company'] or target['LastName'], set()
             unit = db.get('Properties', target['PropertyID'])
-            return unit['Abbreviation'] if unit else ''
-    return ''
+            return (unit['Abbreviation'], _property_words(db, unit)) if unit else ('', set())
+    return '', set()
+
+
+def name_words(original: str, drop=()) -> str:
+    """What the name of an uploaded file says about its content, or '' when it says nothing.
+
+    The date goes (it stands at the front of every name anyway), and so does whatever a scanner,
+    a camera or a messenger put there ("scan0001", "IMG_…", "WhatsApp Image … at 12.30.45") and
+    every word in ``drop`` (folded, the words for what the file belongs to). What is left counts
+    only with a real word in it."""
+    stem = os.path.splitext(os.path.basename(original or ''))[0]
+    for pattern in _DATE_IN_NAME:
+        stem = pattern.sub(' ', stem)
+    kept = []
+    for word in re.split(r'[\s_]+', stem):
+        core = squeeze(word)
+        if core and (core in drop or _MACHINE_WORD.fullmatch(core) or re.fullmatch(r'\(\d+\)', word)):
+            continue
+        kept.append(word)
+    text = re.sub(r'(?<=\s)([-–—&+,;])(?:\s+[-–—&+,;])+(?=\s)', r'\1', ' '.join(kept)).strip(' -–—&+,;.')
+    return safe_name_part(text, SUBJECT_LENGTH) if re.search(r'[^\W\d_]{3}', text) else ''
+
+
+def upload_words(db, kind: str, row) -> str:
+    """:func:`name_words` of a stored file, without the words for what it belongs to."""
+    return name_words(row['OriginalName'], _name_owner(db, kind, row['ID'])[1])
+
+
+def _subject(kind: str, row, drop: set) -> str:
+    """What a file is about, for its name: the description or what the name of the upload said.
+
+    The one that contains the other knows more and wins. Where they say different things, the
+    description counts once the user has confirmed it (a picture's is always his own); before
+    that it is a guess of the reader, and the name the user gave his file is better."""
+    words = name_words(row['OriginalName'], drop)
+    description = safe_name_part(row['Description'], SUBJECT_LENGTH)
+    if description:
+        said, named = tokens(description), tokens(words)
+        confirmed = kind != 'Documents' or row['Status'] == 'confirmed'
+        if not words or named <= said or (confirmed and not said <= named):
+            return description
+    if words:
+        return words
+    if kind == 'Documents':
+        code = next((c for c in (row['DocumentTypes'] or '').split(',') if c and c != 'other'), '')
+        return safe_name_part(DOCUMENT_LABELS.get(code, ''), SUBJECT_LENGTH)
+    return PICTURE_TYPES.get(row['PictureType'], '') if row['PictureType'] != 'other' else ''
 
 
 def build_name(db, kind: str, row) -> str:
-    owner = safe_name_part(_name_owner(db, kind, row['ID'])) or 'ohne Zuordnung'
+    owner, drop = _name_owner(db, kind, row['ID'])
+    owner = safe_name_part(owner) or 'ohne Zuordnung'
     day = (row[KINDS[kind]['date']] or '').replace('-', '') or '00000000'
     extension = _extension(row['FileName']) or _extension(row['OriginalName'])
-    return f"{day} - {owner} - {row['ID']}{extension}"
+    subject = _subject(kind, row, drop)
+    return ' - '.join(part for part in (day, owner, subject, str(row['ID'])) if part) + extension
 
 
 def refresh_name(db, kind: str, row_id: int) -> str:
-    """Bring the file name in line with the date and the links of a row. Returns the name."""
+    """Bring the file name in line with the date, the links and the subject of a row. Returns the name."""
     row = db.get(kind, row_id)
     if row is None:
         raise NotFound(kind)
@@ -163,7 +235,8 @@ def refresh_name(db, kind: str, row_id: int) -> str:
         return wanted
     folder = directory(db, kind)
     old, new = folder / os.path.basename(row['FileName']), folder / wanted
-    if row['FileName'] and old.is_file() and not new.exists():
+    # where capitals do not count, the new name "exists" when only its case changes: that is the file itself
+    if row['FileName'] and old.is_file() and (not new.exists() or old.samefile(new)):
         old.rename(new)
     db.update(kind, row_id, {'FileName': wanted})
     return wanted

@@ -14,6 +14,7 @@
      data-lightbox="group"          on an image: full-screen view with previous / next
      data-split-editor              the booking lines of a bank transaction
      data-toggle="#id"              show or hide another element
+     data-only-for="Name=value"     on a row of a form: shown only while the select "Name" has this value
      #flash                         message of the last action, shown once
 
    Values from the server are only ever written with textContent, never as HTML. */
@@ -146,8 +147,19 @@
     }
   });
 
+  /* Rows of a form that belong to one choice of a select of the same form ("Betrag" only while
+     the document is a "Beleg"). The server draws them hidden or shown; this follows the select. */
+  function showRowsFor(form) {
+    form.querySelectorAll('tr[data-only-for]').forEach(function (row) {
+      var parts = row.getAttribute('data-only-for').split('=');
+      var control = form.elements[parts[0]];
+      if (control) row.hidden = control.value !== parts[1];
+    });
+  }
+
   document.addEventListener('change', function (e) {
     if (e.target.hasAttribute('data-autosubmit') && e.target.form) sendForm(e.target.form);
+    else if (e.target.form && e.target.tagName === 'SELECT') showRowsFor(e.target.form);
   });
 
   /* ── upload areas ───────────────────────────────────────────────────── */

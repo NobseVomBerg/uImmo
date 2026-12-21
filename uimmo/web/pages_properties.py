@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 unsix IT Engineering
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Page *Objekte*: whole objects and their units, with owners, leases, accounts, pictures and documents."""
-from .. import contacts, files, leases, money, properties
+from .. import contacts, files, leases, money, properties, receipts
 from ..choices import OBJECT_TYPES, OWNERSHIP_TYPES
 from ..errors import ValidationError
 from ..i18n import t
@@ -132,10 +132,17 @@ def _leases_box(req: Request, prop):
                          (money.fmt(leases.total_of(term)) if (term := leases.term_at(req.db, lease['ID'], '9999-12-31'))
                           else '', 'num')])
              for lease in leases.list_all(req.db, property_ids=scope)]
+    buttons = []
+    if layout.need_write(req):
+        buttons = [layout.link_button('Neuer Mietvertrag', f"/leases?new=1&property={prop['ID']}", small=True)]
+        # an uploaded tenancy agreement of this object that belongs to no lease yet fills the form
+        for doc in receipts.lease_documents(req.db, scope)[:5]:
+            buttons.append(layout.link_button(
+                f"{t('Mietvertrag anlegen aus')} „{doc['Description'] or doc['OriginalName']}“",
+                f"/leases?new=1&document={doc['ID']}&property={prop['ID']}", small=True))
     return layout.box(layout.table(['Einheit', 'Mieter', 'Beginn', 'Ende', ('Miete gesamt', 'num')], lines,
                                    cls='plainTable', empty='Keine Mietverträge.'),
-                      layout.link_button('Neuer Mietvertrag', f"/leases?new=1&property={prop['ID']}", small=True)
-                      if layout.need_write(req) else None, title='Mietverträge')
+                      tag('div', buttons, cls='rowWithObjects') if buttons else None, title='Mietverträge')
 
 
 def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):

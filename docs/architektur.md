@@ -34,7 +34,8 @@ uimmo/
   properties.py contacts.py leases.py banking.py meters.py files.py    Fachlogik
   suggest.py             Buchungsvorschläge
   importers/             Kontoauszüge: camt.py, csvbank.py -> base.Statement
-  receipts/              Belegerkennung: text.py, rules.py, model.py; isolated.py und worker.py lesen im Kindprozess
+  receipts/              Belegerkennung: text.py, rules.py, model.py; statement.py (Kostentabelle einer Hausverwaltung),
+                         lease.py (Mietvertrag); isolated.py und worker.py lesen im Kindprozess
   childproc.py           Kindprozesse mit Zeit-, Speicher- und Ausgabegrenze
   billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py
   pdfgen.py              PDF-Schreiber
@@ -140,8 +141,13 @@ Der Rest der App sieht nur `Statement`.
 
 `data/clients/<ID>/` enthält `immo.db`, `documents/`, `pictures/`, `thumbs/`, `imports/` (Vorschauen
 hochgeladener Auszüge, nach 24 Stunden gelöscht) und `backups/`. Dateinamen folgen
-`JJJJMMTT - <Kürzel oder Name> - <ID>.<Endung>` (`files.py`): Objekt vor Kontakt, bei mehreren die niedrigste
-ID. Ändern sich Datum oder Verknüpfungen, werden Datei und Zeile gemeinsam umbenannt.
+`JJJJMMTT - <Kürzel oder Name> - <Betreff> - <ID>.<Endung>` (`files.py`): Objekt vor Kontakt, bei mehreren die
+niedrigste ID. Der Betreff sagt, was die Datei ist, auch dem, der ohne die App in den Ordner sieht: die
+Beschreibung oder das, was der Name der hochgeladenen Datei sagte (ohne Datum, ohne Gerätenamen wie „scan0001“
+oder „IMG_…“, ohne die Wörter für das Objekt). Enthält eines das andere, gilt das mit mehr Inhalt; sagen sie
+Verschiedenes, gilt die Beschreibung erst, wenn das Dokument bestätigt ist – vorher ist sie eine Vermutung der
+Erkennung. Ohne beides steht der Dokumenttyp da. Ändern sich Datum, Verknüpfungen, Beschreibung oder Typ, werden
+Datei und Zeile gemeinsam umbenannt; der ursprüngliche Name bleibt am Dokument gespeichert.
 
 ## Hochgeladene Dateien lesen
 

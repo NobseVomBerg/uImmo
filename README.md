@@ -70,7 +70,8 @@ Formulare der App eingegeben, so wie ein Mensch es täte (`uimmo/demo/walk.py`, 
   fehlt in allen dreien und kommt als eigener Bescheid.
 
 Dort ist alles gebucht und 2025 abgerechnet: 290 Bewegungen von Januar 2025 bis November 2026, 19 Papiere,
-neun Anschreiben an Mieter. Unter *Abrechnungen* steht bei den WEG-Häusern, welche Posten aus welcher
+neun Anschreiben an Mieter. Drei der Mietverträge sind aus ihrem hochgeladenen Vertrag entstanden: Das Formular
+war mit dem vorbelegt, was sich aus dem Dokument lesen ließ. Unter *Abrechnungen* steht bei den WEG-Häusern, welche Posten aus welcher
 Hausgeldabrechnung stammen; „Wieder öffnen“ macht eine Abrechnung zum Ausprobieren wieder zum Entwurf.
 
 `python -m uimmo.demo --data <Ordner>` baut die Demo in einen frischen Ordner und druckt die Auswertung.
@@ -82,7 +83,7 @@ Hausgeldabrechnung stammen; „Wieder öffnen“ macht eine Abrechnung zum Auspr
 | Übersicht | Offene Bewegungen und Belege, Mietrückstände, Einnahmen und Ausgaben, Stand der Abrechnungen |
 | Objekte | Ganze Objekte (Alleineigentum, WEG) und ihre Einheiten, Eigentümer, Konten, Bilder, Dokumente |
 | Kontakte | Eigentümer, Mieter, Dienstleister mit Bankverbindungen |
-| Mietverträge | Mieter, Miethöhe im Zeitverlauf, Mieterkonto (Soll gegen Ist) |
+| Mietverträge | Mieter, Miethöhe im Zeitverlauf, Mieterkonto (Soll gegen Ist); neuer Vertrag vorbelegt aus dem hochgeladenen Mietvertrag |
 | Konten | Bankkonten mit Saldo und Verknüpfungen |
 | Buchungen | Kontobewegungen mit Vorschlägen, Aufteilung, Journal, Import (CAMT, CSV), Regeln |
 | Belege | Dokumente mit Erkennung, Fundstellen und passenden Kontobewegungen |

@@ -45,7 +45,7 @@ class Walk:
         self.cost_types = {}                # code -> ID
         self.stats = {'forms': 0, 'fields_right': 0, 'fields_empty': 0, 'fields_wrong': 0, 'papers': 0,
                       'booked_safe': 0, 'booked_offer': 0, 'booked_by_hand': 0, 'safe_wrong': 0, 'movements': 0,
-                      'split_by_hand': 0,
+                      'split_by_hand': 0, 'contracts': 0, 'contract_right': 0, 'contract_empty': 0, 'contract_wrong': 0,
                       'statement_lines': 0, 'letters': 0}
         self.findings = []                  # what the run had to correct, as sentences
 
@@ -199,11 +199,45 @@ class Walk:
                           {'contact': self.ids['contact'][who], 'share': '1/2', 'from': '2015-06-01'})
         self.log('Eigentümer eingetragen')
 
+    def contract(self, key: str, page):
+        """Drop the written contract of a lease on the page of its unit and open the form the app
+        fills from it. Counts what was filled in right. Returns the form."""
+        lease, extra = world.LEASES[key], world.CONTRACTS[key]
+        name, pdf = world.contract(key)
+        zone = next((index for index, (url, _) in enumerate(page.zones) if url == '/documents/upload'), None)
+        if zone is None:
+            raise WalkError('Die Seite der Einheit hat keine Ablagefläche für Dokumente.')
+        page = self.b.drop(page, [(name, pdf, 'application/pdf')], zone)
+        self.stats['forms'] += 1
+        offered = [href for text, href in page.links if text.startswith('Mietvertrag anlegen aus')]
+        if len(offered) != 1:
+            raise WalkError(f'{name}: Die Einheit bietet nicht an, den Mietvertrag aus dem Dokument anzulegen.')
+        form = self.open(offered[0]).form('/leases/save')
+        tenants = [self.ids['contact'][t] for t in lease['tenants']]
+        expected = {'PropertyID': self.ids['property'][lease['unit']], 'Tenant1': tenants[0],
+                    'Tenant2': tenants[1] if len(tenants) > 1 else '', 'StartDate': lease['start'], 'EndDate': '',
+                    'ColdRentCents': self.eur(lease['rent']), 'OperatingAdvanceCents': self.eur(lease['advance']),
+                    'HeatingAdvanceCents': self.eur(lease['heating']) if lease.get('heating') else '',
+                    'DepositCents': self.eur(extra['deposit']), 'Persons': lease['persons']}
+        for field, wanted in expected.items():
+            got = form.value(field) or ''
+            if str(got) == str(wanted):
+                self.stats['contract_right'] += 1
+            else:
+                self.stats['contract_empty' if got == '' else 'contract_wrong'] += 1
+                self.findings.append(f'{name}: {field} ' + ('nicht vorbelegt' if got == '' else f'vorbelegt mit {got}')
+                                     + f' (richtig: {wanted})')
+        self.stats['contracts'] += 1
+        return form
+
     def leases(self) -> None:
         for key, lease in world.LEASES.items():
             unit = self.ids['property'][lease['unit']]
             page = self.open(f'/properties?id={unit}')
-            form = self.open(page.link('Neuer Mietvertrag')).form('/leases/save')
+            if key in world.CONTRACTS:
+                form = self.contract(key, page)
+            else:
+                form = self.open(page.link('Neuer Mietvertrag')).form('/leases/save')
             if str(form.value('PropertyID')) != str(unit):
                 raise WalkError('„Neuer Mietvertrag“ belegt die Einheit nicht vor.')
             tenants = [self.ids['contact'][t] for t in lease['tenants']]
@@ -213,8 +247,15 @@ class Walk:
                        'IsOwnUse': bool(lease.get('own_use'))}
             if len(tenants) > 1:
                 changes['Tenant2'] = tenants[1]
-            self.ids['lease'][key] = self.id_in(self.send(form, changes))
-        self.log(f"{len(world.LEASES)} Mietverträge, davon eine Eigennutzung")
+            if key in world.CONTRACTS:
+                changes['DepositCents'] = self.eur(world.CONTRACTS[key]['deposit'])
+            saved = self.send(form, changes)
+            self.ids['lease'][key] = self.id_in(saved)
+            if key in world.CONTRACTS and ('mit dem Vertrag verknüpft' not in saved.flash[0]
+                                           or 'Mietvertrag' not in saved.plain().split('Dokumente')[-1]):
+                raise WalkError(f'{key}: Der hochgeladene Vertrag hängt nicht am neuen Mietvertrag.')
+        self.log(f"{len(world.LEASES)} Mietverträge, davon eine Eigennutzung und {self.stats['contracts']} aus "
+                 'hochgeladenen Verträgen vorbelegt')
 
     def keys(self) -> None:
         house = self.ids['property']['Ahorn7']
@@ -464,8 +505,11 @@ def report(walk: Walk) -> str:
     """What the run did and what it found, as text for the console."""
     s = walk.stats
     fields = s['fields_right'] + s['fields_empty'] + s['fields_wrong']
+    filled = s['contract_right'] + s['contract_empty'] + s['contract_wrong']
     lines = [
         f"Formulardurchlauf: {s['forms']} Formulare abgeschickt, {walk.b.requests} Anfragen.",
+        f"Mietverträge: {s['contracts']} aus hochgeladenen Verträgen vorbelegt, {s['contract_right']} von {filled} "
+        f"geprüften Feldern richtig, {s['contract_empty']} leer, {s['contract_wrong']} falsch.",
         f"Belege: {s['papers']} Papiere, {s['fields_right']} von {fields} geprüften Feldern richtig gelesen, "
         f"{s['fields_empty']} leer, {s['fields_wrong']} falsch.",
         f"Buchungen: {s['movements']} Bewegungen, {s['booked_safe']} mit sicherem Vorschlag, {s['booked_offer']} nach "

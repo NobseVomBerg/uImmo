@@ -7,9 +7,10 @@ Each block is the third part of a form column: an upload area, the files that ar
 and small buttons to open, download, edit and unlink them. They work the same for properties,
 contacts and leases - the record is named by its entity type and ID.
 """
-from .. import banking, files
+from .. import banking, contacts, files, money, properties
 from ..choices import BASE_TYPES, DOCUMENT_TYPES, PICTURE_TYPES
 from ..i18n import t
+from ..receipts.lease import FIELD_LABELS
 from ..util import fmt_date, fmt_iban
 from . import layout
 from .html import Safe, join, json_attr, tag
@@ -82,6 +83,36 @@ def documents(req, entity_type: str, entity_id: int, back: str) -> Safe:
     parts.append(layout.table(['Datum', 'Typ', 'Beschreibung', ''], lines, cls='plainTable',
                               empty='Noch keine Dokumente.'))
     return layout.box(parts, title='Dokumente')
+
+
+def lease_reading(req, reading) -> list:
+    """What was read from a tenancy agreement (``receipts.lease.LeaseReading``): each value with
+    the line it was taken from, then what the reader could not decide."""
+    db = req.db
+    lines = []
+    for name, label in FIELD_LABELS.items():
+        found = reading.fields.get(name)
+        if not found:
+            continue
+        value = found['value']
+        if name == 'tenants':
+            people = [db.get('Contacts', contact_id) for contact_id in value]
+            value = ' / '.join(contacts.display_name(person) for person in people if person)
+        elif name == 'property_id':
+            unit = db.get('Properties', value)
+            value = properties.label(unit) if unit else '?'
+        elif name in ('start', 'end'):
+            value = fmt_date(value)
+        elif name != 'reference' and name != 'persons':
+            value = money.fmt(value)
+        lines.append(layout.row([t(label), [str(value), tag('span', found['quote'], cls='quote')]]))
+    facts = []
+    if reading.sums_ok:
+        facts.append(tag('p', f"{t('Die gelesenen Beträge ergeben die Gesamtmiete des Vertrags')}: "
+                              f"{money.fmt(reading.total_cents)}", cls='successColor'))
+    return [layout.table(['Feld', 'Gelesen (mit Fundstelle)'], lines, cls='plainTable',
+                         empty='Aus dem Vertrag wurde nichts gelesen.'),
+            [tag('p', note, cls='warnColor') for note in reading.notes], facts]
 
 
 def bank_accounts(req, entity_type: str, entity_id: int, back: str) -> Safe:

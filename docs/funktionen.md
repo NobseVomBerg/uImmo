@@ -61,6 +61,12 @@ Miethöhe.
 - **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (gebuchte Miete und
   Vorauszahlungen für diesen Monat) und Differenz.
 - Je Einheit dürfen sich zwei Verträge nicht überschneiden.
+- **Aus einem hochgeladenen Mietvertrag:** Zu einem Dokument vom Typ „Mietvertrag“, das noch an keinem Vertrag
+  hängt, bieten die Seite des Objekts, der Beleg und das leere Formular „Mietvertrag anlegen aus …“ an. Das
+  Formular ist dann vorbelegt mit dem, was sich lesen ließ (Mieter, Einheit, Beginn, Ende, Kaltmiete,
+  Vorauszahlungen, Sonstiges, Kaution, Personen, Vertragsnummer); darüber steht jede Angabe mit ihrer Fundstelle
+  und was offen blieb. Gespeichert wird nur, was im Formular steht; beim Speichern wird das Dokument mit dem
+  Vertrag verknüpft. Ohne lesbaren Text (Scan ohne Texterkennung) bleibt es bei Einheit und Verknüpfung.
 - **Eigennutzung:** Wohnt der Eigentümer selbst in einer Einheit, wird das wie ein Vertrag eingetragen, mit dem
   Eigentümer als Nutzer und dem Haken „Eigennutzung“. Seine Personen zählen bei der Umlage mit; sein Anteil
   bleibt bei ihm, es gibt kein Anschreiben und keinen Rückstand.
@@ -114,9 +120,13 @@ Filter: Typ, Status (neu, gelesen, bestätigt, ohne Kontobewegung), Objekt, Such
 Zeitraum. Neue Dokumente werden beim Hochladen sofort gelesen.
 
 Rechts zum gewählten Dokument: Öffnen, Herunterladen, „Neu lesen“, „Mit Modell lesen“ (wenn eingerichtet);
-Felder (Typen, Grundtyp, Datum, Beschreibung, Betrag, Nummer, Kontakt, Aussteller, IBAN, Kostenart, Objekt,
-Kostenträger, Zeitraum, Lohnanteil); „Speichern und bestätigen“. Darunter:
+Felder (Typen, Grundtyp, Datum, Beschreibung, Kontakt, Objekt, Zeitraum); „Speichern und bestätigen“. Nur beim
+Grundtyp „Beleg“ kommen Betrag, Nummer, Aussteller, IBAN, Kostenart, Kostenträger und Lohnanteil dazu: Ein
+Mietvertrag, ein Plan oder ein Schreiben hat sie nicht, und die Erkennung liest sie dort auch nicht. Die Zeilen
+folgen der Auswahl sofort; beim Speichern als Basisdokument bleiben ihre Werte unangetastet. Darunter:
 
+- **Mietvertrag: gelesene Angaben** bei einem Mietvertrag, mit Fundstellen, und der Knopf zum vorbelegten
+  Formular des Vertrags (siehe Mietverträge).
 - **Passende Kontobewegungen** mit Bewertung und „Verknüpfen und buchen“.
 - **Erkennung:** jedes gelesene Feld mit Fundstelle und Quelle (Regel, Modell, Bestand), dazu Hinweise.
 - **Kostentabelle** bei einer Hausgeldabrechnung oder einem Wirtschaftsplan: jede gelesene Zeile mit Fundstelle,
@@ -126,7 +136,9 @@ Kostenträger, Zeitraum, Lohnanteil); „Speichern und bestätigen“. Darunter:
   der Hausgeldabrechnung führt ein Knopf in die offene Nebenkostenabrechnung des Objekts.
 - **Verknüpfungen** mit Objekt, Kontakt, Mietvertrag; **Vorschau** für PDF und Bilder.
 
-Dieselbe Datei wird nur einmal abgelegt; ein zweiter Upload ergänzt nur die Verknüpfung.
+Dieselbe Datei wird nur einmal abgelegt; ein zweiter Upload ergänzt nur die Verknüpfung. Der Name der Datei im
+Ordner des Bestands sagt, was sie ist (Datum, Objekt, Betreff, Nummer) und folgt späteren Änderungen;
+`architektur.md`, „Dateien eines Bestands“.
 
 ## Bilder `/pictures`
 

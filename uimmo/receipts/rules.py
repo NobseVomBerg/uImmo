@@ -324,7 +324,9 @@ def _counterparty(reading: Reading, lines: list, text: str, ctx: ReadContext) ->
         return
     for line in lines[:12]:
         folded = fold(line)
-        if _FORMS.search(line) and not any(name and name in folded for name in ctx.own_names):
+        # "EG" in capitals is the ground floor, not a cooperative ("eG")
+        if any(form.group(0) != 'EG' for form in _FORMS.finditer(line)) \
+                and not any(name and name in folded for name in ctx.own_names):
             name = re.split(r' · | \| | – |, ', line)[0].strip()
             if 3 <= len(name) <= 80:
                 reading.set('counterparty_name', name, line)

@@ -39,6 +39,7 @@ class Field:
     readonly: bool = False
     short: bool = False
     empty_label: str = '–'          # label of the empty option of a select; None for no empty option
+    only_for: tuple = None          # (name of a select of the form, value): the row shows only while that is chosen
 
 
 def parse(fields: list, req, prefix: str = '') -> tuple:
@@ -174,7 +175,12 @@ def render(fields: list, values: dict, errors: dict = None, prefix: str = '') ->
         if field.help:
             cell.append(tag('small', t(field.help)))
         label = t(field.label) + (' *' if field.required else '')
-        rows.append(tag('tr', tag('td', label), tag('td', cell)))
+        only, hidden = None, False
+        if field.only_for:
+            # the script shows and hides the row when the select changes; the server never trusts that
+            only = f'{prefix}{field.only_for[0]}={field.only_for[1]}'
+            hidden = str((values or {}).get(field.only_for[0]) or '') != field.only_for[1]
+        rows.append(tag('tr', tag('td', label), tag('td', cell), data_only_for=only, hidden=hidden))
     return tag('table', rows, cls='form-table')
 
 
