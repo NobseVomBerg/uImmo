@@ -181,7 +181,12 @@ gefunden hat, steht einzeln in `tests/test_form_findings.py`; `tests/test_walk.p
 
 Ein neues Formular oder ein neues Feld gehört in den Durchlauf, wenn es zu einem der Fälle dort gehört. Was das
 Skript der Seite im echten Browser tut (Token ergänzen, `data-post`, Hochladen, „Zeile hinzufügen“), macht
-`browser.py` von Hand nach; ändert sich `app.js` dort, ändert sich `browser.py` mit.
+`browser.py` von Hand nach; ändert sich `app.js` dort, ändert sich `browser.py` mit. Einen Fehler im Skript
+selbst findet der Durchlauf deshalb nicht: Was `app.js` neu tut, wird einmal im echten Browser angesehen.
+
+Ein POST-Formular bekommt sein Token im Skript an genau einer Stelle (`addToken`). Schickt das Skript ein
+Formular selbst ab, dann über `sendForm` und nie über `form.submit()`: Das löst kein „submit“-Ereignis aus, und
+das Formular ginge ohne Token hinaus.
 
 ### Seiten, die eine Aktion zeichnet
 

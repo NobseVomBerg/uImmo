@@ -85,6 +85,8 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
   dort gehört, kommt in den Durchlauf; was er findet, bekommt einen Test in `tests/test_form_findings.py`.
 - Links und Filter einer Seite bauen auf `req.view`, nie auf `req.path` (eine Aktion zeichnet die Seite bei
   einem Fehler selbst).
+- `app.js` schickt ein Formular nur über `sendForm` ab, nie über `form.submit()` (sonst fehlt das Token). Der
+  Durchlauf führt `app.js` nicht aus: Neues Verhalten im Skript einmal im echten Browser ansehen.
 
 ## Tests
 

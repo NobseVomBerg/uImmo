@@ -292,3 +292,37 @@ def test_with_one_stock_its_name_stands_in_the_fixed_part(writer):
     import re
     right = re.search(r'<div class="menuRight">(.*?)</div>', writer.get('/properties').text, re.S).group(1)
     assert '<span class="muted">A</span>' in right and 'switch-client' not in right
+
+
+# ── forms that send themselves ───────────────────────────────────────────────
+
+def test_a_form_that_sends_itself_gets_the_token_like_any_other():
+    """Choosing another stock sends its form from the script. ``form.submit()`` skips the
+    "submit" event, and with it the place where a POST form gets its token: the switch was
+    refused in every real browser. The script has one place that puts the token on a form,
+    and sending a form by script goes through it."""
+    import re
+    from pathlib import Path
+    script = Path('uimmo/web/static/app.js').read_text(encoding='utf-8')
+    change = re.search(r"addEventListener\('change',(.*?)\n  \}\);", script, re.S).group(1)
+    assert 'data-autosubmit' in change
+    assert not re.search(r'\.form\.submit\(\)', change), 'this skips the token'
+    assert 'sendForm(' in change
+    send = re.search(r'function sendForm\(form\) \{(.*?)\n  \}', script, re.S).group(1)
+    assert 'addToken(form)' in send
+    assert re.search(r"addEventListener\('submit',.*?addToken\(form\)", script, re.S)
+
+
+def test_the_switch_is_the_only_form_that_posts_by_itself_and_the_server_takes_it(site):
+    """What the script sends after the fix: the chosen stock and the token."""
+    from tests.web_client import Client, PASSWORD
+    from uimmo import system
+    user = system.create_user('zwei', PASSWORD, 'Zwei')
+    system.set_grant(user, site.a, 'write')
+    system.set_grant(user, site.b, 'write')
+    browser = Client()
+    assert browser.login('zwei').status == 303
+    assert browser.post('/switch-client', {'client': site.b}, csrf=False).status == 403
+    assert browser.post('/switch-client', {'client': site.b}).status == 303
+    page = browser.get('/properties').text
+    assert f'<option value="{site.b}" selected>B</option>' in page

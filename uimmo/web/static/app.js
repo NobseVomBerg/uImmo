@@ -83,8 +83,8 @@
 
   /* ── forms: CSRF token and confirmation ─────────────────────────────── */
 
-  document.addEventListener('submit', function (e) {
-    var form = e.target;
+  /* The one place a POST form gets its token. */
+  function addToken(form) {
     if ((form.method || '').toLowerCase() !== 'post') return;
     var token = form.querySelector('input[name="csrf"]');
     if (!token) {
@@ -93,6 +93,19 @@
       form.appendChild(token);
     }
     token.value = csrf;
+  }
+
+  /* Send a form from the script. form.submit() fires no "submit" event, so the token is put
+     on here; the listener below would not see it. */
+  function sendForm(form) {
+    addToken(form);
+    form.submit();
+  }
+
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if ((form.method || '').toLowerCase() !== 'post') return;
+    addToken(form);
     var submitter = e.submitter;
     var question = (submitter && submitter.getAttribute('data-confirm')) || form.getAttribute('data-confirm');
     if (question && !form.dataset.confirmed) {
@@ -134,7 +147,7 @@
   });
 
   document.addEventListener('change', function (e) {
-    if (e.target.hasAttribute('data-autosubmit') && e.target.form) e.target.form.submit();
+    if (e.target.hasAttribute('data-autosubmit') && e.target.form) sendForm(e.target.form);
   });
 
   /* ── upload areas ───────────────────────────────────────────────────── */
