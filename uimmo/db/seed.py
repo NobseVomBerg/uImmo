@@ -10,9 +10,15 @@ be edited in the app. Whether a cost may be passed on to a tenant in a given cas
 by the lease, not by this table.
 """
 
+RENT_KEYWORDS = 'miete,warmmiete,gesamtmiete,mietzahlung'
+COLD_RENT_KEYWORDS = 'kaltmiete,grundmiete,nettomiete'
+
 # (Code, Name, Kind, CostGroup, IsAllocatable, AllocationKey, MeterType, BetrKVNo, Keywords)
 COST_TYPES = [
-    ('KALTMIETE', 'Kaltmiete', 'income', 'rent', 0, 'direct', '', None, 'miete,kaltmiete,grundmiete'),
+    # what a tenant transfers: the whole rent in one sum. Its parts below are for the tenant who
+    # really pays them one by one; what was cold rent and what an advance is worked out from the lease.
+    ('MIETE', 'Miete', 'income', 'rent', 0, 'direct', '', None, RENT_KEYWORDS),
+    ('KALTMIETE', 'Kaltmiete', 'income', 'rent', 0, 'direct', '', None, COLD_RENT_KEYWORDS),
     ('MIETE_SONSTIGE', 'Sonstige Miete (Stellplatz, Zuschläge)', 'income', 'rent', 0, 'direct', '', None,
      'stellplatz,garagenmiete,garage'),
     ('BK_VORAUSZAHLUNG', 'Betriebskosten-Vorauszahlung', 'income', 'advance', 0, 'direct', '', None,

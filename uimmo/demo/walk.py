@@ -370,8 +370,8 @@ class Walk:
         if kind == 'rent':
             lease = world.LEASES[what[1]]
             first = what[2]
-            parts = [('KALTMIETE', lease['rent']), ('BK_VORAUSZAHLUNG', lease['advance']),
-                     ('HK_VORAUSZAHLUNG', lease.get('heating', 0))]
+            # a tenant transfers his rent, not its parts: one line
+            parts = [('MIETE', lease['rent'] + lease['advance'] + lease.get('heating', 0))]
             return [{'cost_type': self.cost_type(code), 'property': prop[lease['unit']], 'lease': self.ids['lease'][what[1]],
                      'amount': cents, 'from': first, 'to': '', 'labor': 0} for code, cents in parts if cents]
         if kind == 'hausgeld':

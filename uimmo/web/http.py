@@ -216,7 +216,8 @@ class Request:
         return self.session['Prefs'] if self.session else {}
 
     def set_pref(self, name: str, value) -> None:
-        if self.session and self.prefs.get(name) != value:
+        # "not stored" is not the same as "stored as None": the period None means all years
+        if self.session and (name not in self.prefs or self.prefs[name] != value):
             self.prefs[name] = value
             self._prefs_dirty = True
 
@@ -256,8 +257,11 @@ class Request:
         return (stored[0], stored[1]) if stored else None
 
     def property_filter(self):
-        """The property filter of the session: the selected ID or None. ``?property=`` changes it."""
-        if 'property' in self.query:
+        """The property filter of the session: the selected ID or None. ``?property=`` changes it -
+        but not on the way to an empty form (``?new=1&property=…``), where it only says which
+        property the new record is for: a filter set there would stay on, unseen, for every list.
+        The select box of the menu says ``filter=1`` and is a choice on every page."""
+        if 'property' in self.query and ('new' not in self.query or 'filter' in self.query):
             self.set_pref('property', self.q_id('property'))
         selected = self.prefs.get('property')
         if selected and (self.db is None or self.db.get('Properties', selected) is None):

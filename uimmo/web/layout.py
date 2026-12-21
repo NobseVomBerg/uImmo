@@ -100,8 +100,13 @@ def property_select(req: Request) -> Safe:
     for value, label in properties.options(req.db):
         options.append(tag('option', label, value=value, selected=value == selected))
     keep = [tag('input', type='hidden', name=name, value=values[-1])
-            for name, values in req.query.items() if name not in ('property', 'id')]
-    return tag('form', keep, tag('select', options, name='property', data_autosubmit=True), method='get', action=req.view)
+            for name, values in req.query.items() if name not in ('property', 'id', 'filter')]
+    keep.append(tag('input', type='hidden', name='filter', value='1'))      # this is the choice of a filter, see property_filter
+    # a chosen property stays chosen from page to page: it must be seen that the lists are filtered
+    return tag('form', keep, tag('select', options, name='property', data_autosubmit=True,
+                                 cls='filterActive' if selected else None,
+                                 title=t('Die Listen zeigen nur dieses Objekt.') if selected else None),
+               method='get', action=req.view)
 
 
 def view_toggle(req: Request) -> Safe:

@@ -41,9 +41,11 @@ in der ersten Ausbaustufe umgesetzt, soweit die Nebenkostenabrechnung sie brauch
 6. **Zähler und Zählerstände** für die Umlage nach Verbrauch.
 7. **Leistungszeitraum an der Buchung.** Die Rechnung für 2025 wird oft 2026 bezahlt. Eine Buchung trägt deshalb
    neben dem Zahlungsdatum den Zeitraum, für den sie gilt. Die Abrechnung liest den Zeitraum, nicht das Datum.
-8. **Aufteilung einer Kontobewegung.** Eine Mietzahlung besteht aus Kaltmiete und Vorauszahlungen, eine
-   Sammelrechnung aus mehreren Kostenarten. Bankbewegung (`BankTransactions`) und Buchung (`Bookings`) sind
-   getrennt, eine Bewegung hat beliebig viele Buchungen.
+8. **Aufteilung einer Kontobewegung.** Eine Sammelrechnung besteht aus mehreren Kostenarten, mit einer Miete
+   kommt manchmal eine Rate der Kaution. Bankbewegung (`BankTransactions`) und Buchung (`Bookings`) sind
+   getrennt, eine Bewegung hat beliebig viele Buchungen. Die Miete selbst ist seit 0.3 eine Zeile (Kostenart
+   Miete): Ihre Bestandteile stehen im Vertrag und werden für Mieterkonto und Nebenkostenabrechnung errechnet,
+   nicht an der Kontobewegung aufgeteilt.
 9. **Beleg an Buchung.** Die `todo.md` verknüpft Dokumente mit Objekten und Kontakten, aber nicht mit
    Kontobewegungen. Diese Verknüpfung ist der Kern der Belegerkennung.
 10. **Dienstleister als Kontakte.** Versorger, Handwerker, Behörden und Verwalter sind Kontakte mit Bankverbindung;

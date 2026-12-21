@@ -24,7 +24,9 @@ gesammelt gebucht werden.
 ### Schutz vor falscher Sicherheit
 
 - **Abweichender Betrag:** Ein Mietvorschlag, dessen Betrag nicht der Sollmiete entspricht, ist nie sicher
-  (Teilzahlung, geänderte Miete, anderer Vertrag desselben Mieters).
+  (Teilzahlung, geänderte Miete, eine Rate der Kaution oder eine Nachzahlung, die mitkommt, anderer Vertrag
+  desselben Mieters). Gebucht wird er trotzdem als Miete, nur eben nach einem Blick. Wer dauerhaft anders zahlt
+  als vereinbart, bekommt mit einer neuen Miethöhe im Vertrag wieder sichere Vorschläge.
 - **Mehrere Verträge:** Passen zwei Mietverträge ähnlich gut, ist keiner sicher. Verglichen wird vor der
   Kappung bei 99, damit der passende Betrag Wohnung und Garage derselben Mieterin trennt.
 - **Ein Lieferant, mehrere Kostenarten:** Regeln werden je Konto, Kostenart und Objekt gelernt. Nennt der
@@ -42,13 +44,26 @@ gesammelt gebucht werden.
 - **Stichwörter:** Die im Verwendungszweck entscheiden, die im Namen der Gegenseite nur bei Gleichstand
   („Hausgeld“ an eine „Hausverwaltung“ ist Hausgeld).
 
-### Aufteilung einer Mietzahlung
+### Eine Mietzahlung ist eine Zeile
 
-Der Monat kommt aus dem Verwendungszweck („03/2025“, „März 2025“), sonst aus dem Buchungsdatum; ab dem 25.
-zählt die Zahlung für den Folgemonat. Aufgeteilt wird nach der Miethöhe dieses Monats: zuerst die
-Vorauszahlungen, dann Sonstiges, dann die Kaltmiete. Ein Fehlbetrag erscheint so als fehlende Kaltmiete, ein
-Überschuss geht auf die Kaltmiete. Steht „Kaution“ im Zweck, wird als Kaution vorgeschlagen, bei „Nachzahlung“,
-„Abrechnung“ oder „Guthaben“ als Ergebnis der Nebenkostenabrechnung.
+Ein Mieter überweist seine Miete, nicht ihre Bestandteile. Vorgeschlagen und gebucht wird deshalb die ganze
+Zahlung in einer Zeile mit der Kostenart **Miete** – ob sie der Sollmiete entspricht, darüber oder darunter
+liegt. Der Monat kommt aus dem Verwendungszweck („03/2025“, „März 2025“), sonst aus dem Buchungsdatum; ab dem
+25. zählt die Zahlung für den Folgemonat. Was davon Kaltmiete und was Vorauszahlung war, steht nicht an der
+Buchung, sondern wird dort aus der Miethöhe errechnet, wo es darauf ankommt (Mieterkonto,
+Nebenkostenabrechnung; `nebenkosten.md`, „Vorauszahlungen“).
+
+Die Kostenarten Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung und Sonstige Miete gibt es weiter: für
+ältere Buchungen und für den Mieter, der einen Teil wirklich einzeln überweist. Ein Vorschlag teilt nicht mehr
+in sie auf. Das Wort „Miete“ im Verwendungszweck führt auch ohne passenden Vertrag zur Kostenart Miete.
+
+**Kaution:** Steht „Kaution“ im Zweck, wird als Kaution vorgeschlagen. Zahlt ein Mieter mehr als die Sollmiete
+und ist von der Kaution des Vertrags noch etwas nicht gebucht, steht unter dem Vorschlag „Miete“ ein zweiter:
+Sollmiete als Miete, der Rest als Rate der Kaution. Er steht an zweiter Stelle, weil ein Mehrbetrag ebenso oft
+ein nachgeholter Monat ist und die Kaution eines Vertrags, der älter ist als der Bestand, hier nie gebucht wurde.
+
+Bei „Nachzahlung“, „Abrechnung“ oder „Guthaben“ im Zweck wird das Ergebnis der Nebenkostenabrechnung
+vorgeschlagen.
 
 ### Lernen (`banking._learn`)
 

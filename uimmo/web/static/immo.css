@@ -62,6 +62,7 @@ small, .hint			{ opacity: .8; font-size: .9em; }
 .activePage				{ color: var(--active); font-weight: 600; }
 .menu2 form, .menu3 form, .menu1 form	{ display: inline-flex; align-items: center; gap: 6px; margin: 0; }
 button.active, a.pill.active	{ background: #4facfe; color: #fff; border-color: #4facfe; }
+select.filterActive		{ border-color: #4facfe; box-shadow: 0 0 0 1px #4facfe; }
 a.pill					{ display: inline-block; padding: 1px 7px; border: 1px solid var(--border); border-radius: 3px; color: var(--fg); background: var(--panel); }
 
 /* Main layout: list on the left, form on the right */

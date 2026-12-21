@@ -30,7 +30,6 @@ from ..errors import NotFound, ValidationError
 from ..util import now, overlap, to_date
 from . import engine
 
-ADVANCE_CODES = ('BK_VORAUSZAHLUNG', 'HK_VORAUSZAHLUNG')
 MAX_DAYS = 366
 
 
@@ -334,11 +333,7 @@ def _slots(db, units: list, first: datetime.date, last: datetime.date):
 def _advances(db, settlement, lease, slot) -> int:
     if settlement['AdvanceMode'] == 'agreed':
         return leases.agreed_advances(db, lease, slot.first.isoformat(), slot.last.isoformat())
-    marks = ', '.join('?' for _ in ADVANCE_CODES)
-    return db.val(
-        f'SELECT COALESCE(SUM(b.AmountCents), 0) FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID '
-        f'WHERE b.LeaseID = ? AND c.Code IN ({marks}) AND COALESCE(b.PeriodFrom, b.BookingDate) BETWEEN ? AND ?',
-        (lease['ID'], *ADVANCE_CODES, settlement['PeriodFrom'], settlement['PeriodTo']))
+    return leases.paid_advances(db, lease, settlement['PeriodFrom'], settlement['PeriodTo'])
 
 
 def compute(db, settlement_id) -> dict:

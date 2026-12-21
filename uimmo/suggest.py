@@ -132,28 +132,32 @@ def _line(amount, cost_type, property_id=None, lease_id=None, contact_id=None, t
             'LaborCents': labor}
 
 
-def split_rent(ctx: Context, amount: int, due: dict, lease, month: str) -> list:
-    """Lines for a rent payment. What was agreed is filled first - advance payments before
-    cold rent, so that a shortfall shows up as missing rent; anything above goes to cold rent."""
+def rent_cost_type(ctx: Context):
+    """The cost type a rent is booked to: "Miete". A stock that has switched it off falls back to the cold rent."""
+    return ctx.cost_by_code.get(leases.WHOLE_RENT) or ctx.cost_by_code['KALTMIETE']
+
+
+def rent_lines(ctx: Context, amount: int, lease, month: str, deposit: int = 0) -> list:
+    """The lines for a payment of rent: the rent in one line, as it came - a tenant transfers his
+    rent and not its parts (those are worked out from the lease where they matter,
+    ``leases.paid_advances``). ``deposit``: cents of the payment that are an instalment of the
+    deposit, booked in a second line."""
     period = (month, month_end(month))
-    label = f"{to_date(month).strftime('%m/%Y')}"
     tenant = lease['TenantList'][0]['ID'] if lease['TenantList'] else None
-    left = amount
-    parts = []
-    for _, code in leases.COMPONENTS:
-        share = min(due.get(code, 0), left)
-        if share > 0:
-            parts.append([code, share])
-            left -= share
-    if left > 0:
-        for part in parts:
-            if part[0] == 'KALTMIETE':
-                part[1] += left
-                break
-        else:
-            parts.append(['KALTMIETE', left])
-    return [_line(share, ctx.cost_by_code[code], lease['PropertyID'], lease['ID'], tenant,
-                  f"{ctx.cost_by_code[code]['Name']} {label}", period) for code, share in parts]
+    lines = [_line(amount - deposit, rent_cost_type(ctx), lease['PropertyID'], lease['ID'], tenant,
+                   f"Miete {to_date(month).strftime('%m/%Y')}", period)]
+    if deposit:
+        lines.append(_line(deposit, ctx.cost_by_code['KAUTION'], lease['PropertyID'], lease['ID'], tenant, 'Kaution (Rate)'))
+    return lines
+
+
+def open_deposit(ctx: Context, lease) -> int:
+    """What of the deposit of a lease has not been booked yet, in cents; 0 when none is agreed or all is paid."""
+    if not lease['DepositCents'] or 'KAUTION' not in ctx.cost_by_code:
+        return 0
+    booked = ctx.db.val('SELECT COALESCE(SUM(AmountCents), 0) FROM Bookings WHERE LeaseID = ? AND CostTypeID = ?',
+                        (lease['ID'], ctx.cost_by_code['KAUTION']['ID']))
+    return max(lease['DepositCents'] - booked, 0)
 
 
 # ── sources ──────────────────────────────────────────────────────────────────
@@ -234,11 +238,24 @@ def _lease_suggestions(ctx: Context, tx) -> list:
         shown = min(99, score)
         if amount != total:
             # the tenant is clear, the amount is not what the lease says: a short payment, a rent
-            # that changed, or another lease of the same tenant. Worth a look in every case.
+            # that changed, something that rides along, or another lease of the same tenant. It
+            # is booked as rent all the same - but it is worth a look in every case.
             shown = min(shown, SAFE_SCORE - 1)
-        out.append(Suggestion(max(1, shown), 'lease', f"Miete {to_date(month).strftime('%m/%Y')}: {title}",
-                              reasons, split_rent(ctx, amount, due, lease, month), key=f"lease{lease['ID']}",
-                              details={'Month': month, 'DueCents': total, 'raw': score}))
+        label = f"Miete {to_date(month).strftime('%m/%Y')}"
+        details = {'Month': month, 'DueCents': total, 'raw': score}
+        out.append(Suggestion(max(1, shown), 'lease', f'{label}: {title}', reasons,
+                              rent_lines(ctx, amount, lease, month), key=f"lease{lease['ID']}", details=details))
+        extra = amount - total if total else 0
+        still_open = open_deposit(ctx, lease) if extra > 0 else 0
+        if 0 < extra <= still_open:
+            # The one thing tenants do pay together with the rent: the deposit, in instalments. Offered
+            # right below the plain rent and not above it: more than the rent is as often a month made up
+            # for, and the deposit of a lease older than the stock was never booked here.
+            from .money import fmt
+            out.append(Suggestion(max(1, shown - 1), 'lease', f'{label} mit Rate der Kaution: {title}',
+                                  reasons + [f'von der Kaution sind noch {fmt(still_open)} nicht gebucht'],
+                                  rent_lines(ctx, amount, lease, month, deposit=extra), key=f"lease{lease['ID']}d",
+                                  details={**details, 'raw': score - 1}))
     return out
 
 
@@ -467,11 +484,13 @@ def suggest(db, tx, ctx: Context = None) -> list:
     """Ways to book ``tx`` (a row of ``BankTransactions``), best first."""
     ctx = ctx or Context(db)
     by_lease = sorted(_lease_suggestions(ctx, tx), key=lambda s: -s.details['raw'])
-    if len(by_lease) > 1 and by_lease[0].details['raw'] - by_lease[1].details['raw'] < 15:
+    # one per lease: the rent with an instalment of the deposit is a second way to book the same lease
+    leases_found = [s for s in by_lease if not s.key.endswith('d')]
+    if len(leases_found) > 1 and leases_found[0].details['raw'] - leases_found[1].details['raw'] < 15:
         # two leases fit about equally well: neither may be booked without a look.
         # Compared before the cap at 99, so that a matching amount still tells two leases
         # of one tenant apart (flat and garage).
-        for candidate in by_lease[:2]:
+        for candidate in leases_found[:2]:
             if candidate.score >= SAFE_SCORE:
                 candidate.score = SAFE_SCORE - 5
                 candidate.reasons.append('mehrere Mietverträge passen ähnlich gut')

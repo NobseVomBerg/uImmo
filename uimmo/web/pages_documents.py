@@ -61,7 +61,8 @@ def _fields(db) -> list:
     return fields
 
 
-def _query(req: Request) -> list:
+def _query(req: Request, any_property: bool = False) -> list:
+    """The documents the filters of the page leave. ``any_property``: without the filter by property."""
     db = req.db
     doc_type = req.choice('type', {''} | set(DOCUMENT_TYPES))
     base = req.choice('base', {''} | set(BASE_TYPES))
@@ -80,9 +81,12 @@ def _query(req: Request) -> list:
     elif status == 'unbooked':
         where.append("d.BaseType = 'voucher' AND NOT EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID "
                      "AND l.EntityType = 'Transaction')")
-    selected = req.property_filter()
+    selected = None if any_property else req.property_filter()
     if selected:
         scope = properties.scope_ids(db, selected)
+        parent = db.val('SELECT ParentID FROM Properties WHERE ID = ?', (selected,))
+        if parent:
+            scope.append(parent)            # a paper of the house is a paper of every flat in it, as on the page of the flat
         marks = ', '.join('?' for _ in scope)
         where.append(f"(d.PropertyID IN ({marks}) OR EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID "
                      f"AND l.EntityType = 'Property' AND l.EntityID IN ({marks})))")
@@ -138,6 +142,23 @@ def _list(req: Request, rows: list, selected) -> Safe:
         + [('Betrag', 'num'), 'Status', '']
     return layout.table(headings, lines, cls='listTable compact' if compact else 'listTable',
                         empty='Keine Dokumente im gewählten Zeitraum.')
+
+
+def _hidden_note(req: Request, shown: int):
+    """Says how many documents the filter by property keeps out of the list, with the way to see them.
+    A filter chosen on another page stays on: without this line a freshly uploaded paper that
+    belongs to no property seems to be gone."""
+    selected = req.property_filter()
+    if not selected:
+        return None
+    hidden = len(_query(req, any_property=True)) - shown
+    if hidden <= 0:
+        return None
+    name = req.db.get('Properties', selected)['Abbreviation']
+    text = t('1 weiteres Dokument gehört nicht zu {name}.') if hidden == 1 \
+        else t('{count} weitere Dokumente gehören nicht zu {name}.')
+    return tag('p', text.format(count=hidden, name=name), ' ',
+               tag('a', t('Alle Objekte zeigen'), href=req.url(property='', id=None)), cls='warnColor')
 
 
 def _reading_box(req: Request, doc) -> Safe:
@@ -337,7 +358,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
     extra = layout.post_button(f"{new_count} {t('neue Dokumente lesen')}", '/documents/read-new', {}, 'blue') \
         if new_count and layout.need_write(req) else None
     left = [tag('div', tag('p', f"{len(rows)} {t('Dokumente')}", cls='hint'), extra, cls='rowWithObjects'),
-            _list(req, rows, selected)]
+            _hidden_note(req, len(rows)), _list(req, rows, selected)]
     return layout.page(req, 'documents', layout.two_columns(left, right, even=bool(doc)), 'Belege', _menu2(req),
                        period=True, status=status)
 

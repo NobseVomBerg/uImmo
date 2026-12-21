@@ -2,7 +2,10 @@
 
 Alle Seiten haben denselben Kopf: Hauptmenü, darunter Untermenü und Filter der Seite, darunter der Zeitraum
 (aktuelles Jahr und die drei davor, „Alle“, Von–Bis). Zeitraum, Objektfilter und Listenansicht gelten für die
-ganze Sitzung. Rechts oben stehen der Bestand (bei mehreren als Auswahl), der Benutzer und „Abmelden“; dieser
+ganze Sitzung. Ein gewähltes Objekt ist an der blau umrandeten Auswahl zu erkennen; gesetzt wird der Filter nur
+durch diese Auswahl oder einen Filter-Link, nicht durch den Weg zu einem leeren Formular („Neuer Mietvertrag“
+an einer Wohnung). Die Belege-Liste sagt, wie viele Dokumente der Objektfilter ausblendet, und zeigt bei einer
+Wohnung auch die Papiere ihres Hauses. Rechts oben stehen der Bestand (bei mehreren als Auswahl), der Benutzer und „Abmelden“; dieser
 Teil bleibt auch im schmalen Fenster ganz sichtbar, die Links des Hauptmenüs lassen sich dann seitlich schieben.
 Wer nur Leserecht hat, sieht die Seiten ohne Knöpfe zum Ändern.
 
@@ -58,8 +61,8 @@ Miethöhe.
 
 - **Miethöhe im Zeitverlauf:** Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung, Sonstiges, Personen,
   jeweils „gültig ab“. Eine Mietanpassung ist ein neuer Eintrag.
-- **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (gebuchte Miete und
-  Vorauszahlungen für diesen Monat) und Differenz.
+- **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (die für diesen Monat
+  gebuchten Mieten) und Differenz. Eine Mietzahlung ist eine Buchung „Miete“, gleich wie hoch sie ist.
 - Je Einheit dürfen sich zwei Verträge nicht überschneiden.
 - **Aus einem hochgeladenen Mietvertrag:** Zu einem Dokument vom Typ „Mietvertrag“, das noch an keinem Vertrag
   hängt, bieten die Seite des Objekts, der Beleg und das leere Formular „Mietvertrag anlegen aus …“ an. Das

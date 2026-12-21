@@ -85,15 +85,17 @@ def test_suggestions_carry_most_of_the_work(demo):
     ('L-schulze', 12, 12 * 15500),         # paid by an authority
 ])
 def test_every_rent_reaches_its_own_lease(demo, lease_key, months, advance_cents):
-    """Advance payments of 2025 are booked to the right lease, month by month - also for the tenant
-    who has a second lease (the garage) and for the one whose rent is paid by somebody else."""
+    """The rents of 2025 are booked to the right lease, month by month and each in one line - also for
+    the tenant who has a second lease (the garage) and for the one whose rent is paid by somebody else.
+    What of them was advance payment is worked out from the lease."""
     db, stats = demo
     lease_id = stats['ids'][lease_key]
-    rows = db.q("SELECT substr(b.PeriodFrom, 1, 7) AS Month, SUM(b.AmountCents) AS Paid FROM Bookings b "
-                "JOIN CostTypes c ON c.ID = b.CostTypeID WHERE b.LeaseID = ? AND c.CostGroup = 'advance' "
-                "AND b.PeriodFrom BETWEEN '2025-01-01' AND '2025-12-31' GROUP BY Month", (lease_id,))
+    rows = db.q("SELECT substr(b.PeriodFrom, 1, 7) AS Month, COUNT(*) AS N, GROUP_CONCAT(DISTINCT c.Code) AS Codes "
+                "FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID WHERE b.LeaseID = ? AND c.CostGroup IN "
+                "('rent', 'advance') AND b.PeriodFrom BETWEEN '2025-01-01' AND '2025-12-31' GROUP BY Month", (lease_id,))
     assert len(rows) == months
-    assert sum(r['Paid'] for r in rows) == advance_cents
+    assert {r['Codes'] for r in rows} == {'MIETE'}
+    assert leases.paid_advances(db, leases.get(db, lease_id), '2025-01-01', '2025-12-31') == advance_cents
 
 
 def test_the_garage_lease_gets_only_the_garage_rent(demo):
@@ -102,7 +104,7 @@ def test_the_garage_lease_gets_only_the_garage_rent(demo):
     rows = db.q('SELECT c.Code, COUNT(*) AS N, SUM(b.AmountCents) AS Total FROM Bookings b JOIN CostTypes c '
                 "ON c.ID = b.CostTypeID WHERE b.LeaseID = ? AND b.BookingDate <= '2025-12-31' GROUP BY c.Code",
                 (stats['ids']['L-garage'],))
-    assert [(r['Code'], r['N'], r['Total']) for r in rows] == [('MIETE_SONSTIGE', 12, 12 * 4500)]
+    assert [(r['Code'], r['N'], r['Total']) for r in rows] == [('MIETE', 12, 12 * 4500)]
 
 
 def test_the_short_payment_shows_in_the_tenant_account(demo):

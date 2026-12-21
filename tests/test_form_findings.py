@@ -240,6 +240,76 @@ def test_a_paper_of_another_house_cannot_be_taken(writer, site):
     assert writer.get(f'/settlements/statement?id={number}&document={foreign}').status == 404
 
 
+# ── the filter by property that hides what was just uploaded ─────────────────
+
+def _three_papers(client_id):
+    """One paper of flat A, one of the house, one that belongs to nothing."""
+    import contextlib
+    from uimmo import files
+    from uimmo.db import open_client
+    top, units, _ = _house(client_id)
+    with contextlib.closing(open_client(client_id, 'test')) as db_:
+        for name, values, links in (('Vertrag A.pdf', {}, [('Property', units[0])]),
+                                    ('Grundsteuer Haus.pdf', {'PropertyID': top}, []),
+                                    ('Abrechnung alt.pdf', {}, [])):
+            files.store(db_, 'Documents', name, f'%PDF-1.4 {name}'.encode(), links,
+                        values={'DocumentDate': '2022-05-01', 'Description': name[:-4], **values})
+    return top, units
+
+
+def test_the_list_of_documents_says_what_the_filter_by_property_hides(writer, site):
+    """Found by a user: nine documents counted on the first page, one in the list. A property was still chosen
+    from another page, and old statements uploaded without one were nowhere to be seen."""
+    top, units = _three_papers(site.a)
+    page = writer.get(f'/documents?year=all&property={units[0]}').text
+    assert 'Vertrag A' in page and 'Abrechnung alt' not in page
+    assert 'Grundsteuer Haus' in page                                 # a paper of the house belongs to its flats
+    assert '1 weiteres Dokument gehört nicht zu Haus-A.' in page
+    assert 'href="/documents?year=all&amp;property="' in page and 'Alle Objekte zeigen' in page
+    assert 'class="filterActive"' in page
+    page = writer.get(f'/documents?year=all&property={units[1]}').text
+    assert '2 weitere Dokumente gehören nicht zu Haus-B.' in page and 'Vertrag A' not in page
+    everything = writer.get('/documents?year=all&property=').text
+    assert all(name in everything for name in ('Vertrag A', 'Grundsteuer Haus', 'Abrechnung alt'))
+    assert 'gehört nicht zu' not in everything and 'gehören nicht zu' not in everything
+    assert 'filterActive' not in everything
+    assert 'Abrechnung alt' in writer.get('/documents?year=all').text          # the filter is off for good
+
+
+def test_the_way_to_a_new_record_does_not_set_the_filter(writer, site):
+    """How the filter got there: "Neuer Mietvertrag" on the page of a flat names the flat in its address, and
+    that was taken for the choice of a filter - for every list, from then on."""
+    top, units = _three_papers(site.a)
+    for address in (f'/leases?new=1&property={units[0]}', f'/settlements?new=1&property={top}',
+                    f'/leases?new=1&document=1&property={units[0]}'):
+        page = writer.get(address)
+        assert page.status == 200 and 'filterActive' not in page.text, address
+        assert '3 Dokumente' in writer.get('/documents?year=all').text, address
+    assert f'<option value="{units[0]}" selected>' in writer.get(f'/leases?new=1&property={units[0]}').text   # still prefilled
+    assert 'filterActive' in writer.get(f'/leases?property={units[0]}').text                                  # a real choice
+    assert '2 Dokumente' in writer.get('/documents?year=all').text
+    # the select box of the menu is a choice on the page of an empty form too
+    page = writer.get('/leases?new=1&property=').text
+    assert 'filterActive' in page and '<input type="hidden" name="filter" value="1">' in page
+    assert 'filterActive' not in writer.get('/leases?new=1&filter=1&property=').text
+    assert 'filterActive' in writer.get(f'/leases?new=1&filter=1&property={units[1]}').text
+
+
+def test_all_years_counts_from_the_first_page_of_a_session(writer, site):
+    """Found while testing the note: "Alle" as the very first choice of a period was taken for "nothing
+    chosen yet" and answered with the current year."""
+    _three_papers(site.a)                                             # dated 2022
+    assert '3 Dokumente' in writer.get('/documents?year=all').text
+
+
+def test_the_note_counts_only_what_the_other_filters_would_show(writer, site):
+    top, units = _three_papers(site.a)
+    page = writer.get(f'/documents?year=2025&property={units[0]}').text       # nothing is dated 2025
+    assert 'gehört nicht zu' not in page and 'gehören nicht zu' not in page
+    page = writer.get(f'/documents?year=all&search=Abrechnung&property={units[0]}').text
+    assert '1 weiteres Dokument gehört nicht zu Haus-A.' in page
+
+
 # ── what the statement of a property manager ends in ─────────────────────────
 
 def test_a_credit_from_the_property_manager_is_house_money_and_not_a_tenants_payment(db, cost):

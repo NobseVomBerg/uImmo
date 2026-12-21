@@ -411,4 +411,14 @@ ALTER TABLE SettlementItems ADD COLUMN DocumentID INTEGER REFERENCES Documents(I
 ALTER TABLE SettlementItems ADD COLUMN SourceTotalCents INTEGER;
 ALTER TABLE SettlementItems ADD COLUMN SourceKey TEXT NOT NULL DEFAULT '';
 """,
+    # 0.3: a rent is booked in one line. The cost type for it comes before the others of its group; the plain
+    # word "miete" moves to it, unless the user has changed the keywords of the cold rent. No booking is touched.
+    3: """
+INSERT INTO CostTypes (Code, Name, Kind, CostGroup, IsAllocatable, AllocationKey, MeterType, Keywords, SortOrder)
+SELECT 'MIETE', 'Miete', 'income', 'rent', 0, 'direct', '', 'miete,warmmiete,gesamtmiete,mietzahlung',
+       COALESCE((SELECT MIN(SortOrder) FROM CostTypes), 10) - 5
+WHERE NOT EXISTS (SELECT 1 FROM CostTypes WHERE Code = 'MIETE');
+UPDATE CostTypes SET Keywords = 'kaltmiete,grundmiete,nettomiete'
+WHERE Code = 'KALTMIETE' AND Keywords = 'miete,kaltmiete,grundmiete';
+""",
 }

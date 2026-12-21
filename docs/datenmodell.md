@@ -58,7 +58,7 @@ Settlements ─┬─< SettlementItems >── CostTypes
 | `Imports` | Ein importierter Auszug: Datei, Format, Zahl neuer und doppelter Zeilen. Ein Import lässt sich zurücknehmen |
 | `BankTransactions` | Zeile eines Auszugs, unverändert wie von der Bank: Datum, `AmountCents` (negativ = Ausgang), Gegenseite, IBAN, Verwendungszweck, Referenzen, `DedupKey` (eindeutig), `Status` (`open`, `booked`, `ignored`) |
 | `Bookings` | Wofür ein (Teil-)Betrag war: `CostTypeID`, `PropertyID`, `LeaseID`, `ContactID`, `PeriodFrom`/`PeriodTo` (Leistungszeitraum; leer = Buchungsdatum), `LaborCents` (Arbeitskosten nach § 35a EStG), `Source`. Ohne `TransactionID` ist es eine Handbuchung (Kasse) |
-| `CostTypes` | Kostenarten: `Kind` (Einnahme, Ausgabe, neutral), `CostGroup`, `IsAllocatable` (umlagefähig), `AllocationKey` und `MeterType` (Standard-Umlageschlüssel), `BetrKVNo`, `Keywords` (Stichwörter für Vorschläge) |
+| `CostTypes` | Kostenarten: `Kind` (Einnahme, Ausgabe, neutral), `CostGroup`, `IsAllocatable` (umlagefähig), `AllocationKey` und `MeterType` (Standard-Umlageschlüssel), `BetrKVNo`, `Keywords` (Stichwörter für Vorschläge). Eine Mietzahlung wird als Ganzes auf `MIETE` gebucht (seit Schema 3); `KALTMIETE`, `BK_VORAUSZAHLUNG`, `HK_VORAUSZAHLUNG` und `MIETE_SONSTIGE` bleiben für ältere Buchungen und einzeln überwiesene Teile |
 | `PropertyCostKeys` | Abweichender Umlageschlüssel einer Kostenart für ein Objekt |
 | `BookingRules` | Regeln für Vorschläge: Merkmale (`MatchIBAN`, `MatchName`, `MatchPurpose`, `Direction`) und Ziel (Kostenart, Objekt, Mietvertrag, Kontakt), `HitCount`, `IsLearned` |
 

@@ -27,7 +27,10 @@ COMPONENTS = (
     ('OtherCents', 'MIETE_SONSTIGE'),
     ('ColdRentCents', 'KALTMIETE'),
 )
-RENT_CODES = tuple(code for _, code in COMPONENTS)
+#: the cost type a rent is booked to as it arrives: one sum, whatever it is made of
+WHOLE_RENT = 'MIETE'
+ADVANCE_CODES = ('BK_VORAUSZAHLUNG', 'HK_VORAUSZAHLUNG')
+RENT_CODES = (WHOLE_RENT,) + tuple(code for _, code in COMPONENTS)
 
 
 def get(db, lease_id) -> dict:
@@ -215,8 +218,37 @@ def agreed_advances(db, lease, first, last) -> int:
     month = to_date(first).replace(day=1).isoformat()
     while month <= to_date(last).isoformat():
         due = due_in_month(db, lease, month)
-        total += due.get('BK_VORAUSZAHLUNG', 0) + due.get('HK_VORAUSZAHLUNG', 0)
+        total += sum(due.get(code, 0) for code in ADVANCE_CODES)
         month = add_months(month, 1)
+    return total
+
+
+def paid_advances(db, lease, first, last) -> int:
+    """What a lease paid towards its advance payments in the months from ``first`` to ``last``.
+
+    A rent is booked as one sum (``WHOLE_RENT``). Of the rents of a month the agreed advance
+    counts as paid before anything else: a tenant who pays too little is short of rent, which
+    his account shows, and not of his advance - so nothing is asked of him twice. What he pays
+    above the agreed rent is a credit in his account and no advance, until a new rent in the
+    lease says so. A part that was booked as an advance on its own counts as booked.
+    A booking belongs to the month its period starts in, without one to the month of its date."""
+    first, last = to_date(first).isoformat(), to_date(last).isoformat()
+    marks = ', '.join('?' for _ in ADVANCE_CODES)
+    months = {}
+    for row in db.q(
+            f"SELECT substr(COALESCE(b.PeriodFrom, b.BookingDate), 1, 7) AS Month, c.Code = ? AS IsWhole, "
+            f"SUM(b.AmountCents) AS Paid FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID "
+            f"WHERE b.LeaseID = ? AND (c.Code = ? OR c.Code IN ({marks})) "
+            f"AND COALESCE(b.PeriodFrom, b.BookingDate) BETWEEN ? AND ? GROUP BY Month, IsWhole",
+            (WHOLE_RENT, lease['ID'], WHOLE_RENT, *ADVANCE_CODES, first, last)):
+        months.setdefault(row['Month'], [0, 0])[1 if row['IsWhole'] else 0] += row['Paid']
+    total = 0
+    for month, (as_advance, as_rent) in months.items():
+        total += as_advance
+        if as_rent > 0:
+            due = due_in_month(db, lease, f'{month}-01')
+            agreed = sum(due.get(code, 0) for code in ADVANCE_CODES)
+            total += min(max(agreed - as_advance, 0), as_rent)
     return total
 
 

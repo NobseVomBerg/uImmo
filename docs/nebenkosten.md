@@ -90,8 +90,18 @@ Fehlen Stände, zählt der Zähler nicht und die Abrechnung sagt es.
 
 ## Vorauszahlungen
 
-- **gezahlt** (Standard): Summe der Buchungen auf den Mietvertrag mit den Kostenarten Betriebskosten- und
-  Heizkosten-Vorauszahlung, deren Zeitraum im Abrechnungszeitraum beginnt.
+- **gezahlt** (Standard): Eine Mietzahlung ist als Ganzes gebucht (Kostenart Miete). Von den Mieten eines Monats
+  gilt zuerst die vereinbarte Vorauszahlung als gezahlt (`leases.paid_advances`):
+  - Zahlt der Mieter zu wenig, fehlt ihm Miete – das zeigt sein Mieterkonto – und nicht die Vorauszahlung. So
+    wird nichts zweimal von ihm verlangt. Erst wenn die Zahlung eines Monats kleiner ist als die
+    Vorauszahlung, zählt nur die Zahlung.
+  - Zahlt er mehr als vereinbart, ist der Mehrbetrag ein Guthaben auf seinem Mieterkonto und keine höhere
+    Vorauszahlung. Soll er eine sein, bekommt der Vertrag eine neue Miethöhe mit der höheren Vorauszahlung.
+  - Ein Monat ohne Zahlung zählt nicht.
+  - Was einzeln als Betriebskosten- oder Heizkosten-Vorauszahlung gebucht ist (ältere Buchungen, ein Mieter,
+    der sie getrennt überweist), zählt wie gebucht und nicht doppelt.
+
+  Eine Buchung gehört zu dem Monat, in dem ihr Zeitraum beginnt.
 - **vereinbart**: was laut Miethöhe für die Monate des Nutzungszeitraums fällig war; ein angebrochener Monat
   zählt nach Tagen.
 
