@@ -8,6 +8,7 @@ Everything runs through ``http.process`` without a socket. Names, IBANs and amou
 import contextlib
 import csv
 import io
+import json
 import re
 import sqlite3
 import zipfile
@@ -378,6 +379,84 @@ def test_an_upload_without_a_file_is_refused(writer, statement):
 def test_a_reader_cannot_upload(reader, statement):
     """Uploading a statement needs the role write."""
     assert _upload(reader, statement[1]).status == 403
+
+
+# ── the drop area for statements ─────────────────────────────────────────────
+
+DROP = {'Accept': 'application/json'}
+ZONE = 'data-dropzone="/transactions/import/upload"'
+
+
+def _dropped(browser, files):
+    """What the script of the page sends when files are dropped: every file as ``file``, the answer as JSON."""
+    return browser.post('/transactions/import/upload', files=[('file', name, data, 'application/octet-stream')
+                                                             for name, data in files], headers=DROP)
+
+
+def test_the_pages_of_the_bank_show_the_drop_area(writer, reader, one_transaction):
+    """With and without a chosen movement, and on the import page - for those who may import."""
+    pages = ('/transactions?year=all', f'/transactions?id={one_transaction[0]}&year=all', '/transactions/import')
+    for address in pages:
+        page = writer.get(address).text
+        assert page.count(ZONE) == 1 and 'Kontoauszüge hochladen' in page, address
+        assert re.search(ZONE + r'[^>]*>[^<]*<input type="file" multiple', page), address      # several files at once
+        assert ZONE not in reader.get(address).text, address
+
+
+def test_a_dropped_file_is_answered_with_the_address_of_its_preview(writer, statement, site):
+    response = _dropped(writer, [('statement.xml', statement[1])])
+    assert response.status == 200 and response.header('Content-Type').startswith('application/json')
+    address = json.loads(response.text)['redirect']
+    assert re.fullmatch(r'/transactions/import\?token=[0-9a-f]{32}', address)
+    assert writer.get(address).text.count('bg-green">neu<') == 3
+    assert counts(site.a)['BankTransactions'] == 0
+
+
+def test_several_dropped_files_share_one_preview_and_one_import(writer, statement, site):
+    with client_db(site.a) as db:
+        second = banking.save_account(db, None, {'Name': 'Test Giro', 'AccountType': 'Giro', 'IBAN': OTHER_IBAN})
+    other = papers.camt_statement([{**IMPORT_ROWS[0], 'CounterpartyIBAN': OWN_IBAN, 'Purpose': 'Umbuchung Test'}],
+                                  OTHER_IBAN, 0, 'T2')
+    address = json.loads(_dropped(writer, [('maerz.xml', statement[1]), ('giro.xml', other)]).text)['redirect']
+    page = writer.get(address).text
+    assert page.count('bg-green">neu<') == 4 and 'Test Rent' in page and 'Test Giro' in page
+    assert writer.post('/transactions/import/confirm', {'token': address.split('=')[1]}).status == 303
+    assert rows(site.a, 'SELECT BankAccountID, COUNT(*) FROM BankTransactions GROUP BY BankAccountID ORDER BY 1') \
+        == [(statement[0], 3), (second, 1)]
+    assert rows(site.a, 'SELECT FileName, RowCount FROM Imports ORDER BY ID') == [('maerz.xml', 3), ('giro.xml', 1)]
+
+
+def test_the_same_statement_dropped_twice_is_imported_once(writer, statement, site):
+    address = json.loads(_dropped(writer, [('a.xml', statement[1]), ('b.xml', statement[1])]).text)['redirect']
+    writer.post('/transactions/import/confirm', {'token': address.split('=')[1]})
+    assert counts(site.a)['BankTransactions'] == 3
+    assert flash(writer.get('/transactions'))[0] == '3 Umsätze importiert, 3 waren schon vorhanden.'
+
+
+def test_one_unreadable_file_among_the_dropped_refuses_all_and_names_it(writer, statement, site):
+    response = _dropped(writer, [('maerz.xml', statement[1]), ('<b>notizen</b>.txt', b'this is not a statement')])
+    assert response.status == 400
+    message = json.loads(response.text)['error']
+    assert message.startswith('bnotizenb.txt: ') or message.startswith('notizen'), message
+    assert counts(site.a)['BankTransactions'] == 0 and not list((site_imports(site)).glob('*.json'))
+
+
+def test_too_many_dropped_files_are_refused(writer, statement):
+    response = _dropped(writer, [(f'{number}.xml', statement[1]) for number in range(25)])
+    assert response.status == 400 and 'Höchstens 24' in json.loads(response.text)['error']
+
+
+def test_a_drop_without_a_file_and_a_drop_by_a_reader(writer, reader, statement):
+    response = writer.post('/transactions/import/upload', {'account': ''}, headers=DROP)
+    assert response.status == 400 and json.loads(response.text) == {'error': 'Bitte eine Datei wählen.'}
+    assert _dropped(reader, [('statement.xml', statement[1])]).status == 403
+
+
+def site_imports(site):
+    with client_db(site.a) as db:
+        folder = db.files_dir / 'imports'
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 # ── booking ──────────────────────────────────────────────────────────────────

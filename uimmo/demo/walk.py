@@ -283,10 +283,12 @@ class Walk:
 
     def bank_statement(self) -> None:
         rows = world.movements()
-        page = self.open('/transactions/import')
-        form = page.form('/transactions/import/upload')
-        preview = self.send(form, files=[('file', 'Umsaetze Sommer.xml', world.bank_statement(rows), 'application/xml')],
-                            expect=None)
+        page = self.open('/transactions')
+        zone = next((index for index, (url, _) in enumerate(page.zones) if url == '/transactions/import/upload'), None)
+        if zone is None:
+            raise WalkError('Die Seite der Kontobewegungen hat keine Ablagefläche für Kontoauszüge.')
+        preview = self.b.drop(page, [('Umsaetze Sommer.xml', world.bank_statement(rows), 'application/xml')], zone)
+        self.stats['forms'] += 1
         page = self.send(preview.form('/transactions/import/confirm'))
         if not page.flash[0].startswith(f'{len(rows)} '):
             raise WalkError(f'Der Import meldet nicht {len(rows)} Umsätze: {page.flash[0]}')

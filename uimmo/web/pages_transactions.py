@@ -20,7 +20,10 @@ from ..util import clean_iban, fmt_date, fmt_iban, to_date, valid_iban
 from . import blocks, forms, layout
 from .html import Safe, join, tag
 from .http import MAX_UPLOAD_BYTES, Request, redirect, route
+from .http import json as json_response
 
+STATEMENT_FILES = '.xml,.zip,.csv,.txt'
+MAX_STATEMENT_FILES = 24            # statements one upload may hold; a year of monthly statements for two accounts
 SUBMENU = [('list', '/transactions', 'Kontobewegungen'), ('journal', '/transactions/journal', 'Journal'),
            ('import', '/transactions/import', 'Import'), ('rules', '/transactions/rules', 'Regeln')]
 STATUS_FILTER = {'': 'alle', 'open': 'offen', 'booked': 'gebucht', 'ignored': 'ignoriert'}
@@ -244,7 +247,7 @@ def page(req: Request):
     if tx is None:
         right = [layout.box(layout.hint(t('Wähle links eine Kontobewegung. Offene Bewegungen zeigen ihren besten '
                                           'Vorschlag; grün heißt: sicher genug zum Buchen ohne Nachsehen.')),
-                            layout.link_button('Kontoauszug importieren', '/transactions/import', small=True),
+                            layout.link_button('Bisherige Importe', '/transactions/import', 'gray', small=True),
                             title='Kontobewegung')]
     else:
         found = suggest.suggest(db, tx) if tx['Status'] == 'open' else []
@@ -261,6 +264,7 @@ def page(req: Request):
         if tx['Status'] != 'ignored':
             right.append(_editor_box(req, tx, lines))
         right.append(_documents_box(req, tx))
+    right.append(statement_zone(req))                   # always there, below whatever the movement shows
     return layout.page(req, 'transactions', layout.two_columns(left, right, even=True), 'Buchungen',
                        _menu2(req, 'list', _list_filters(req, account, status)), period=True)
 
@@ -476,7 +480,8 @@ def _preview(req: Request, staged: dict) -> Safe:
     can_import = False
     for index, statement in enumerate(staged['statements']):
         account = req.db.get('BankAccounts', statement['account_id']) if statement['account_id'] else None
-        title = f"{statement['label'] or staged['file_name']} → " + (account['Name'] if account else t('kein Konto gefunden'))
+        title = f"{statement['label'] or statement.get('file_name') or staged['file_name']} → " \
+            + (account['Name'] if account else t('kein Konto gefunden'))
         notes = [tag('p', warning, cls='warnColor') for warning in statement['warnings']]
         if account is None:
             notes.append(tag('p', t('Die IBAN des Auszugs gehört zu keinem angelegten Konto: ')
@@ -521,7 +526,8 @@ def import_page(req: Request):
                      tag('tr', tag('td', t('Konto')), tag('td', _select('account', accounts, req.q_id('account'),
                                                                         t('automatisch über die IBAN des Auszugs')))),
                      tag('tr', tag('td', t('Datei')), tag('td', tag('input', type='file', name='file', required=True,
-                                                                    accept='.xml,.zip,.csv,.txt'))), cls='form-table'),
+                                                                    multiple=True, accept=STATEMENT_FILES))),
+                     cls='form-table'),
                  layout.button('Hochladen und prüfen'), method='post', action='/transactions/import/upload',
                  enctype='multipart/form-data')
     history = []
@@ -536,36 +542,57 @@ def import_page(req: Request):
     left = layout.box(layout.table(['Importiert', 'Konto', 'Datei', 'Format', ('neu', 'num'), ('doppelt', 'num'),
                                     'von', ''], history, empty='Noch kein Import.'), title='Bisherige Importe')
     right = layout.box(upload if layout.need_write(req) else layout.hint(t('Nur Lesezugriff.')),
-                       layout.hint(t('Gelesen werden CAMT (camt.053 und camt.052 als XML oder ZIP) und CSV-Exporte '
-                                     'deutscher Banken. Schon importierte Umsätze werden erkannt und nicht doppelt '
-                                     'angelegt. Vor dem Import zeigt eine Vorschau, was neu ist.')),
-                       title='Kontoauszug importieren')
-    return layout.page(req, 'transactions', layout.two_columns(left, [right]), 'Import', _menu2(req, 'import'))
+                       layout.hint(t('Mit gewähltem Konto, wenn der Auszug seine IBAN nicht nennt. Schon importierte '
+                                     'Umsätze werden erkannt und nicht doppelt angelegt.')),
+                       title='Kontoauszug mit Kontowahl importieren')
+    return layout.page(req, 'transactions', layout.two_columns(left, [statement_zone(req), right]), 'Import',
+                       _menu2(req, 'import'))
+
+
+def statement_zone(req: Request):
+    """The box with the drop area for bank statements, or None for a user who may not import.
+    Several files can be dropped at once; they share one preview."""
+    if not layout.need_write(req):
+        return None
+    return layout.box(blocks.dropzone('/transactions/import/upload', {}, 'Kontoauszüge hierher ziehen oder klicken',
+                                      accept=STATEMENT_FILES),
+                      layout.hint(t('CAMT (camt.053 und camt.052 als XML oder ZIP) oder CSV, auch mehrere Dateien auf '
+                                    'einmal. Das Konto wird über die IBAN des Auszugs gefunden. Vor dem Import zeigt eine '
+                                    'Vorschau, was neu ist.')),
+                      title='Kontoauszüge hochladen')
 
 
 @route('POST', '/transactions/import/upload', max_body=MAX_UPLOAD_BYTES)
 def import_upload(req: Request):
+    """Read the uploaded statements and stage them for the preview. Nothing is imported here.
+    One file that cannot be read refuses the whole upload. Answers JSON for the drop area."""
     if not req.files:
         raise ValidationError('Bitte eine Datei wählen.')
-    part = req.files[0]
-    try:
-        statements = importers.parse_upload(part.filename, part.content)
-    except importers.ImportError_ as error:
-        raise ValidationError(str(error)) from None
+    if len(req.files) > MAX_STATEMENT_FILES:
+        raise ValidationError(f'Höchstens {MAX_STATEMENT_FILES} Dateien auf einmal.')
     chosen = req.f_id('account')
     if chosen and req.db.get('BankAccounts', chosen) is None:
         chosen = None
-    staged = {'token': secrets.token_hex(16), 'file_name': files.safe_name_part(part.filename, 120), 'statements': []}
-    for statement in statements:
-        found = banking.account_by_iban(req.db, statement.iban)
-        account_id = chosen or (found['ID'] if found else None)
-        warnings = list(statement.warnings)
-        if chosen and found and found['ID'] != chosen:
-            warnings.append(t('Achtung: Die IBAN des Auszugs gehört zu einem anderen Konto als dem gewählten.'))
-        staged['statements'].append({'format': statement.format, 'iban': statement.iban, 'label': statement.label,
-                                     'rows': statement.rows, 'warnings': warnings, 'account_id': account_id})
+    staged = {'token': secrets.token_hex(16), 'file_name': files.safe_name_part(req.files[0].filename, 120),
+              'statements': []}
+    for part in req.files:
+        name = files.safe_name_part(part.filename, 120)
+        try:
+            statements = importers.parse_upload(part.filename, part.content)
+        except importers.ImportError_ as error:
+            raise ValidationError(str(error) if len(req.files) == 1 else f'{name}: {error}') from None
+        for statement in statements:
+            found = banking.account_by_iban(req.db, statement.iban)
+            account_id = chosen or (found['ID'] if found else None)
+            warnings = list(statement.warnings)
+            if chosen and found and found['ID'] != chosen:
+                warnings.append(t('Achtung: Die IBAN des Auszugs gehört zu einem anderen Konto als dem gewählten.'))
+            staged['statements'].append({'format': statement.format, 'iban': statement.iban, 'label': statement.label,
+                                         'rows': statement.rows, 'warnings': warnings, 'account_id': account_id,
+                                         'file_name': name})
     (_stage_dir(req) / f"{staged['token']}.json").write_text(json.dumps(staged, ensure_ascii=False), encoding='utf-8')
-    return redirect(f"/transactions/import?token={staged['token']}")
+    target = f"/transactions/import?token={staged['token']}"
+    return json_response({'redirect': target}) if req.wants_json() else redirect(target)
 
 
 @route('POST', '/transactions/import/confirm')
@@ -576,8 +603,8 @@ def import_confirm(req: Request):
     for statement in staged['statements']:
         if not statement['account_id'] or not statement['rows']:
             continue
-        result = banking.import_rows(req.db, statement['account_id'], statement['rows'], staged['file_name'],
-                                     statement['format'])
+        result = banking.import_rows(req.db, statement['account_id'], statement['rows'],
+                                     statement.get('file_name') or staged['file_name'], statement['format'])
         new += result['New']
         duplicates += result['Duplicates']
     path.unlink(missing_ok=True)

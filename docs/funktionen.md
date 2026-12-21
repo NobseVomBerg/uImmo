@@ -93,6 +93,7 @@ Rechts zur gewählten Bewegung:
   Der Rest zum Betrag der Bewegung wird mitgerechnet; gebucht wird nur, wenn die Zeilen den Betrag ergeben.
   „Zuordnung merken“ lernt für das nächste Mal.
 - **Belege:** verknüpfte Dokumente, Auswahl passender Belege (★), Ablagefläche für einen neuen Beleg.
+- **Kontoauszüge hochladen:** die Ablagefläche des Imports, immer da, auch ohne gewählte Bewegung.
 
 Nach dem Buchen springt die Seite zur nächsten offenen Bewegung.
 
@@ -104,7 +105,10 @@ anlegen (Barzahlung, Korrektur) und die Summen je Kostenart.
 
 ### Import `/transactions/import`
 
-Datei wählen (CAMT als XML oder ZIP, CSV), das Konto wird über die IBAN des Auszugs gefunden oder gewählt. Die
+Kontoauszüge auf die Ablagefläche „Kontoauszüge hochladen“ ziehen oder dort anklicken (CAMT als XML oder ZIP,
+CSV; bis zu 24 Dateien auf einmal, sie teilen sich eine Vorschau). Dieselbe Fläche steht rechts auf der Seite der
+Kontobewegungen. Das Konto wird über die IBAN des Auszugs gefunden; nennt der Auszug keine, gibt es daneben das
+Formular mit Kontowahl. Lässt sich eine der Dateien nicht lesen, wird nichts angenommen und die Datei genannt. Die
 Vorschau zeigt jede Zeile als neu, doppelt oder „prüfen“ (gleicher Tag und Betrag, anderer Text) und die
 Hinweise des Importers (Saldo stimmt nicht, vorgemerkte Umsätze übergangen). Erst „Neue Umsätze importieren“
 schreibt. Ein Import lässt sich als Ganzes zurücknehmen.
