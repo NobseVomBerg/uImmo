@@ -207,5 +207,17 @@ def hint(text: str) -> Safe:
     return tag('p', text, cls='hint')
 
 
+def help_button(target_id: str) -> Safe:
+    """The round "?" in the head of a form; it shows or hides the help box with this id."""
+    return tag('button', '?', type='button', cls='helpButton', data_toggle=f'#{target_id}', title=t('Hilfe'),
+               aria_label=t('Hilfe'))
+
+
+def help_box(box_id: str, title: str, items: list, is_open: bool = False) -> Safe:
+    """A short help inside a form: a title and a few points. Closed until its button is used."""
+    return tag('div', tag('b', t(title)), tag('ul', [tag('li', item) for item in items]),
+               id=box_id, cls='helpBox' if is_open else 'helpBox hidden')
+
+
 def need_write(req: Request) -> bool:
     return req.role == 'write'

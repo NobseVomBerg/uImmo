@@ -16,7 +16,9 @@ def _fields(db, property_id=None) -> list:
     parents = [(p['ID'], properties.label(p)) for p in properties.tree(db) if not p['Depth'] and p['ID'] != property_id]
     return [
         forms.Field('OwnershipType', 'Eigentumsform', 'select', True, list(OWNERSHIP_TYPES.items()), empty_label=None),
-        forms.Field('ParentID', 'Gehört zu', 'select', choices=parents, help='Nur für Einheiten: das Objekt, in dem sie liegen.'),
+        forms.Field('ParentID', 'Gehört zu', 'select', choices=parents,
+                    help='Nur für Einheiten: das Objekt, in dem sie liegen. Leer bei einer neuen Einheit: '
+                         'Das Gebäude wird als WEG mit angelegt.'),
         forms.Field('ObjectType', 'Objektart', 'select', True, list(OBJECT_TYPES.items()), empty_label=None),
         forms.Field('Abbreviation', 'Kürzel', required=True, max_length=40,
                     help='Kurz und eindeutig, zum Beispiel Ort und Hausnummer. Steht in Dateinamen.'),
@@ -30,12 +32,30 @@ def _fields(db, property_id=None) -> list:
         forms.Field('LivingArea', 'Wohnfläche (m²)', 'decimal'),
         forms.Field('UsableArea', 'Nutzfläche (m²)', 'decimal'),
         forms.Field('Share', 'Miteigentumsanteil', 'int', help='Für Teileigentum: Anteil an der Summe der Anteile des Objekts.'),
-        forms.Field('ShareTotal', 'Summe der Anteile', 'int', help='Für ganze Objekte, üblich sind 1.000 oder 10.000.'),
+        forms.Field('ShareTotal', 'Summe der Anteile', 'int', help='Für ganze Objekte, auch für ein mit angelegtes Gebäude. Üblich sind 1.000 oder 10.000.'),
         forms.Field('Rooms', 'Zimmer', 'decimal'),
         forms.Field('ConstructionYear', 'Baujahr', 'int'),
         forms.Field('Notes', 'Zusatzinfos', 'textarea', max_length=2000),
         forms.Field('IsActive', 'Aktiv', 'bool'),
     ]
+
+
+HELP_ID = 'propertyHelp'
+
+
+def _help(req: Request, is_open: bool):
+    """The short help of the form: what to create for a house and what for a flat."""
+    def lead(text, href):
+        return tag('a', tag('b', t(text)), href=href) if layout.need_write(req) else tag('b', t(text))
+
+    return layout.help_box(HELP_ID, 'Was lege ich an?', [
+        [lead('Eigenes Haus:', '/properties?new=1'), ' ',
+         t('ein Objekt mit „Alleineigentum“. Wohnungen darin kommen über „Neue Einheit“ dazu; ohne Einheiten gilt '
+           'das Haus selbst als vermietbar.')],
+        [lead('Wohnung in einer WEG:', '/properties?new=1&as=unit'), ' ',
+         t('Eigentumsform „Einheit“, „Gehört zu“ leer lassen, Miteigentumsanteil angeben. Das Gebäude wird mit '
+           'angelegt; was dort fehlt, lässt sich später ergänzen. Die anderen Wohnungen braucht es nicht.')],
+    ], is_open)
 
 
 def _menu2(req: Request):
@@ -125,7 +145,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
     if values is None:
         values = dict(prop) if prop else {'OwnershipType': 'Sole', 'ObjectType': 'Building', 'Country': 'Deutschland',
                                          'ShareTotal': 10000, 'IsActive': 1, 'ParentID': req.q_id('parent')}
-        if values.get('ParentID') and not prop:
+        if not prop and (values.get('ParentID') or req.q('as') == 'unit'):
             values.update(OwnershipType='Unit', ObjectType='Apartment')
     title = properties.label(prop) if prop else t('Neues Objekt')
     buttons = []
@@ -149,12 +169,20 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
         land = properties.land_area_of_unit(prop, parent)
         if land is not None:
             notes.append(layout.hint(t('Grundstücksanteil nach Miteigentumsanteil: ') + forms.decimal_text(land) + ' m²'))
+        if not prop['Street'] and parent['Street']:
+            notes.append(layout.hint(t('Anschrift vom Objekt: ') + f"{parent['Street']}, {parent['PostalCode']} "
+                                                                 f"{parent['City']}".strip(', ')))
+        if properties.missing(parent):
+            notes.append(tag('p', tag('a', parent['Abbreviation'], href=f"/properties?id={parent['ID']}"), ': ',
+                             t(properties.missing(parent)), cls='warnColor'))
     if prop and not prop['ParentID']:
-        hint = properties.area_hint(db, prop)
-        if hint:
-            notes.append(tag('p', hint, cls='warnColor'))
+        for hint in (properties.missing(prop), properties.area_hint(db, prop)):
+            if hint:
+                notes.append(tag('p', hint, cls='warnColor'))
     form = tag('form', forms.hidden(id=prop['ID'] if prop else None),
-               tag('h2', title), tag('div', buttons, cls='rowWithObjects'), tag('div', second, cls='rowWithObjects'),
+               tag('div', tag('h2', title), layout.help_button(HELP_ID), cls='boxHead'),
+               _help(req, is_open=not prop and db.val('SELECT 1 FROM Properties LIMIT 1') is None),
+               tag('div', buttons, cls='rowWithObjects'), tag('div', second, cls='rowWithObjects'),
                forms.render(_fields(db, selected), values, errors), notes,
                method='post', action='/properties/save')
     right = [layout.box(form)]
@@ -180,13 +208,19 @@ def save(req: Request):
     fields = _fields(req.db, property_id)
     values, errors = forms.parse(fields, req)
     if not errors:
+        brings_building = property_id is None and values.get('OwnershipType') == 'Unit' and not values.get('ParentID')
         try:
             saved = properties.save(req.db, property_id, values)
         except ValidationError as error:
             errors[error.field or '_'] = error.message
         else:
             files.refresh_names_of(req.db, 'Property', saved)
-            req.flash(t('Gespeichert.'))
+            message = t('Gespeichert.')
+            if brings_building:
+                building = properties.top_of(req.db, saved)
+                message += ' ' + t('Das Gebäude „{name}“ wurde mit angelegt.').format(name=building['Abbreviation'])
+                message += ' ' + t(properties.missing(building))
+            req.flash(message.strip())
             return redirect(f'/properties?id={saved}')
     req.flash(forms.first_error(errors, fields), 'error')
     return _page(req, req.f_id(), values, errors, 400)

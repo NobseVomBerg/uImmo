@@ -99,6 +99,11 @@ tr.sum td				{ font-weight: 700; border-top: 2px solid #888; }
 .checkList label		{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plainTable, .plainTable tr, .plainTable tr:hover	{ border: none; background: none; }
 .plainTable td, .plainTable th	{ padding: 2px 8px 2px 0; background: none; }
+.boxHead				{ display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.helpButton				{ flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; font-weight: 700; }
+.helpBox				{ border: 1px solid var(--border); border-radius: 5px; padding: 8px 10px; margin-bottom: 8px; background: var(--bg); max-width: 760px; box-sizing: border-box; line-height: 1.4; }
+.helpBox ul				{ margin: 4px 0 0; padding-left: 18px; }
+.helpBox li + li		{ margin-top: 4px; }
 
 /* Buttons and badges */
 .coloredButton			{ display: inline-block; color: #fff !important; border: none; border-radius: 5px; padding: 7px 14px; margin: 2px 4px 2px 0; cursor: pointer; }

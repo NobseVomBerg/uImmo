@@ -27,7 +27,15 @@ Flächen, Miteigentumsanteil, Summe der Anteile, Zimmer, Baujahr, Zusatzinfos, a
 - Ganze Objekte brauchen Grundstücks- und Wohnfläche. Eine Einheit braucht ihr Objekt; Teileigentum in einer
   WEG braucht einen Anteil. Die Wohnfläche einer Einheit wird aus dem Anteil vorgeschlagen und ist änderbar,
   die Grundstücksfläche wird nur angezeigt.
+- Eine neue Einheit ohne „Gehört zu“ bringt ihr Gebäude mit: Es entsteht als WEG mit Anschrift, Baujahr und
+  Summe der Anteile aus dem Formular und heißt wie das Kürzel der Einheit vor dem letzten Bindestrich
+  („Garten5-WE3“ ergibt „Garten5“), sonst wie die Straße. Gibt es ein Objekt dieses Namens schon, wird nichts
+  angelegt und auf „Gehört zu“ verwiesen. Die Flächen des Gebäudes bleiben leer; am Gebäude und an der Einheit
+  steht, was noch fehlt, und beim nächsten Speichern des Gebäudes wird es verlangt.
 - Ergeben die Einheiten nicht die Wohnfläche oder die Anteile des Objekts, steht ein Hinweis da.
+- „?“ oben rechts im Formular zeigt eine kurze Hilfe, was für ein eigenes Haus und was für eine Wohnung in
+  einer WEG anzulegen ist; bei leerem Bestand ist sie von Anfang an offen. Der Baustein (`layout.help_button`,
+  `layout.help_box`) ist für weitere Formulare gedacht.
 - Knöpfe: Speichern, Als neu speichern, Löschen (auf Wunsch mit den Dateien, die nur hier verknüpft sind);
   darunter „Nebenkostenabrechnung erstellen“, „Buchungen“, „Neue Einheit“.
 - Blöcke: Eigentümer (Kontakt, Bruchteil, Kauf, Verkauf), Mietverträge, Bankkonten, Bilder (Ablagefläche,

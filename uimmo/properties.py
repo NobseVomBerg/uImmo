@@ -21,6 +21,8 @@ from .util import fold, squeeze, street_key
 
 # object types that have no living area
 NO_LIVING_AREA = frozenset({'Land', 'Garage', 'ParkingSpace'})
+# what a unit says about its house and not about itself
+BUILDING_ADDRESS = ('Street', 'PostalCode', 'City')
 
 
 def tree(db, active_only: bool = False) -> list:
@@ -174,8 +176,63 @@ def _area(value) -> str:
     return f'{Decimal(str(value)):.2f}'.replace('.', ',')
 
 
+def missing(prop) -> str:
+    """German note naming what a whole object still lacks, else ''. A building that came along
+    with its first unit starts without its areas."""
+    if prop['ParentID']:
+        return ''
+    lacking = []
+    if prop['LandArea'] is None:
+        lacking.append('Grundstücksfläche')
+    if prop['LivingArea'] is None and prop['ObjectType'] not in NO_LIVING_AREA:
+        lacking.append('Wohnfläche')
+    return f"Es fehlen noch: {', '.join(lacking)}." if lacking else ''
+
+
+def _building_for(db, unit: dict) -> dict:
+    """The condominium building that is created along with a new unit entered without an object.
+
+    It takes what the form of the unit says about the house: address, year of construction and
+    the sum of all shares. Its areas stay empty and are named by :func:`missing`.
+    """
+    building = {'OwnershipType': 'Condominium', 'ObjectType': 'Building', 'ParentID': None,
+                'Abbreviation': _building_abbreviation(db, unit['Abbreviation'], unit.get('Street') or ''),
+                'ConstructionYear': unit.get('ConstructionYear'), 'IsActive': 1,
+                'ShareTotal': unit['ShareTotal'] if (unit.get('ShareTotal') or 0) > 0 else 10000,
+                'LandArea': None, 'LivingArea': None}
+    for name in BUILDING_ADDRESS:
+        building[name] = unit.get(name) or ''
+    building['Country'] = unit.get('Country') or 'Deutschland'
+    return building
+
+
+def _building_abbreviation(db, unit_abbreviation: str, street: str) -> str:
+    """A free abbreviation for the building of a unit: what stands before the last hyphen or
+    space of the unit's ("Garten5-WE3" gives "Garten5"), else the street, else the unit's with
+    "-Haus". An object that already has the first of these is most likely the building meant."""
+    def taken(name):
+        return db.one('SELECT ID, ParentID, Abbreviation FROM Properties WHERE Abbreviation = ? COLLATE NOCASE', (name,))
+
+    own = unit_abbreviation.lower()
+    head = re.split(r'[- ](?=[^- ]*$)', unit_abbreviation)[0].strip('- ') if re.search(r'[- ]', unit_abbreviation) else ''
+    if head:
+        found = taken(head)
+        if found is not None and found['ParentID'] is None:
+            raise ValidationError(f"Das Objekt „{found['Abbreviation']}“ gibt es schon. Gehört die Einheit dazu, "
+                                  'bitte bei „Gehört zu“ wählen.', 'ParentID')
+    names = [head, ''.join(street.split())[:40], f'{unit_abbreviation[:35]}-Haus']
+    names += [f'{unit_abbreviation[:35]}-Haus{number}' for number in range(2, 100)]
+    for name in names:
+        if name and name.lower() != own and taken(name) is None:
+            return name
+    raise ValidationError('Für das Gebäude ist kein Kürzel frei. Bitte zuerst das Gebäude anlegen.', 'ParentID')
+
+
 def save(db, property_id, values: dict) -> int:
-    """Insert (``property_id`` None) or update a property after checking its consistency."""
+    """Insert (``property_id`` None) or update a property after checking its consistency.
+
+    A new unit without an object brings its building: see :func:`_building_for`.
+    """
     kind = values.get('OwnershipType')
     if kind not in OWNERSHIP_TYPES:
         raise ValidationError('Bitte eine Eigentumsform wählen.', 'OwnershipType')
@@ -189,8 +246,12 @@ def save(db, property_id, values: dict) -> int:
     if clash:
         raise ValidationError('Dieses Kürzel ist schon vergeben.', 'Abbreviation')
 
+    building = None
     if kind == 'Unit':
-        parent = db.get('Properties', values.get('ParentID'))
+        if property_id is None and not values.get('ParentID'):
+            building = parent = _building_for(db, values)
+        else:
+            parent = db.get('Properties', values.get('ParentID'))
         if parent is None or parent['ParentID'] is not None:
             raise ValidationError('Eine Einheit braucht ein Objekt, zu dem sie gehört.', 'ParentID')
         if property_id and parent['ID'] == property_id:
@@ -208,6 +269,8 @@ def save(db, property_id, values: dict) -> int:
             guess = Decimal(str(parent['LivingArea'])) * values['Share'] / parent['ShareTotal']
             values['LivingArea'] = float(guess.quantize(Decimal('0.01')))
         values['LandArea'] = None
+        if not values.get('ShareTotal') or values['ShareTotal'] <= 0:
+            values['ShareTotal'] = parent['ShareTotal']        # the column of a unit only repeats its object's
     else:
         values['ParentID'] = None
         values['Share'] = None
@@ -222,6 +285,11 @@ def save(db, property_id, values: dict) -> int:
             raise ValidationError('Eine Fläche kann nicht negativ sein.', name)
 
     with db.tx():
+        if building is not None:
+            values['ParentID'] = db.insert('Properties', building)
+            db.log('insert', 'Properties', values['ParentID'], building['Abbreviation'])
+            for name in BUILDING_ADDRESS:
+                values[name] = ''
         if property_id is None:
             property_id = db.insert('Properties', values)
             db.log('insert', 'Properties', property_id, values['Abbreviation'])
