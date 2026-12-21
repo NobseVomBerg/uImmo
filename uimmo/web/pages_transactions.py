@@ -63,7 +63,7 @@ def _list_filters(req: Request, account, status) -> Safe:
     keep = [tag('input', type='hidden', name=n, value=v[-1]) for n, v in req.query.items() if n not in ('account', 'id')]
     account_form = tag('form', keep, tag('select', [tag('option', t('alle Konten'), value='')] + [
         tag('option', label, value=key, selected=key == account) for key, label in accounts],
-        name='account', data_autosubmit=True), method='get', action=req.path)
+        name='account', data_autosubmit=True), method='get', action=req.view)
     pills = [tag('a', t(label), href=req.url(status=key, id=None), cls='pill active' if key == status else 'pill')
              for key, label in STATUS_FILTER.items()]
     return join([account_form, pills, layout.property_select(req), layout.search_box(req)])
@@ -414,7 +414,7 @@ def _journal_page(req: Request, selected=None, values=None, errors=None, status:
     filters = join([
         tag('form', keep, tag('select', [tag('option', t('alle Kostenarten'), value='')] + [
             tag('option', label, value=key, selected=str(key) == cost_type) for key, label in cost_options],
-            name='cost_type', data_autosubmit=True), method='get', action=req.path),
+            name='cost_type', data_autosubmit=True), method='get', action=req.view),
         layout.property_select(req),
         tag('a', t('nach Leistungszeitraum'), href=req.url(basis='period'), cls='pill active' if basis == 'period' else 'pill'),
         tag('a', t('nach Buchungsdatum'), href=req.url(basis='date'), cls='pill active' if basis == 'date' else 'pill')])

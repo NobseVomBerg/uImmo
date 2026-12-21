@@ -39,7 +39,8 @@ uimmo/
   billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py
   pdfgen.py              PDF-Schreiber
   web/                   http.py (Türsteher), layout.py, forms.py, html.py, blocks.py, pages_*.py, api.py, static/
-  demo/                  Demodaten und Testablauf
+  demo/                  Demodaten: seed.py, papers.py, flows.py füllen den ersten Bestand per Code;
+                         browser.py, walk.py, walk_papers.py geben den zweiten über die Formulare ein
 tools/                   cla_check.py (CLA-Prüfung in GitHub Actions), probe_reader.py (Tesseract-Probe im Image),
                          make_icon.py, make_social_preview.py
 tests/                   pytest
@@ -168,6 +169,26 @@ Tests: `tests/test_receipt_isolated.py`; echtes Tesseract im Probestart des Imag
 `python -m pytest`. Jeder Test hat sein eigenes Datenverzeichnis (`tests/conftest.py`). Feste Daten statt
 „heute“. `tests/test_demo_flow.py` prüft den ganzen Ablauf an den Demodaten; die Zahlen dort sind die Messlatte
 für Änderungen an Vorschlägen und Erkennung.
+
+### Der Durchlauf über die Formulare
+
+`uimmo/demo/browser.py` ist ein Browser ohne Fenster: Er fragt die App über `http.process`, mit Sitzung und
+CSRF-Token, liest aus jeder Seite Formulare, Knöpfe und Ablageflächen und schickt ein Formular so ab, wie es ein
+Browser täte – jedes Feld mit dem Wert, den die Seite ihm gab, geändert nur, wo etwas eingetippt wird. Ein Feld,
+das das Formular nicht hat, oder ein Eintrag, den eine Auswahl nicht kennt, ist ein Fehler. `walk.py` gibt damit
+einen ganzen Bestand ein und bricht ab, sobald ein Formular etwas ablehnt, das es nehmen soll. Was der Durchlauf
+gefunden hat, steht einzeln in `tests/test_form_findings.py`; `tests/test_walk.py` prüft sein Ergebnis.
+
+Ein neues Formular oder ein neues Feld gehört in den Durchlauf, wenn es zu einem der Fälle dort gehört. Was das
+Skript der Seite im echten Browser tut (Token ergänzen, `data-post`, Hochladen, „Zeile hinzufügen“), macht
+`browser.py` von Hand nach; ändert sich `app.js` dort, ändert sich `browser.py` mit.
+
+### Seiten, die eine Aktion zeichnet
+
+Lehnt eine Aktion ihr Formular ab, zeichnet sie die Seite selbst neu (Status 400). Die Adresse der Anfrage ist
+dann die der Aktion. Links, Filter und Zeitraumknöpfe der Seite bauen deshalb auf `req.view` und nie auf
+`req.path`: Das ist für eine Aktion die längste Seitenadresse, unter der sie liegt (`/leases` für
+`/leases/term/save`).
 
 ## Versionen und Releases
 

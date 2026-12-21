@@ -309,7 +309,9 @@ def _rule_suggestions(ctx: Context, tx) -> list:
     * five when the purpose carries a keyword of the rule's cost type, and fifteen off when
       it carries the keyword of another one - a supplier that bills water and electricity
       from one account is told apart by what the purpose says;
-    * five when the purpose names the rule's property, fifteen off when it names another.
+    * five when the purpose names the rule's property, fifteen off when it names another;
+      a house and its flats do not contradict each other, but only the only flat of a house
+      is confirmed by the house being named.
     """
     out = []
     iban = clean_iban(tx['CounterpartyIBAN'])
@@ -344,9 +346,15 @@ def _rule_suggestions(ctx: Context, tx) -> list:
             score -= 15
             reasons.append(f"Verwendungszweck deutet auf {by_keyword['Name']}")
         if named is not None and property_id:
-            related = {named['ID'], named.get('ParentID')}
-            if property_id in related or ctx.prop_by_id.get(property_id, {}).get('ParentID') == named['ID']:
+            if property_id == named['ID']:
                 score += 5
+            elif property_id == named.get('ParentID'):
+                pass        # the purpose names a flat, the rule its house: no contradiction, no confirmation
+            elif ctx.prop_by_id.get(property_id, {}).get('ParentID') == named['ID']:
+                # the purpose names the house, the rule one of its flats: that confirms the
+                # rule only when the house has no other flat it could mean
+                if sum(1 for p in ctx.props if p.get('ParentID') == named['ID']) == 1:
+                    score += 5
             else:
                 score -= 15
                 reasons.append(f"Verwendungszweck nennt {named['Abbreviation']}")
@@ -427,6 +435,11 @@ def _document_suggestions(ctx: Context, tx, fallback) -> list:
             continue
         cost_type = ctx.cost_by_id.get(doc['CostTypeID'])
         property_id = doc['PropertyID']
+        if cost_type is None and 'weg_statement' in (doc['DocumentTypes'] or '').split(','):
+            # what the statement of a property manager ends in is house money, whichever way it flows:
+            # an additional payment, or a credit that lowers what was paid
+            cost_type = ctx.cost_by_code.get('HAUSGELD')
+            reasons.append('Ergebnis einer Hausgeldabrechnung')
         if cost_type is None and fallback is not None:
             cost_type = ctx.cost_by_id.get(fallback.lines[0]['CostTypeID'])
             reasons.append('Kostenart aus ' + ('gelernter Regel' if fallback.kind == 'rule' else 'Stichwort'))
@@ -472,6 +485,16 @@ def suggest(db, tx, ctx: Context = None) -> list:
             if candidate.score >= SAFE_SCORE:
                 candidate.score = SAFE_SCORE - 5
                 candidate.reasons.append('mehrere Regeln passen gleich gut')
+    named, _ = properties.find_mentioned(ctx.props, tx['Purpose'])
+    for candidate in by_rule:
+        # one payee, one kind of cost, several objects (a town that sends the land tax for each
+        # flat): a rule is only as good as the purpose naming exactly its object
+        line = candidate.lines[0]
+        others = any(other.lines[0]['CostTypeID'] == line['CostTypeID'] and other.lines[0]['PropertyID'] != line['PropertyID']
+                     for other in by_rule)
+        if others and candidate.score >= SAFE_SCORE and (named is None or named['ID'] != line['PropertyID']):
+            candidate.score = SAFE_SCORE - 5
+            candidate.reasons.append('für diesen Empfänger gibt es Regeln zu mehreren Objekten')
     plain = by_rule + _keyword_suggestions(ctx, tx)
     plain.sort(key=lambda s: -s.score)
     found += _document_suggestions(ctx, tx, plain[0] if plain else None) + plain

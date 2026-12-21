@@ -80,6 +80,11 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
 - Messlatte ist `tests/test_demo_flow.py`: Kein als sicher eingestufter Vorschlag darf falsch sein. Nach jeder
   Änderung an `suggest.py`, `banking._learn` oder `receipts/` `python -m uimmo.demo --data <neuer Ordner>`
   laufen lassen und die Auswertung ansehen.
+- Zweite Messlatte ist `tests/test_walk.py`: ein Bestand, der ganz über die Formulare eingegeben wird
+  (`uimmo/demo/walk.py`, Welt und Papiere in `walk_papers.py`). Ein neues Formularfeld, das zu einem der Fälle
+  dort gehört, kommt in den Durchlauf; was er findet, bekommt einen Test in `tests/test_form_findings.py`.
+- Links und Filter einer Seite bauen auf `req.view`, nie auf `req.path` (eine Aktion zeichnet die Seite bei
+  einem Fehler selbst).
 
 ## Tests
 

@@ -29,6 +29,9 @@ def _fields(db, new: bool) -> list:
         forms.Field('Tenant1', 'Hauptmieter', 'select', True, people),
         forms.Field('Tenant2', 'Weiterer Mieter', 'select', choices=people),
         forms.Field('Tenant3', 'Weiterer Mieter', 'select', choices=people),
+        forms.Field('IsOwnUse', 'Eigennutzung', 'bool',
+                    help='Der Eigentümer nutzt die Einheit selbst. Als Hauptmieter den Eigentümer wählen. Seine '
+                         'Personen zählen bei der Umlage mit; sein Anteil bleibt bei ihm, ein Anschreiben gibt es nicht.'),
         forms.Field('Reference', 'Vertragsnummer / Kennung', max_length=60,
                     help='Steht sie im Verwendungszweck, wird die Zahlung diesem Vertrag vorgeschlagen.'),
         forms.Field('StartDate', 'Mietbeginn', 'date', True),
@@ -38,7 +41,7 @@ def _fields(db, new: bool) -> list:
         forms.Field('Notes', 'Zusatzinfos', 'textarea', max_length=2000),
     ]
     if new:
-        fields[6:6] = [f for f in TERM_FIELDS if f.name != 'ValidFrom']
+        fields[7:7] = [f for f in TERM_FIELDS if f.name != 'ValidFrom']
     return fields
 
 
@@ -58,7 +61,7 @@ def _list(req: Request, selected):
     for lease in leases.list_all(req.db, property_ids=scope, period=req.period()):
         term = leases.term_at(req.db, lease['ID'], today)
         rows.append(layout.row([
-            lease['Abbreviation'], lease['Tenants'], (fmt_date(lease['StartDate']), 'nowrap'),
+            lease['Abbreviation'], leases.who(lease), (fmt_date(lease['StartDate']), 'nowrap'),
             (fmt_date(lease['EndDate']) or t('laufend'), 'nowrap'),
             (money.fmt(leases.total_of(term)) if term else '', 'num'), _status(lease, today),
             layout.edit_icon(f"/leases?id={lease['ID']}")], f"/leases?id={lease['ID']}", lease['ID'] == selected))
@@ -159,7 +162,7 @@ def save(req: Request):
     fields = _fields(req.db, lease_id is None)
     values, errors = forms.parse(fields, req)
     if not errors:
-        row = {name: values[name] for name in ('PropertyID', 'Reference', 'StartDate', 'EndDate', 'Notes')}
+        row = {name: values[name] for name in ('PropertyID', 'Reference', 'StartDate', 'EndDate', 'Notes', 'IsOwnUse')}
         row['DepositCents'] = values['DepositCents'] or 0
         row['PaymentDay'] = values['PaymentDay'] or 3
         tenants = [values['Tenant1'], values['Tenant2'], values['Tenant3']]

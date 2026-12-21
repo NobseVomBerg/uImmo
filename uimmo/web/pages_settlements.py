@@ -4,7 +4,7 @@
 """Page *Abrechnungen*: operating cost statements from draft to the PDF per tenant."""
 import datetime
 
-from .. import money, properties
+from .. import money, properties, receipts
 from ..billing import letter, settlement
 from ..choices import ADVANCE_MODES, ALLOCATION_KEYS, METER_TYPES, SETTLEMENT_STATUS
 from ..errors import NotFound, ValidationError
@@ -58,7 +58,9 @@ def _results(req: Request, computed: dict, stored: dict) -> Safe:
     lines, details = [], []
     for row in computed['rows']:
         slot = row['slot']
-        if row['lease'] and not (row['cost_cents'] or row['advance_cents']):
+        if row['own_use']:
+            pdf, balance = '', tag('span', t('trägt der Eigentümer'), cls='muted')
+        elif row['lease'] and not (row['cost_cents'] or row['advance_cents']):
             pdf, balance = '', tag('span', t('keine Kosten'), cls='muted')
         elif row['lease']:
             document_id = stored.get(slot.key)
@@ -74,16 +76,19 @@ def _results(req: Request, computed: dict, stored: dict) -> Safe:
         lines.append(layout.row([row['unit']['Abbreviation'], row['tenants'],
                                  f"{fmt_date(slot.first.isoformat())} – {fmt_date(slot.last.isoformat())}",
                                  (slot.days, 'num'), (money.fmt(row['cost_cents']), 'num'),
-                                 (money.fmt(row['advance_cents']) if row['lease'] else '', 'num'), (balance, 'num'), pdf],
-                                cls='' if row['lease'] else 'inactive'))
+                                 (money.fmt(row['advance_cents']) if row['lease'] and not row['own_use'] else '', 'num'),
+                                 (balance, 'num'), pdf],
+                                cls='' if row['lease'] and not row['own_use'] else 'inactive'))
         share_rows = [layout.row([
             line['item']['Label'], (money.fmt(line['item']['AmountCents']), 'num'),
-            letter.key_label(line['share'].key, line['item']['MeterType']),
+            line['item']['SourceKey'] or t('laut Hausgeldabrechnung') if line['item']['DocumentID']
+            else letter.key_label(line['share'].key, line['item']['MeterType']),
             (letter.basis_text(line['share'].key, line['share'].total_basis), 'num'),
             (letter.basis_text(line['share'].key, line['share'].own_basis), 'num'),
             (money.fmt(line['share'].cents), 'num')]) for line in row['lines']]
         months = max(1, round(slot.days / 30.4))
-        note = layout.hint(f"{t('Rechnerisch je Monat')}: {money.fmt(round(row['cost_cents'] / months))}") if row['lease'] else None
+        note = layout.hint(f"{t('Rechnerisch je Monat')}: {money.fmt(round(row['cost_cents'] / months))}") \
+            if row['lease'] and not row['own_use'] else None
         details.append(tag('details', tag('summary', f"{row['unit']['Abbreviation']} · {row['tenants']} · "
                                                        f"{money.fmt(row['cost_cents'])}"),
                            layout.table(['Kostenart', ('Gesamt', 'num'), 'Schlüssel', ('Basis gesamt', 'num'),
@@ -91,7 +96,9 @@ def _results(req: Request, computed: dict, stored: dict) -> Safe:
                            note))
     lines.append(layout.row([t('Summe'), '', '', '', (money.fmt(computed['total_cents']), 'num'), '', '', ''], cls='sum'))
     summary = layout.hint(f"{t('Auf Mieter umgelegt')}: {money.fmt(computed['tenant_cents'])} · "
-                          f"{t('Leerstand (Eigentümer)')}: {money.fmt(computed['vacancy_cents'])}")
+                          + (f"{t('Eigennutzung')}: {money.fmt(computed['own_use_cents'])} · "
+                             if computed['own_use_cents'] else '')
+                          + f"{t('Leerstand (Eigentümer)')}: {money.fmt(computed['vacancy_cents'])}")
     return layout.box(layout.table(['Einheit', 'Nutzer', 'Zeitraum', ('Tage', 'num'), ('Kostenanteil', 'num'),
                                     ('Vorauszahlung', 'num'), ('Ergebnis', 'num'), ''], lines), summary, details,
                       title='Ergebnis je Nutzer')
@@ -108,16 +115,21 @@ def _items_box(req: Request, computed: dict) -> Safe:
     for item in computed['items']:
         form_id = f"item{item['ID']}"
         differs = item['AmountCents'] != item['BookedCents']
+        without = tag('small', f" {t('ohne')} {', '.join(item['Excluded'])}") if item['Excluded'] else None
+        source = tag('small', ' ', tag('a', t('aus Hausgeldabrechnung'), href=f"/documents?id={item['DocumentID']}")) \
+            if item['DocumentID'] else None
         if not editable:
             lines.append(layout.row([
-                '✔' if item['IsIncluded'] else '–', item['Label'] + (f" ({item['UnitAbbreviation']})" if item['UnitAbbreviation'] else ''),
+                '✔' if item['IsIncluded'] else '–',
+                join([item['Label'] + (f" ({item['UnitAbbreviation']})" if item['UnitAbbreviation'] else ''), without, source]),
                 (money.fmt(item['BookedCents']), 'num'), (money.fmt(item['AmountCents']), 'num'),
                 letter.key_label(item['AllocationKey'], item['MeterType']), (money.fmt(item['LaborCents']), 'num'), '']))
             continue
         lines.append(tag('tr',
                          tag('td', tag('input', type='checkbox', name='IsIncluded', value='1', form=form_id,
                                        checked=bool(item['IsIncluded']), title=t('in die Abrechnung aufnehmen'))),
-                         tag('td', tag('input', name='Label', value=item['Label'], form=form_id, maxlength=120)),
+                         tag('td', tag('input', name='Label', value=item['Label'], form=form_id, maxlength=120),
+                             without, source),
                          tag('td', money.fmt(item['BookedCents']), cls='num'),
                          tag('td', tag('input', name='AmountCents', value=money.form_value(item['AmountCents']),
                                        form=form_id, cls='warnColor' if differs else None, size=9), cls='colAmount'),
@@ -156,6 +168,121 @@ def _items_box(req: Request, computed: dict) -> Safe:
                                    '„angesetzt“ geht in die Abrechnung; ein abweichender Betrag bleibt beim Neuholen stehen. '
                                    'Kosten, die auf eine Einheit gebucht sind, gehen direkt an diese Einheit.')))
     return layout.box(parts, title='Kostenposten')
+
+
+def _statements_box(req: Request, computed: dict):
+    """The statements of the property manager that belong to this object, with the way to take their positions."""
+    current = computed['settlement']
+    documents = settlement.statement_documents(req.db, current['ID'])
+    if not documents and computed['property']['OwnershipType'] != 'Condominium':
+        return None
+    editable = current['Status'] == 'draft' and layout.need_write(req)
+    lines = []
+    for doc in documents:
+        taken = f"{doc['Taken']} {t('Posten übernommen')}" if doc['Taken'] else t('noch nichts übernommen')
+        action = layout.link_button('Erneut übernehmen' if doc['Taken'] else 'Posten übernehmen',
+                                    f"/settlements/statement?id={current['ID']}&document={doc['ID']}", small=True) \
+            if editable else ''
+        lines.append(layout.row([tag('a', doc['Description'] or doc['FileName'], href=f"/documents?id={doc['ID']}"),
+                                 (fmt_date(doc['DocumentDate']), 'nowrap'), taken, action]))
+    return layout.box(
+        layout.table(['Abrechnung der Hausverwaltung', 'Datum', 'Stand', ''], lines, cls='plainTable',
+                     empty='Zu diesem Objekt ist keine Hausgeldabrechnung abgelegt.'),
+        [layout.hint(hint) for hint in computed['hints']],
+        layout.hint(t('Eine Hausgeldabrechnung unter „Belege“ hochladen und dort der Einheit zuordnen. Ihre umlagefähigen '
+                      'Posten kommen von hier als direkte Kosten der Einheit in diese Abrechnung. Was die Hausverwaltung '
+                      'nicht abrechnet, etwa die Grundsteuer, kommt aus den eigenen Buchungen dazu.')),
+        title='Aus der Hausgeldabrechnung')
+
+
+def _statement_page(req: Request, settlement_id, document_id, status: int = 200):
+    """The positions of one statement of the property manager, to choose what goes into the draft."""
+    db = req.db
+    current = settlement.get(db, settlement_id)
+    doc = db.get('Documents', document_id)
+    found = receipts.statement_of(db, doc) if doc is not None else None
+    if found is None or doc['ID'] not in {d['ID'] for d in settlement.statement_documents(db, settlement_id)}:
+        raise NotFound('document')
+    units = properties.units_of(db, current['PropertyID'])
+    linked = {doc['PropertyID']} | {r['EntityID'] for r in db.q(
+        "SELECT EntityID FROM DocumentLinks WHERE DocumentID = ? AND EntityType = 'Property'", (doc['ID'],))}
+    chosen = req.q_id('unit') or next((u['ID'] for u in units if u['ID'] in linked), units[0]['ID'] if len(units) == 1 else None)
+    cost_types = [dict(r) for r in db.q('SELECT ID, Name, IsAllocatable FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
+    passes = {r['ID'] for r in cost_types if r['IsAllocatable']}
+    options = [(r['ID'], r['Name']) for r in cost_types if r['IsAllocatable']]
+    lines = []
+    for index, position in enumerate(found.positions):
+        can = position.cost_type_id in passes
+        part = position.allocatable_cents
+        amount = part if part is not None else position.share_cents if can else 0
+        said = '–' if part is None else t('ja') if part == position.share_cents and part else t('nein') if not part \
+            else t('teilweise')
+        lines.append(tag('tr',
+                         tag('td', tag('input', type='checkbox', name='take', value=index, checked=bool(amount and can),
+                                       title=t('in die Abrechnung übernehmen'))),
+                         tag('td', tag('input', name=f'label{index}', value=position.label, maxlength=120),
+                             tag('span', position.quote, cls='quote')),
+                         tag('td', money.fmt(position.total_cents) if position.total_cents is not None else '', cls='num'),
+                         tag('td', position.key),
+                         tag('td', money.fmt(position.share_cents), cls='num'),
+                         tag('td', said),
+                         tag('td', tag('input', name=f'amount{index}', value=money.form_value(amount), size=9),
+                             cls='colAmount'),
+                         tag('td', _select(f'type{index}', options, position.cost_type_id if can else '', '–'))))
+    notes = [tag('p', note, cls='warnColor') for note in found.notes]
+    if found.sums_ok:
+        notes.append(tag('p', t('Die Summen des Papiers stimmen mit den gelesenen Zeilen überein.'), cls='successColor'))
+    back = f"/settlements?id={current['ID']}"
+    form = tag('form', forms.hidden(settlement=current['ID'], document=doc['ID'], count=len(found.positions)),
+               tag('div', tag('label', t('Einheit'), ' ', _select('unit', [(u['ID'], u['Abbreviation']) for u in units],
+                                                                  chosen, '–' if len(units) > 1 else None)),
+                   layout.button('Gewählte Posten übernehmen') if found.positions else None,
+                   layout.link_button('Zurück zur Abrechnung', back, 'gray'), cls='rowWithObjects'),
+               layout.table(['', 'Posten (mit Fundstelle)', ('Kosten des Hauses', 'num'), 'Schlüssel', ('Anteil', 'num'),
+                             'umlagefähig laut Papier', ('angesetzt', 'num'), 'Kostenart'], lines, cls='splitTable',
+                            empty='In diesem Dokument wurde keine Kostentabelle gefunden.'),
+               method='post', action='/settlements/statement/apply')
+    body = tag('div', layout.box(
+        tag('h2', f"{t('Posten übernehmen')}: {doc['Description'] or doc['FileName']}"),
+        layout.hint([f"{current['Title']} · ", tag('a', t('Dokument öffnen'), href=f"/file/document?id={doc['ID']}",
+                                                   target='_blank')]),
+        notes, form,
+        layout.hint(t('Angekreuzt ist, was das Papier als umlagefähig ausweist und einer umlagefähigen Kostenart '
+                      'zugeordnet werden konnte. „angesetzt“ geht als direkte Kosten der Einheit in die Abrechnung; '
+                      'die Kosten des Hauses und der Schlüssel erscheinen im Anschreiben an den Mieter. Was aus '
+                      'demselben Dokument schon übernommen war, wird ersetzt.'))), cls='gridMain')
+    return layout.page(req, 'settlements', body, 'Posten übernehmen', status=status)
+
+
+@route('GET', '/settlements/statement')
+def statement_page(req: Request):
+    return _statement_page(req, req.q_id(), req.q_id('document'))
+
+
+@route('POST', '/settlements/statement/apply')
+def statement_apply(req: Request):
+    db = req.db
+    settlement_id, document_id = req.f_id('settlement'), req.f_id('document')
+    doc = db.get('Documents', document_id)
+    found = receipts.statement_of(db, doc) if doc is not None else None
+    if found is None or doc['ID'] not in {d['ID'] for d in settlement.statement_documents(db, settlement_id)}:
+        raise NotFound('document')
+    if req.f('count') != str(len(found.positions)):
+        raise ValidationError('Das Dokument wurde inzwischen neu gelesen. Bitte die Seite neu laden.')
+    lines = []
+    for raw in req.f_all('take'):
+        if not raw.isdigit() or int(raw) >= len(found.positions):
+            raise ValidationError('Unbekannter Posten.')
+        position = found.positions[int(raw)]
+        try:
+            amount = money.parse(req.f(f'amount{raw}'))
+        except ValueError:
+            raise ValidationError(f'„{position.label}“: Der Betrag ist nicht lesbar.') from None
+        lines.append({'CostTypeID': req.f_id(f'type{raw}'), 'Label': req.f(f'label{raw}')[:120] or position.label,
+                      'AmountCents': amount, 'SourceTotalCents': position.total_cents, 'SourceKey': position.key})
+    count = settlement.add_statement_items(db, settlement_id, document_id, req.f_id('unit'), lines)
+    req.flash(f"{count} {t('Posten übernommen.')}")
+    return redirect(f'/settlements?id={settlement_id}')
 
 
 def _head_box(req: Request, computed: dict) -> Safe:
@@ -203,7 +330,8 @@ def _new_box(req: Request, values=None, errors=None) -> Safe:
                           layout.button('Abrechnung anlegen') if layout.need_write(req) else None,
                           layout.hint(t('Die Abrechnung sammelt alle umlagefähigen Kosten, die für diesen Zeitraum auf das '
                                         'Objekt oder seine Einheiten gebucht sind, und verteilt sie nach den '
-                                        'Umlageschlüsseln auf die Mietverträge. Leerstand trägt der Eigentümer.')),
+                                        'Umlageschlüsseln auf die Mietverträge. Leerstand und Eigennutzung trägt '
+                                        'der Eigentümer.')),
                           method='post', action='/settlements/create'), title='Neue Nebenkostenabrechnung')
 
 
@@ -219,7 +347,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
             if result['LeaseID'] and result['DocumentID']:
                 stored[f"L{result['LeaseID']}"] = result['DocumentID']
         left.append(_results(req, computed, stored))
-        right = [_head_box(req, computed), _items_box(req, computed)]
+        right = [_head_box(req, computed), _statements_box(req, computed), _items_box(req, computed)]
     else:
         right = [_new_box(req, values, errors)]
     return layout.page(req, 'settlements', layout.two_columns(left, right, even=True), 'Abrechnungen', menu2,
@@ -294,7 +422,8 @@ def item_delete(req: Request):
 def finalize(req: Request):
     settlement_id = req.f_id()
     computed = settlement.finalize(req.db, settlement_id)
-    count = sum(1 for row in computed['rows'] if row['lease'])
+    count = sum(1 for row in computed['rows'] if row['lease'] and not row['own_use']
+                and (row['cost_cents'] or row['advance_cents']))
     req.flash(f"{t('Abgeschlossen')}: {count} {t('Abrechnungen als PDF abgelegt')}.")
     return redirect(f'/settlements?id={settlement_id}')
 

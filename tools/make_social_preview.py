@@ -83,7 +83,7 @@ def capture(work: Path) -> tuple:
     config.set_data_root(str(work / 'data'))
     from uimmo.demo import DEMO_PASSWORD, DEMO_USER, ensure_demo
     from uimmo.web import app, http                                 # noqa: F401  (app registers the routes)
-    ensure_demo()
+    ensure_demo(forms=False)
 
     login = http.process('POST', '/login', {'Host': 'localhost', 'Content-Type': 'application/x-www-form-urlencoded'},
                          urlencode({'username': DEMO_USER, 'password': DEMO_PASSWORD}).encode('utf-8'))

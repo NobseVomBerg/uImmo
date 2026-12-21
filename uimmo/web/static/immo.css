@@ -97,6 +97,8 @@ tr.sum td				{ font-weight: 700; border-top: 2px solid #888; }
 .form-table input.short	{ width: 9em !important; }
 .checkList				{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; }
 .checkList label		{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.checkRow				{ display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.checkRow label			{ white-space: nowrap; }
 .plainTable, .plainTable tr, .plainTable tr:hover	{ border: none; background: none; }
 .plainTable td, .plainTable th	{ padding: 2px 8px 2px 0; background: none; }
 .boxHead				{ display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }

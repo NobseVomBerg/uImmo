@@ -116,6 +116,12 @@ def costs_delete(req: Request):
 
 # ── allocation keys per object ───────────────────────────────────────────────
 
+def _short(abbreviation: str, prefix: str) -> str:
+    """A unit's abbreviation without the part it shares with its object ("Ahorn7-EG" -> "EG")."""
+    rest = abbreviation[len(prefix):].lstrip('- ') if abbreviation.lower().startswith(prefix.lower()) else ''
+    return rest or abbreviation
+
+
 @route('GET', '/masterdata/keys')
 def keys(req: Request):
     db = req.db
@@ -126,13 +132,25 @@ def keys(req: Request):
     picker = tag('form', tag('select', [tag('option', label, value=value, selected=value == selected)
                                         for value, label in tops], name='property', data_autosubmit=True),
                  method='get', action='/masterdata/keys')
-    lines = []
+    lines, units = [], []
     if selected:
         own = {r['CostTypeID'] for r in db.q('SELECT CostTypeID FROM PropertyCostKeys WHERE PropertyID = ?', (selected,))}
+        units = [dict(r) for r in db.q('SELECT ID, Abbreviation FROM Properties WHERE ParentID = ? '
+                                       'ORDER BY Abbreviation COLLATE NOCASE, ID', (selected,))]
+        prefix = properties.get(db, selected)['Abbreviation']
+        left_out = settlement.exclusions(db, selected)
         for cost_type in db.q('SELECT * FROM CostTypes WHERE IsAllocatable = 1 AND IsActive = 1 ORDER BY SortOrder'):
             key, meter_type = settlement.key_for(db, selected, cost_type)
             form_id = f"key{cost_type['ID']}"
             cells = [cost_type['Name'], letter.key_label(cost_type['AllocationKey'], cost_type['MeterType'])]
+            out = left_out.get(cost_type['ID'], set())
+            if layout.need_write(req):
+                own_checks = tag('div', [
+                    tag('label', tag('input', type='checkbox', name='without', value=unit['ID'], form=form_id,
+                                     checked=unit['ID'] in out), ' ', _short(unit['Abbreviation'], prefix))
+                    for unit in units], cls='checkRow') if len(units) > 1 else ''
+            else:
+                own_checks = ', '.join(_short(u['Abbreviation'], prefix) for u in units if u['ID'] in out)
             if layout.need_write(req):
                 cells += [join([tag('select', [tag('option', label, value=value, selected=value == key)
                                                for value, label in ALLOCATION_KEYS.items() if value != 'direct'],
@@ -140,18 +158,23 @@ def keys(req: Request):
                                 tag('select', [tag('option', '–', value='')] + [
                                     tag('option', label, value=value, selected=value == meter_type)
                                     for value, label in METER_CHOICES], name='MeterType', form=form_id)]),
+                          own_checks,
                           tag('form', forms.hidden(property=selected, cost_type=cost_type['ID']),
                               tag('button', '💾', type='submit', cls='action-icon', title=t('Speichern')),
                               method='post', action='/masterdata/keys/save', id=form_id)]
             else:
-                cells += [letter.key_label(key, meter_type), '']
-            lines.append(layout.row(cells, cls='row-open' if cost_type['ID'] in own else ''))
+                cells += [letter.key_label(key, meter_type), own_checks, '']
+            lines.append(layout.row(cells, cls='row-open' if cost_type['ID'] in own or out else ''))
     body = tag('div', layout.box(
-        layout.table(['Kostenart', 'Standard', 'Für dieses Objekt', ''], lines, cls='plainTable',
+        layout.table(['Kostenart', 'Standard', 'Für dieses Objekt', 'Nimmt nicht teil', ''], lines, cls='plainTable',
                      empty='Bitte zuerst ein Objekt anlegen.'),
         layout.hint(t('Hervorgehobene Zeilen weichen vom Standard ab. Der Schlüssel gilt für neue Abrechnungen dieses '
                       'Objekts; in einer Abrechnung lässt er sich je Posten noch ändern.')),
-        title='Umlageschlüssel je Objekt'), cls='narrow gridMain')
+        layout.hint(t('„Nimmt nicht teil“: Die angekreuzte Einheit trägt von dieser Kostenart nichts, zum Beispiel '
+                      'eine Wohnung mit eigenem Eingang nichts von der Treppenhausreinigung. Die übrigen Einheiten '
+                      'teilen sich die Kosten. Das gilt für jede Abrechnung, die noch nicht abgeschlossen ist.'))
+        if len(units) > 1 else None,
+        title='Umlageschlüssel je Objekt'), cls='gridMain')
     return layout.page(req, 'masterdata', body, 'Umlageschlüssel', _menu2('keys', picker))
 
 
@@ -169,11 +192,13 @@ def keys_save(req: Request):
         raise ValidationError('Der Schlüssel „Verbrauch“ braucht eine Zählerart.')
     if key != 'consumption':
         meter_type = ''
+    without = [value for value in req.f_all('without') if value.isdigit()]
     with db.tx():
         db.execute('DELETE FROM PropertyCostKeys WHERE PropertyID = ? AND CostTypeID = ?', (property_id, cost_type_id))
         if (key, meter_type) != (cost_type['AllocationKey'], cost_type['MeterType'] if key == 'consumption' else ''):
             db.execute('INSERT INTO PropertyCostKeys (PropertyID, CostTypeID, AllocationKey, MeterType) VALUES (?, ?, ?, ?)',
                        (property_id, cost_type_id, key, meter_type))
+        settlement.set_exclusions(db, property_id, cost_type_id, without)
     req.flash(t('Gespeichert.'))
     return redirect(f'/masterdata/keys?property={property_id}')
 

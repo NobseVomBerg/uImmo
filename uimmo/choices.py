@@ -71,13 +71,14 @@ PICTURE_TYPES = {'main': 'Hauptansicht', 'floorplan': 'Grundriss', 'siteplan': '
 ALLOCATION_KEYS = {
     'living_area': 'Wohnfläche',
     'usable_area': 'Nutzfläche',
+    'total_area': 'Wohn- und Nutzfläche',
     'units': 'Einheiten',
     'persons': 'Personen',
     'share': 'Miteigentumsanteil',
     'consumption': 'Verbrauch',
     'direct': 'Direktzuordnung',
 }
-ALLOCATION_UNITS = {'living_area': 'm²', 'usable_area': 'm²', 'units': 'Einh.', 'persons': 'Personentage',
+ALLOCATION_UNITS = {'living_area': 'm²', 'usable_area': 'm²', 'total_area': 'm²', 'units': 'Einh.', 'persons': 'Personentage',
                     'share': 'Anteile', 'consumption': '', 'direct': ''}
 
 METER_TYPES = {

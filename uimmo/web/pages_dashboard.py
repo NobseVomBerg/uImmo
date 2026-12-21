@@ -104,7 +104,8 @@ def dashboard(req: Request):
     counts = [
         (db.val('SELECT COUNT(*) FROM Properties WHERE ParentID IS NULL'), 'Objekte', '/properties'),
         (db.val('SELECT COUNT(*) FROM Properties WHERE ParentID IS NOT NULL'), 'Einheiten', '/properties?kind=units'),
-        (len(leases.list_all(db, active_on=datetime.date.today().isoformat())), 'laufende Mietverträge', '/leases'),
+        (len([lease for lease in leases.list_all(db, active_on=datetime.date.today().isoformat())
+              if not lease['IsOwnUse']]), 'laufende Mietverträge', '/leases'),
         (db.val('SELECT COUNT(*) FROM Contacts'), 'Kontakte', '/contacts'),
         (db.val('SELECT COUNT(*) FROM Documents'), 'Dokumente', '/documents?year=all'),
     ]

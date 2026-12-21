@@ -31,7 +31,14 @@ gesammelt gebucht werden.
   Verwendungszweck ein Stichwort der Kostenart der Regel, gibt es 5 Punkte; nennt er nur Stichwörter anderer
   Kostenarten, 15 Punkte Abzug. So trennen sich Wasser und Strom vom selben Versorger. Passen zwei Regeln mit
   verschiedenem Ziel gleich gut, ist keine sicher.
-- **Objekt im Verwendungszweck:** Nennt er das Objekt der Regel, 5 Punkte; nennt er ein anderes, 15 Abzug.
+- **Objekt im Verwendungszweck:** Nennt er das Objekt der Regel, 5 Punkte; nennt er ein anderes, 15 Abzug. Haus
+  und Wohnung widersprechen sich nicht, bestätigen sich aber nur, wenn das Haus keine zweite Wohnung hat.
+- **Ein Empfänger, mehrere Objekte:** Schickt eine Stadt die Grundsteuer für jede Wohnung einzeln, gibt es zu
+  einem Konto und einer Kostenart Regeln für mehrere Objekte. Dann ist eine Regel nur sicher, wenn der
+  Verwendungszweck genau ihr Objekt nennt.
+- **Ergebnis einer Hausgeldabrechnung:** Passt eine Zahlung zum Ergebnis einer abgelegten Hausgeldabrechnung, ist
+  sie Hausgeld, in beiden Richtungen. Das Wort „Guthaben“ im Verwendungszweck macht sie nicht zur Rückzahlung
+  an einen Mieter.
 - **Stichwörter:** Die im Verwendungszweck entscheiden, die im Namen der Gegenseite nur bei Gleichstand
   („Hausgeld“ an eine „Hausverwaltung“ ist Hausgeld).
 
@@ -60,8 +67,9 @@ Eine einmal bestätigte Zuordnung über die IBAN ist beim nächsten Mal mit 86 P
 
 Ein Objekt wird an seinem Kürzel oder seiner Straße erkannt („Lindenstr. 12“ findet „Lindenstraße 12“). Eine
 Einheit zusätzlich an dem, was sie im Objekt unterscheidet: dem Ende ihres Kürzels („WE3“, auch „WE 3“) oder
-ihrem Namen („Wohnung 3“). Ohne Nennung gilt das Objekt, zu dem das Konto als einziges gehört, sonst das
-einzige Objekt des Bestands.
+ihrem Namen („Wohnung 3“). Die Wörter für eine Wohnung stehen füreinander, und „Nr.“ darf dazwischen stehen:
+„WE3“ ist auch „Whg 3“, „Wohnung Nr. 3“ und „Einheit 3“. Ohne Nennung gilt das Objekt, zu dem das Konto als
+einziges gehört, sonst das einzige Objekt des Bestands.
 
 ## Belegerkennung (`uimmo/receipts/`)
 
@@ -87,6 +95,39 @@ einzige Objekt des Bestands.
 | Kostenart | Bisherige Buchungen des Kontakts: eine Kostenart → diese; mehrere → die, auf die die Stichwörter zeigen. Sonst die Stichwörter allein |
 | Lohnanteil | Zeilen mit „Lohnanteil“, „Lohnkosten“, „Arbeitskosten“ |
 
+Ein Versorger rechnet Wasser und Strom ab, und seine Anschrift kann „Am Wasserwerk“ heißen: Zwischen
+Wasser- und Stromabrechnung entscheidet die Titelzeile. Eine „Jahresabrechnung“ ist nur dann die einer WEG,
+wenn das Papier von Wohnungseigentümern, Miteigentumsanteilen oder Hausgeld spricht; zwischen Abrechnung und
+Wirtschaftsplan entscheidet, was zuerst im Kopf steht.
+
+### Die Kostentabelle einer Hausverwaltung (`receipts/statement.py`)
+
+Bei einer Hausgeldabrechnung und einem Wirtschaftsplan wird zusätzlich die Tabelle gelesen: je Zeile
+Bezeichnung, Kosten des Hauses, Schlüssel, Anteil der Wohnung und was davon umlagefähig ist. Drei Arten, das
+Letzte zu sagen, werden verstanden:
+
+| Aufmachung | Beispiel |
+|---|---|
+| Blöcke mit Überschrift | „Umlagefähige Kosten“ … „Nicht umlagefähige Kosten“ … |
+| eine Spalte mit dem umlagefähigen Betrag | „Hausmeister MEA 9.600,00 614,40 491,52“ unter „davon umlagefähig“ |
+| ein Kennzeichen je Zeile | „Müllgebühren Einheit 396,00 ja“ |
+
+Sagt das Papier nichts, bleibt die Frage offen, und die Seite schlägt vor, was die Kostenart üblicherweise ist.
+Eine Rücklage ist nie umlagefähig, gleich in welchem Block sie steht.
+
+**Selbstprüfung:** Jede Summe, die das Papier nennt („Summe umlagefähige Kosten“, „Gesamtkosten“, „davon
+umlagefähig“), muss die Summe gelesener Zeilen sein. Passt eine nicht, wurde eine Zeile übersehen oder falsch
+gelesen, und die Seite sagt das. Der Gedanke stammt aus uEinkommensteuer: Dort gilt der neue Monatssatz einer
+Tabelle „bisher | ab … | Differenz“ nur, wenn alt plus Differenz neu ergibt. So wird hier auch das neue
+Hausgeld eines Wirtschaftsplans gelesen, daneben aus einem Satz („Ihr neuer monatlicher Hausgeldvorschuss“).
+
+Welche Kostenart eine Zeile meint, entscheidet das erste passende Wort der Bezeichnung („Wasser und Abwasser“
+ist Wasser, „Niederschlagswasser“ Entwässerung); die Stichwörter der Kostenarten zählen mit. Ergebnis
+(Nachzahlung oder Guthaben) und Hausgeld-Soll werden gelesen; fehlt die Richtung, bleibt das Ergebnis leer.
+
+Nicht gelesen wird, zu welcher Wohnung ein Papier gehört, wenn es das nur in einem Kopf mit Wohnungsnummern
+anderer Art sagt, und kein Papier, das die Kosten nicht als Tabelle mit einer Kopfzeile bringt.
+
 ### Das Modell
 
 Übernommen aus uEinkommensteuer (`estlib/reading.py`), mit denselben drei Eigenschaften: nie blockierend (keine
@@ -109,6 +150,12 @@ Vorschlag.
 - kein als sicher eingestufter Vorschlag ist falsch,
 - mindestens 80 % der Bewegungen eines Jahres buchen sich über sichere Vorschläge,
 - nach einem gebuchten Jahr hat jede Bewegung des Folgejahres einen richtigen Vorschlag.
+
+`tests/test_walk.py` legt dieselbe Latte an einen zweiten, anders gebauten Bestand, der ganz über die Formulare
+eingegeben wird (`uimmo/demo/walk.py`): ein Haus mit Laden, Eigennutzung und einer Wohnung mit eigenem Eingang,
+dazu vier Wohnungen in drei WEG mit drei Hausverwaltungen. Dort gilt außerdem: Jedes geprüfte Feld der 19
+Papiere ist richtig gelesen, und was aus den Hausgeldabrechnungen in die Abrechnungen der Mieter kommt, stimmt
+auf den Cent mit den Zahlen überein, aus denen die Papiere erzeugt wurden.
 
 Die Demodaten sind sauberer als echte Auszüge. Die Zahlen zeigen, dass die Mechanik trägt, nicht, wie hoch die
 Quote im eigenen Bestand sein wird.

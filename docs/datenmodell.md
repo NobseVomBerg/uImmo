@@ -46,7 +46,7 @@ Settlements ─┬─< SettlementItems >── CostTypes
 | `Contacts` | Personen und Firmen mit Rollen `IsOwner`, `IsTenant`, `IsSupplier`; `MatchText` sind Suchbegriffe für Kontoauszug und Beleg |
 | `ContactBankAccounts` | IBANs eines Kontakts. Darüber findet eine Kontobewegung ihren Mieter oder Dienstleister |
 | `Ownerships` | Eigentümer eines Objekts oder einer Einheit mit Bruchteil (`ShareNumerator`/`ShareDenominator`), `FromDate` (Kauf) und `ToDate` (Verkauf) |
-| `Leases` | Mietvertrag über eine Einheit: `StartDate`, `EndDate`, `DepositCents`, `Reference` (Kennung für die Zuordnung), `PaymentDay`. Je Einheit überschneiden sich Verträge nicht |
+| `Leases` | Mietvertrag über eine Einheit: `StartDate`, `EndDate`, `DepositCents`, `Reference` (Kennung für die Zuordnung), `PaymentDay`, `IsOwnUse` (der Eigentümer nutzt die Einheit selbst). Je Einheit überschneiden sich Verträge nicht |
 | `LeaseTenants` | Mieter eines Vertrags, einer ist `IsPrimary` |
 | `LeaseTerms` | Miethöhe ab `ValidFrom`: `ColdRentCents`, `OperatingAdvanceCents`, `HeatingAdvanceCents`, `OtherCents`, `Persons`. Eine Mietanpassung ist eine neue Zeile |
 
@@ -82,7 +82,8 @@ Ein Bild oder Dokument am Objekt gilt ohne weitere Verknüpfung auch für dessen
 |---|---|
 | `Meters`, `MeterReadings` | Zähler je Einheit mit `MeterType` (Kaltwasser, Warmwasser, Wärme, Strom, Gas) und ihre Stände |
 | `Settlements` | Abrechnung für ein ganzes Objekt und einen Zeitraum: `Status` (`draft`, `final`), `AdvanceMode` (`paid` = gebuchte, `agreed` = vereinbarte Vorauszahlungen), `Snapshot` (Stand beim Abschluss) |
-| `SettlementItems` | Posten: Kostenart, `BookedCents` (aus den Buchungen), `AmountCents` (angesetzt), `IsManual` (von Hand geändert), Schlüssel, `UnitID` bei Direktzuordnung, `LaborCents`, `IsIncluded` |
+| `SettlementItems` | Posten: Kostenart, `BookedCents` (aus den Buchungen), `AmountCents` (angesetzt), `IsManual` (von Hand geändert), Schlüssel, `UnitID` bei Direktzuordnung, `LaborCents`, `IsIncluded`. Aus einer Hausgeldabrechnung übernommen: `DocumentID` (das Papier), `SourceTotalCents` (Kosten des Hauses), `SourceKey` (Schlüssel, wie ihn das Papier nennt) |
+| `PropertyCostExclusions` | Einheit und Kostenart: Die Einheit nimmt an dieser Kostenart nicht teil |
 | `SettlementResults` | Ergebnis je Nutzungszeitraum nach dem Abschluss: Einheit, Mietvertrag (leer = Leerstand), Tage, Kosten, Vorauszahlungen, Saldo, das abgelegte PDF |
 
 ### Sonstiges

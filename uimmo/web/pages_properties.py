@@ -127,7 +127,7 @@ def _owners_box(req: Request, prop):
 
 def _leases_box(req: Request, prop):
     scope = properties.scope_ids(req.db, prop['ID'])
-    lines = [layout.row([tag('a', lease['Abbreviation'], href=f"/leases?id={lease['ID']}"), lease['Tenants'],
+    lines = [layout.row([tag('a', lease['Abbreviation'], href=f"/leases?id={lease['ID']}"), leases.who(lease),
                          fmt_date(lease['StartDate']), fmt_date(lease['EndDate']) or t('laufend'),
                          (money.fmt(leases.total_of(term)) if (term := leases.term_at(req.db, lease['ID'], '9999-12-31'))
                           else '', 'num')])

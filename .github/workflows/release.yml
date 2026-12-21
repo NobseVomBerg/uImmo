@@ -194,7 +194,8 @@ jobs:
         run: |
           docker run -d --name probe -e UIMMO_DEMO=1 -p 127.0.0.1:8090:8090 uimmo:probe
           ok=false
-          for attempt in $(seq 1 30); do
+          # Mit den Demodaten gibt der erste Start auch einen ganzen Bestand über die Formulare ein.
+          for attempt in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:8090/healthz >/dev/null 2>&1; then ok=true; break; fi
             sleep 2
           done
@@ -203,6 +204,11 @@ jobs:
             echo "::error::Der Container antwortet nicht auf /healthz"
             exit 1
           fi
+          if docker logs probe 2>&1 | grep -q "brach ab"; then
+            echo "::error::Der Durchlauf über die Formulare ist im Container nicht durchgelaufen"
+            exit 1
+          fi
+          docker logs probe 2>&1 | grep -q "Formulardurchlauf:"
           test "$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/login)" = "200"
           test "$(curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/static/immo.css)" = "200"
           test "$(docker exec probe stat -c %u /data/system.db)" = "1000"

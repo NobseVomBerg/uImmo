@@ -22,9 +22,12 @@ from .. import files, suggest
 from ..choices import DOCUMENT_TYPES
 from ..errors import NotFound
 from ..util import now
-from . import isolated, model, rules, text
+from . import isolated, model, rules, statement, text
 
-__all__ = ['read_document', 'read_new', 'matching_transactions', 'model_settings', 'reading_of']
+__all__ = ['read_document', 'read_new', 'matching_transactions', 'model_settings', 'reading_of', 'statement_of']
+
+#: document types whose cost table is read (``statement.read``)
+STATEMENT_TYPES = frozenset({'weg_statement', 'budget'})
 
 # reading field -> document column
 _COLUMNS = {'date': 'DocumentDate', 'amount': 'AmountCents', 'invoice_number': 'InvoiceNumber',
@@ -46,6 +49,19 @@ def reading_of(doc) -> dict:
         return json.loads(doc['Reading']) if doc['Reading'] else {}
     except ValueError:
         return {}
+
+
+def statement_of(db, doc):
+    """The cost table of a property manager's statement or budget (``statement.Statement``), or
+    None for any other document. Works on the text kept when the document was read and never
+    reads the file itself, so a page can call it."""
+    if not STATEMENT_TYPES & set((doc['DocumentTypes'] or '').split(',')):
+        return None
+    row = db.one('SELECT Text FROM DocumentTexts WHERE DocumentID = ?', (doc['ID'],))
+    if row is None:
+        return statement.Statement(notes=['Das Dokument ist noch nicht gelesen. Bitte „Neu lesen“ wählen.'])
+    cost_types = [dict(r) for r in db.q('SELECT ID, Code, Name, Keywords, IsAllocatable FROM CostTypes WHERE IsActive = 1')]
+    return statement.read(row['Text'], cost_types)
 
 
 def _text_of(db, doc, trusted: bool = False):
@@ -112,6 +128,12 @@ def read_document(db, document_id: int, use_model: bool = False, ctx=None, trust
         if 'date' not in reading.fields:
             values.pop('DocumentDate', None)
         type_code = reading.get('document_type')
+        if type_code in STATEMENT_TYPES:
+            _as_statement(db, reading, content, type_code)
+            for name, column in _COLUMNS.items():
+                values[column] = reading.fields[name]['value'] if name in reading.fields else _EMPTY.get(column)
+            if 'date' not in reading.fields:
+                values.pop('DocumentDate', None)
         if type_code in DOCUMENT_TYPES:
             values['DocumentTypes'] = type_code
             values['BaseType'] = files.document_defaults(type_code)['BaseType']
@@ -128,6 +150,19 @@ def read_document(db, document_id: int, use_model: bool = False, ctx=None, trust
         db.update('Documents', document_id, values)
         files.refresh_name(db, 'Documents', document_id)
     return reading.as_dict()
+
+
+def _as_statement(db, reading, content: str, type_code: str) -> None:
+    """Correct what the rules for invoices make of a property manager's statement or budget: such a
+    paper has many kinds of cost and none of its own, its sums are not what is paid, and no
+    labour share stands for the whole. What is paid is the result of the statement."""
+    for name in ('cost_type_id', 'labor', 'amount'):
+        reading.fields.pop(name, None)
+    cost_types = [dict(r) for r in db.q('SELECT ID, Code, Name, Keywords, IsAllocatable FROM CostTypes WHERE IsActive = 1')]
+    found = statement.read(content, cost_types)
+    if type_code == 'weg_statement' and found.result_cents is not None:
+        reading.set('amount', abs(found.result_cents),
+                    'Ergebnis der Abrechnung: ' + ('Nachzahlung' if found.result_cents > 0 else 'Guthaben'))
 
 
 def read_new(db, use_model: bool = False) -> int:

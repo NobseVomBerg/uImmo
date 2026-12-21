@@ -12,6 +12,11 @@ A statement (``Settlements``) belongs to one whole object and one period of at m
   overridden by hand (``IsManual``), items can be added and switched off.
 * ``compute`` turns the items, the leases, the meter readings and the advance payments into a
   result per occupancy. Nothing is stored; the page shows it as a preview.
+* A unit can be left out of a cost type (``PropertyCostExclusions``): the others share it.
+* An occupancy by the owner himself (a lease with ``IsOwnUse``) counts like a tenant when the
+  cost is spread, but its share stays with the owner and no letter is written.
+* The owner of a flat in a condominium gets the cost of his flat from the statement of the
+  property manager. ``add_statement_items`` takes its positions as direct costs of the flat.
 * ``finalize`` freezes the statement: the results are stored, a PDF per lease is written and
   filed as a document, and the items can no longer be edited until the statement is reopened.
 """
@@ -105,8 +110,33 @@ def key_for(db, top_id: int, cost_type) -> tuple:
     return cost_type['AllocationKey'], cost_type['MeterType']
 
 
+def exclusions(db, top_id) -> dict:
+    """``{cost type ID: set of unit IDs}``: the units of an object that take no part in a cost type."""
+    out = {}
+    for row in db.q('SELECT e.PropertyID, e.CostTypeID FROM PropertyCostExclusions e '
+                    'JOIN Properties p ON p.ID = e.PropertyID WHERE p.ParentID = ?', (top_id,)):
+        out.setdefault(row['CostTypeID'], set()).add(row['PropertyID'])
+    return out
+
+
+def set_exclusions(db, top_id, cost_type_id, unit_ids) -> None:
+    """Store which units of an object take no part in a cost type. At least one unit must remain."""
+    units = {r['ID'] for r in db.q('SELECT ID FROM Properties WHERE ParentID = ?', (top_id,))}
+    chosen = {int(u) for u in unit_ids if u} & units
+    if chosen and chosen == units:
+        raise ValidationError('Mindestens eine Einheit muss die Kosten tragen.')
+    with db.tx():
+        for unit_id in units:
+            db.execute('DELETE FROM PropertyCostExclusions WHERE PropertyID = ? AND CostTypeID = ?',
+                       (unit_id, cost_type_id))
+        for unit_id in sorted(chosen):
+            db.execute('INSERT INTO PropertyCostExclusions (PropertyID, CostTypeID) VALUES (?, ?)',
+                       (unit_id, cost_type_id))
+
+
 def rebuild_items(db, settlement_id) -> None:
-    """Bring the items in line with the bookings. Amounts set by hand stay as they are."""
+    """Bring the items in line with the bookings. Amounts set by hand stay as they are, and so
+    do the items taken from a statement of the property manager."""
     settlement = _draft(db, settlement_id)
     top_id = settlement['PropertyID']
     scope = properties.scope_ids(db, top_id)
@@ -118,7 +148,8 @@ def rebuild_items(db, settlement_id) -> None:
         f'AND COALESCE(b.PeriodFrom, b.BookingDate) BETWEEN ? AND ? GROUP BY b.CostTypeID, UnitID',
         (top_id, *scope, settlement['PeriodFrom'], settlement['PeriodTo']))
     existing = {(r['CostTypeID'], r['UnitID']): dict(r)
-                for r in db.q('SELECT * FROM SettlementItems WHERE SettlementID = ?', (settlement_id,))}
+                for r in db.q('SELECT * FROM SettlementItems WHERE SettlementID = ? AND DocumentID IS NULL',
+                              (settlement_id,))}
     seen = set()
     with db.tx():
         for row in booked:
@@ -194,6 +225,61 @@ def save_item(db, settlement_id, item_id, values: dict) -> int:
     return item_id
 
 
+def add_statement_items(db, settlement_id, document_id, unit_id, lines: list) -> int:
+    """Take positions of a statement of the property manager into a draft, as direct costs of
+    one unit. ``lines``: dicts with ``CostTypeID``, ``AmountCents`` (the share of the unit) and
+    optionally ``Label``, ``SourceTotalCents`` (cost of the whole house), ``SourceKey`` (its key
+    as the statement names it), ``LaborCents``. What was taken from the same document for the
+    same unit before is replaced. Returns how many items the draft got."""
+    settlement = _draft(db, settlement_id)
+    if db.get('Documents', document_id) is None:
+        raise NotFound('document')
+    units = {u['ID'] for u in properties.units_of(db, settlement['PropertyID'])}
+    if unit_id not in units:
+        raise ValidationError('Bitte die Einheit wählen, für die die Abrechnung gilt.', 'UnitID')
+    rows = []
+    for line in lines:
+        cost_type = db.get('CostTypes', line.get('CostTypeID'))
+        if cost_type is None:
+            raise ValidationError('Bitte zu jedem gewählten Posten eine Kostenart wählen.', 'CostTypeID')
+        if not isinstance(line.get('AmountCents'), int):
+            raise ValidationError('Der Betrag fehlt.', 'AmountCents')
+        labor = line.get('LaborCents') or 0
+        if labor < 0 or labor > abs(line['AmountCents']):
+            raise ValidationError('Der Lohnanteil ist größer als der Betrag.', 'LaborCents')
+        rows.append({'SettlementID': settlement_id, 'CostTypeID': cost_type['ID'], 'UnitID': unit_id,
+                     'Label': (line.get('Label') or cost_type['Name'])[:120], 'AmountCents': line['AmountCents'],
+                     'BookedCents': 0, 'AllocationKey': 'direct', 'MeterType': '', 'LaborCents': labor,
+                     'IsIncluded': 1, 'IsManual': 1, 'SortOrder': cost_type['SortOrder'], 'DocumentID': document_id,
+                     'SourceTotalCents': line.get('SourceTotalCents'), 'SourceKey': (line.get('SourceKey') or '')[:60]})
+    if not rows:
+        raise ValidationError('Es ist kein Posten gewählt.')
+    with db.tx():
+        db.execute('DELETE FROM SettlementItems WHERE SettlementID = ? AND DocumentID = ? AND UnitID = ?',
+                   (settlement_id, document_id, unit_id))
+        for row in rows:
+            db.insert('SettlementItems', row)
+        db.log('update', 'Settlements', settlement_id, f'{len(rows)} Posten aus Dokument {document_id}')
+    return len(rows)
+
+
+def statement_documents(db, settlement_id) -> list:
+    """The statements of a property manager that belong to the object of a settlement or to one
+    of its units and do not clearly cover another year. Document rows with ``Taken``: how many
+    items of this settlement came from the document."""
+    settlement = get(db, settlement_id)
+    scope = properties.scope_ids(db, settlement['PropertyID'])
+    marks = ', '.join('?' for _ in scope)
+    rows = db.q(
+        f"SELECT d.*, (SELECT COUNT(*) FROM SettlementItems i WHERE i.SettlementID = ? AND i.DocumentID = d.ID) AS Taken "
+        f"FROM Documents d WHERE (',' || d.DocumentTypes || ',') LIKE '%,weg_statement,%' AND (d.PropertyID IN ({marks}) "
+        f"OR EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID AND l.EntityType = 'Property' "
+        f"AND l.EntityID IN ({marks}))) ORDER BY d.DocumentDate, d.ID", (settlement_id, *scope, *scope))
+    return [dict(r) for r in rows
+            if not r['PeriodFrom'] or overlap(r['PeriodFrom'], r['PeriodTo'] or r['PeriodFrom'],
+                                              settlement['PeriodFrom'], settlement['PeriodTo'])]
+
+
 def delete_item(db, settlement_id, item_id) -> None:
     _draft(db, settlement_id)
     with db.tx():
@@ -234,8 +320,9 @@ def _slots(db, units: list, first: datetime.date, last: datetime.date):
                 slots.append(engine.Slot(f"V{unit['ID']}-{gap}", unit['ID'], None, cursor,
                                          shared[0] - datetime.timedelta(days=1), 0, 'Leerstand'))
             key = f"L{lease['ID']}"
+            label = f"Eigennutzung ({lease['Tenants']})" if lease['IsOwnUse'] else lease['Tenants']
             slots.append(engine.Slot(key, unit['ID'], lease['ID'], shared[0], shared[1],
-                                     _person_days(db, lease, shared[0], shared[1]), lease['Tenants']))
+                                     _person_days(db, lease, shared[0], shared[1]), label))
             lease_of[key] = lease
             cursor = shared[1] + datetime.timedelta(days=1)
         if cursor <= last:
@@ -266,9 +353,16 @@ def compute(db, settlement_id) -> dict:
 
     meter_types = {i['MeterType'] for i in included if i['AllocationKey'] == 'consumption'}
     units = [engine.Unit(row['ID'], row['Abbreviation'], _decimal(row['LivingArea']), _decimal(row['UsableArea']),
-                         row['Share'] or 0) for row in unit_rows]
+                         row['Share'] or 0, expects_area=row['ObjectType'] not in properties.NO_LIVING_AREA)
+             for row in unit_rows]
     slots, lease_of = _slots(db, unit_rows, first, last)
     abbreviation = {row['ID']: row['Abbreviation'] for row in unit_rows}
+    left_out = exclusions(db, top['ID'])
+    for item in all_items:
+        spread = item['AllocationKey'] != 'direct' and item['UnitID'] is None
+        item['ExcludedIDs'] = frozenset(u for u in left_out.get(item['CostTypeID'], ()) if u in abbreviation) \
+            if spread else frozenset()
+        item['Excluded'] = sorted(abbreviation[u] for u in item['ExcludedIDs'])
     for slot in slots:
         slot.consumption = {}
         for meter_type in meter_types:
@@ -280,7 +374,7 @@ def compute(db, settlement_id) -> dict:
                     warnings.append(text)
     result = engine.allocate(first, last, units, slots, [
         engine.Item(i['ID'], i['Label'], i['AmountCents'], i['AllocationKey'], i['MeterType'], i['UnitID'],
-                    i['LaborCents']) for i in included])
+                    i['LaborCents'], i['ExcludedIDs']) for i in included])
     warnings.extend(result.warnings)
 
     item_by_id = {i['ID']: i for i in all_items}
@@ -289,22 +383,31 @@ def compute(db, settlement_id) -> dict:
     for slot in slots:
         shares = result.of_slot(slot.key)
         lease = lease_of.get(slot.key)
+        own_use = bool(lease and lease['IsOwnUse'])
         cost = sum(s.cents for s in shares)
-        advance = _advances(db, settlement, lease, slot) if lease else 0
+        advance = _advances(db, settlement, lease, slot) if lease and not own_use else 0
         rows.append({
-            'slot': slot, 'unit': unit_by_id[slot.unit_id], 'lease': lease,
-            'tenants': lease['Tenants'] if lease else 'Leerstand (Eigentümer)',
+            'slot': slot, 'unit': unit_by_id[slot.unit_id], 'lease': lease, 'own_use': own_use,
+            'tenants': slot.label if lease else 'Leerstand (Eigentümer)',
             'lines': [{'item': item_by_id[s.item_id], 'share': s} for s in shares],
             'cost_cents': cost, 'labor_cents': sum(s.labor_cents for s in shares),
-            'advance_cents': advance, 'balance_cents': cost - advance if lease else cost})
+            'advance_cents': advance, 'balance_cents': cost - advance})
+    hints = []
+    tax = db.val("SELECT ID FROM CostTypes WHERE Code = 'GRUNDSTEUER'")
+    for unit in unit_rows:
+        from_paper = any(i['DocumentID'] and i['UnitID'] == unit['ID'] for i in included)
+        if from_paper and not any(i['CostTypeID'] == tax and i['UnitID'] in (None, unit['ID']) for i in included):
+            hints.append(f"{unit['Abbreviation']}: Es ist keine Grundsteuer angesetzt. Die Abrechnung einer "
+                         'Hausverwaltung enthält sie in der Regel nicht.')
     total = sum(i['AmountCents'] for i in included)
     allocated = sum(r['cost_cents'] for r in rows)
     if allocated != total:
         warnings.append(f'Von {money.fmt(total)} wurden {money.fmt(allocated)} verteilt.')
     return {'settlement': settlement, 'property': top, 'first': first, 'last': last,
             'period_days': (last - first).days + 1, 'units': units, 'slots': slots, 'items': all_items,
-            'rows': rows, 'warnings': warnings, 'total_cents': total,
-            'tenant_cents': sum(r['cost_cents'] for r in rows if r['lease']),
+            'rows': rows, 'warnings': warnings, 'hints': hints, 'total_cents': total,
+            'tenant_cents': sum(r['cost_cents'] for r in rows if r['lease'] and not r['own_use']),
+            'own_use_cents': sum(r['cost_cents'] for r in rows if r['own_use']),
             'vacancy_cents': sum(r['cost_cents'] for r in rows if not r['lease'])}
 
 
@@ -325,7 +428,7 @@ def finalize(db, settlement_id, today: str = None) -> dict:
     computed = compute(db, settlement_id)
     if not any(i['IsIncluded'] for i in computed['items']):
         raise ValidationError('Die Abrechnung enthält keine Kosten.')
-    if not any(r['lease'] for r in computed['rows']):
+    if not any(r['lease'] and not r['own_use'] for r in computed['rows']):
         raise ValidationError('Im Abrechnungszeitraum gibt es für dieses Objekt keinen Mietvertrag.')
     today = today or datetime.date.today().isoformat()
     with db.tx():
@@ -333,8 +436,9 @@ def finalize(db, settlement_id, today: str = None) -> dict:
         for row in computed['rows']:
             slot = row['slot']
             document_id = None
-            # a lease that carries no cost and paid no advance (a garage) gets no letter
-            if row['lease'] and (row['cost_cents'] or row['advance_cents']):
+            # a lease that carries no cost and paid no advance (a garage) gets no letter,
+            # and the owner does not write to himself
+            if row['lease'] and not row['own_use'] and (row['cost_cents'] or row['advance_cents']):
                 pdf = letter.build(db, computed, row, today)
                 document_id, _ = files.store(
                     db, 'Documents', f"Abrechnung {settlement_id} {slot.key}.pdf", pdf,
@@ -349,7 +453,8 @@ def finalize(db, settlement_id, today: str = None) -> dict:
                 'BalanceCents': row['balance_cents']})
         snapshot = {
             'items': [{k: i[k] for k in ('Label', 'AmountCents', 'AllocationKey', 'MeterType', 'LaborCents',
-                                         'IsIncluded', 'UnitID')} for i in computed['items']],
+                                         'IsIncluded', 'UnitID', 'Excluded', 'DocumentID', 'SourceTotalCents',
+                                         'SourceKey')} for i in computed['items']],
             'rows': [{'unit': r['unit']['Abbreviation'], 'tenants': r['tenants'], 'days': r['slot'].days,
                       'cost': r['cost_cents'], 'advance': r['advance_cents'], 'balance': r['balance_cents']}
                      for r in computed['rows']],

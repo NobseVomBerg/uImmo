@@ -3,6 +3,7 @@
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Small helpers without state: dates, IBANs, text comparison, file checksums."""
 import datetime
+import functools
 import hashlib
 import re
 import unicodedata
@@ -164,7 +165,13 @@ STOP_WORDS = frozenset('''gmbh ag kg ohg ug mbh co und der die das von fuer herr
 
 def fold(text) -> str:
     """Lower case, umlauts written out, accents dropped, everything but letters and digits a space."""
-    s = str(text or '').lower().translate(_FOLD)
+    return _fold(str(text or ''))
+
+
+@functools.lru_cache(maxsize=16384)
+def _fold(text: str) -> str:
+    # the same names, purposes and keywords are folded again for every suggestion of a list
+    s = text.lower().translate(_FOLD)
     s = unicodedata.normalize('NFKD', s)
     s = ''.join(c for c in s if not unicodedata.combining(c))
     return ' '.join(re.sub(r'[^a-z0-9]+', ' ', s).split())

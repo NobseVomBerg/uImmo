@@ -60,6 +60,9 @@ Miethöhe.
 - **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (gebuchte Miete und
   Vorauszahlungen für diesen Monat) und Differenz.
 - Je Einheit dürfen sich zwei Verträge nicht überschneiden.
+- **Eigennutzung:** Wohnt der Eigentümer selbst in einer Einheit, wird das wie ein Vertrag eingetragen, mit dem
+  Eigentümer als Nutzer und dem Haken „Eigennutzung“. Seine Personen zählen bei der Umlage mit; sein Anteil
+  bleibt bei ihm, es gibt kein Anschreiben und keinen Rückstand.
 
 ## Konten `/accounts`
 
@@ -115,6 +118,11 @@ Kostenträger, Zeitraum, Lohnanteil); „Speichern und bestätigen“. Darunter:
 
 - **Passende Kontobewegungen** mit Bewertung und „Verknüpfen und buchen“.
 - **Erkennung:** jedes gelesene Feld mit Fundstelle und Quelle (Regel, Modell, Bestand), dazu Hinweise.
+- **Kostentabelle** bei einer Hausgeldabrechnung oder einem Wirtschaftsplan: jede gelesene Zeile mit Fundstelle,
+  Kosten des Hauses, Schlüssel, Anteil, was davon umlagefähig ist, und der Kostenart; ob die Summen des Papiers
+  zu den gelesenen Zeilen passen; Hausgeld und Ergebnis. Beim Wirtschaftsplan das neue Hausgeld je Monat mit
+  Beginn, die umlagefähigen Kosten je Monat und zum Vergleich die Vorauszahlung des laufenden Mietvertrags. Von
+  der Hausgeldabrechnung führt ein Knopf in die offene Nebenkostenabrechnung des Objekts.
 - **Verknüpfungen** mit Objekt, Kontakt, Mietvertrag; **Vorschau** für PDF und Bilder.
 
 Dieselbe Datei wird nur einmal abgelegt; ein zweiter Upload ergänzt nur die Verknüpfung.
@@ -132,11 +140,21 @@ aufklappbarer Herleitung, rechts Titel, Hinweise und die Kostenposten (aufnehmen
 Betrag, Schlüssel, Zählerart, Einheit, Lohnanteil). „Abschließen und PDFs ablegen“ sperrt die Posten und legt je
 Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Rechenregeln: `nebenkosten.md`.
 
+**Aus der Hausgeldabrechnung** (bei einer WEG, oder sobald eine Hausgeldabrechnung zum Objekt abgelegt ist): die
+Abrechnungen der Hausverwaltung, die zu diesem Objekt und Jahr gehören. „Posten übernehmen“ zeigt die
+Kostentabelle des Papiers mit Fundstellen. Angekreuzt ist, was das Papier als umlagefähig ausweist und einer
+umlagefähigen Kostenart zugeordnet werden konnte; Bezeichnung, Betrag und Kostenart lassen sich ändern. Die
+gewählten Posten gehen als direkte Kosten der Einheit in die Abrechnung; die Kosten des Hauses und der Schlüssel
+des Papiers erscheinen im Anschreiben. Ein zweites Übernehmen ersetzt das erste. Ist für eine Einheit mit
+übernommenen Posten keine Grundsteuer angesetzt, steht ein Hinweis da.
+
 ## Stammdaten `/masterdata`
 
 - **Kostenarten:** Bezeichnung, Art, Gruppe, umlagefähig, Standard-Schlüssel, Zählerart, Nummer nach § 2
   BetrKV, Stichwörter, Reihenfolge.
-- **Umlageschlüssel je Objekt:** je umlagefähiger Kostenart ein abweichender Schlüssel.
+- **Umlageschlüssel je Objekt:** je umlagefähiger Kostenart ein abweichender Schlüssel, und unter „Nimmt nicht
+  teil“ die Einheiten, die von dieser Kostenart nichts tragen (eine Wohnung mit eigenem Eingang nichts von der
+  Treppenhausreinigung). Mindestens eine Einheit muss übrig bleiben.
 - **Zähler:** je Einheit, mit Ständen.
 
 ## Einstellungen `/settings`

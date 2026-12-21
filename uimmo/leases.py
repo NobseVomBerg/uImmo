@@ -3,7 +3,9 @@
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Leases: who rents which unit, from when to when, and for how much.
 
-A lease belongs to one unit and has one or more tenants. What the tenants owe each month is
+A lease belongs to one unit and has one or more tenants. An owner who lives in one of his flats
+is entered the same way, marked as own use (``IsOwnUse``): the persons count when costs are
+spread, but nothing is owed and no statement is written. What the tenants owe each month is
 not a column of the lease but a row of ``LeaseTerms`` with a start date: a rent increase or a
 new advance payment is a new term, and the old one stays as history.
 
@@ -85,13 +87,19 @@ def list_all(db, property_ids=None, period=None, active_on=None) -> list:
     return out
 
 
+def who(lease) -> str:
+    """The tenants of a row of :func:`list_all` as they are named in lists."""
+    names = lease['Tenants'] or 'ohne Mieter'
+    return f'Eigennutzung ({names})' if lease['IsOwnUse'] else names
+
+
 def label(db, lease) -> str:
     unit = db.get('Properties', lease['PropertyID'])
-    return f"{unit['Abbreviation']} – {tenant_names(db, lease['ID']) or 'ohne Mieter'}"
+    return f"{unit['Abbreviation']} – {who({**lease, 'Tenants': tenant_names(db, lease['ID'])})}"
 
 
 def options(db) -> list:
-    return [(lease['ID'], f"{lease['Abbreviation']} – {lease['Tenants'] or 'ohne Mieter'}"
+    return [(lease['ID'], f"{lease['Abbreviation']} – {who(lease)}"
              + (f" (bis {to_date(lease['EndDate']).strftime('%d.%m.%Y')})" if lease['EndDate'] else ''))
             for lease in list_all(db)]
 
@@ -110,8 +118,10 @@ def save(db, lease_id, values: dict, tenant_ids: list) -> int:
     if not 1 <= (values.get('PaymentDay') or 3) <= 31:
         raise ValidationError('Der Zahltag liegt zwischen 1 und 31.', 'PaymentDay')
     tenant_ids = list(dict.fromkeys(int(t) for t in tenant_ids if t))
+    values['IsOwnUse'] = 1 if values.get('IsOwnUse') else 0
     if not tenant_ids:
-        raise ValidationError('Ein Mietvertrag braucht mindestens einen Mieter.', 'Tenants')
+        raise ValidationError('Bitte den Eigentümer wählen, der die Einheit nutzt.' if values['IsOwnUse']
+                              else 'Ein Mietvertrag braucht mindestens einen Mieter.', 'Tenants')
     for other in db.q('SELECT ID, StartDate, EndDate FROM Leases WHERE PropertyID = ? AND ID IS NOT ?',
                       (unit['ID'], lease_id)):
         if overlap(values['StartDate'], values.get('EndDate'), other['StartDate'], other['EndDate']):
@@ -130,7 +140,8 @@ def save(db, lease_id, values: dict, tenant_ids: list) -> int:
             if db.get('Contacts', contact_id) is None:
                 raise ValidationError('Ein gewählter Mieter existiert nicht mehr.', 'Tenants')
             db.insert('LeaseTenants', {'LeaseID': lease_id, 'ContactID': contact_id, 'IsPrimary': int(position == 0)})
-            db.update('Contacts', contact_id, {'IsTenant': 1})
+            if not values['IsOwnUse']:
+                db.update('Contacts', contact_id, {'IsTenant': 1})
     return lease_id
 
 
@@ -239,6 +250,8 @@ def arrears(db, until: str) -> list:
     year = int(until[:4])
     out = []
     for lease in list_all(db, period=(f'{year}-01-01', until)):
+        if lease['IsOwnUse']:
+            continue
         rows = [r for r in account(db, lease, year) if r['Month'] <= until]
         missing = -sum(r['DiffCents'] for r in rows)
         if missing > 0:

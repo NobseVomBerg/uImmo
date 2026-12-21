@@ -8,9 +8,10 @@ by **slots** that together cover every day of the period: a lease, or a vacancy 
 stays with the owner). Each **item** is one cost with an allocation key. ``allocate`` splits
 every item across the slots:
 
-``living_area``, ``usable_area``, ``units``, ``share``
+``living_area``, ``usable_area``, ``total_area``, ``units``, ``share``
     The unit's weight (its square metres, 1, its co-ownership share) times the days of the
-    slot. A flat that changes hands is thereby divided by days.
+    slot. A flat that changes hands is thereby divided by days. ``total_area`` adds living
+    and usable area, for a house with flats and shops.
 ``consumption``
     What was metered. Where the slots carry their own consumption it is used as it is;
     otherwise the unit's consumption is divided among its slots by days.
@@ -23,6 +24,11 @@ Every split uses the largest-remainder method, so the shares of an item add up t
 to the cent. Where a key cannot work (no areas, no persons, no consumption) the item falls
 back to another key and the result says so - nothing is divided by zero and nothing is
 silently dropped.
+
+An item can leave units out (``excluded``): a flat with its own entrance takes no part in the
+cleaning of the staircase. The others share the whole item, and the basis shown is theirs.
+A unit that has no area while its neighbours share a cost by area carries nothing of it; the
+result says that too, because it is more often a forgotten number than an intention.
 """
 import datetime
 from dataclasses import dataclass, field
@@ -33,7 +39,10 @@ from .. import money
 from ..choices import ALLOCATION_KEYS
 
 FALLBACK = {'persons': 'living_area', 'consumption': 'living_area', 'living_area': 'units',
-            'usable_area': 'living_area', 'share': 'living_area', 'direct': 'living_area'}
+            'usable_area': 'living_area', 'total_area': 'living_area', 'share': 'living_area',
+            'direct': 'living_area'}
+AREA_KEYS = {'living_area': 'Wohnfläche', 'usable_area': 'Nutzfläche', 'total_area': 'Wohn- oder Nutzfläche',
+             'share': 'Miteigentumsanteil'}
 
 
 @dataclass
@@ -44,6 +53,7 @@ class Unit:
     usable_area: Decimal = Decimal(0)
     share: int = 0
     consumption: dict = field(default_factory=dict)        # meter type -> Decimal
+    expects_area: bool = True                              # False: a garage, a parking space
 
 
 @dataclass
@@ -71,6 +81,7 @@ class Item:
     meter_type: str = ''
     unit_id: int = None
     labor_cents: int = 0
+    excluded: frozenset = frozenset()                      # ids of units that take no part
 
 
 @dataclass
@@ -101,6 +112,8 @@ def _unit_weight(unit: Unit, key: str, meter_type: str) -> Decimal:
         return Decimal(unit.living_area or 0)
     if key == 'usable_area':
         return Decimal(unit.usable_area or 0)
+    if key == 'total_area':
+        return Decimal(unit.living_area or 0) + Decimal(unit.usable_area or 0)
     if key == 'units':
         return Decimal(1)
     if key == 'share':
@@ -114,9 +127,11 @@ def _weights(item: Item, key: str, units: dict, slots: list, period_days: int):
     """Per slot ``(weight for the split, basis to show)`` and the total basis to show.
     Returns None when the key gives no weight at all."""
     pairs = []
+    out = item.excluded if key != 'direct' else frozenset()
     if key == 'persons':
-        pairs = [(Fraction(slot.person_days), Decimal(slot.person_days)) for slot in slots]
-        total = Decimal(sum(slot.person_days for slot in slots))
+        days = [0 if slot.unit_id in out else slot.person_days for slot in slots]
+        pairs = [(Fraction(value), Decimal(value)) for value in days]
+        total = Decimal(sum(days))
     elif key == 'direct':
         if item.unit_id not in units:
             return None
@@ -125,15 +140,17 @@ def _weights(item: Item, key: str, units: dict, slots: list, period_days: int):
         total = Decimal(sum(slot.days for slot in slots if slot.unit_id == item.unit_id))
     elif key == 'consumption' and any(slot.consumption is not None for slot in slots):
         # metered per occupancy: a reading at the change of tenants divides the unit exactly
-        used = [Decimal((slot.consumption or {}).get(item.meter_type, 0) or 0) for slot in slots]
+        used = [Decimal(0) if slot.unit_id in out else Decimal((slot.consumption or {}).get(item.meter_type, 0) or 0)
+                for slot in slots]
         pairs = [(Fraction(value), value) for value in used]
         total = sum(used, Decimal(0))
     else:
         for slot in slots:
-            weight = _unit_weight(units[slot.unit_id], key, item.meter_type)
+            weight = Decimal(0) if slot.unit_id in out else _unit_weight(units[slot.unit_id], key, item.meter_type)
             # the weight of the unit, counted for the days of the slot
             pairs.append((Fraction(weight) * slot.days, weight * slot.days / period_days))
-        total = sum((_unit_weight(unit, key, item.meter_type) for unit in units.values()), Decimal(0))
+        total = sum((_unit_weight(unit, key, item.meter_type) for unit in units.values() if unit.id not in out),
+                    Decimal(0))
     if sum(p[0] for p in pairs) <= 0:
         return None
     return pairs, total
@@ -144,7 +161,7 @@ def allocate(first: datetime.date, last: datetime.date, units: list, slots: list
     slots of each unit must cover the period without gaps and overlaps."""
     period_days = (last - first).days + 1
     by_id = {unit.id: unit for unit in units}
-    shares, warnings = [], []
+    shares, warnings, without = [], [], {}
     for unit in units:
         covered = sum(slot.days for slot in slots if slot.unit_id == unit.id)
         if covered != period_days:
@@ -164,10 +181,16 @@ def allocate(first: datetime.date, last: datetime.date, units: list, slots: list
             warnings.append(f'{item.label}: Der Schlüssel „{ALLOCATION_KEYS.get(item.key, item.key)}“ ergibt keine '
                             f'Anteile. Verteilt wurde nach „{ALLOCATION_KEYS[key]}“.')
         pairs, total = found
+        if key in AREA_KEYS:
+            for unit in units:
+                if unit.expects_area and unit.id not in item.excluded and not _unit_weight(unit, key, item.meter_type):
+                    without.setdefault((unit.label, key), []).append(item.label)
         weights = [p[0] for p in pairs]
         cents = money.allocate(item.amount_cents, weights)
         labor = money.allocate(item.labor_cents, weights) if item.labor_cents else [0] * len(weights)
         for slot, part, labor_part, (_, basis) in zip(slots, cents, labor, pairs):
             if part or basis:
                 shares.append(Share(item.id, slot.key, part, labor_part, key, basis, total))
+    for (label, key), labels in without.items():
+        warnings.append(f'{label}: ohne {AREA_KEYS[key]} und deshalb nicht beteiligt an: {", ".join(labels)}.')
     return Result(shares, warnings)

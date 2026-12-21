@@ -60,7 +60,7 @@ def parse(fields: list, req, prefix: str = '') -> tuple:
         if not raw:
             if field.required:
                 errors[field.name] = t('Diese Angabe fehlt.')
-            values[field.name] = '' if field.kind in ('text', 'textarea', 'password') else None
+            values[field.name] = '' if field.kind in ('text', 'textarea', 'password') or _is_code_select(field) else None
             continue
         try:
             if field.kind == 'password':
@@ -95,6 +95,12 @@ def parse(fields: list, req, prefix: str = '') -> tuple:
             errors[field.name] = t(str(error))
             values[field.name] = None
     return values, errors
+
+
+def _is_code_select(field: Field) -> bool:
+    """A select box over codes ("Herr", "tenant") and not over records: left empty it is the
+    empty text, as the columns behind it are declared, and not NULL."""
+    return field.kind == 'select' and bool(field.choices) and all(isinstance(value, str) for value, _ in field.choices)
 
 
 def _decimal(raw: str) -> float:

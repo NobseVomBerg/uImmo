@@ -10,6 +10,7 @@ with a co-ownership share in a condominium. There are exactly two levels.
 
 A whole object without units is its own rentable unit (a single-family house).
 """
+import functools
 import sqlite3
 from decimal import Decimal
 
@@ -101,13 +102,27 @@ def address(db, prop) -> dict:
     return {k: parent[k] for k in ('Street', 'PostalCode', 'City', 'Country')}
 
 
+# the words papers and bank transfers use for one and the same flat
+_UNIT_WORDS = ('we', 'whg', 'wohnung', 'wohneinheit', 'einheit', 'top', 'app', 'apartment', 'apt')
+
+
+@functools.lru_cache(maxsize=4096)
 def _word_pattern(mark: str):
-    """Pattern for a short mark such as "WE3" or "Wohnung 3" as a word of its own in folded text;
-    a space between letters and digits is optional ("WE 3")."""
+    """Pattern for a short mark such as "WE3" or "Wohnung 3" as a word of its own in folded text.
+
+    A space between letters and digits is optional ("WE 3"), "Nr." may stand between them
+    ("Wohnung Nr. 3"), and a word for a flat stands for the others: a unit called "WE3" is
+    also meant by "Whg 3" and "Wohnung 3"."""
     parts = re.findall(r'[a-z]+|[0-9]+', fold(mark))
     if not parts:
         return None
-    return re.compile(r'(?<![a-z0-9])' + r' ?'.join(parts) + r'(?![a-z0-9])')
+    pieces = []
+    for index, part in enumerate(parts):
+        piece = '(?:' + '|'.join(_UNIT_WORDS) + ')' if part in _UNIT_WORDS else part
+        if index and part.isdigit() and not parts[index - 1].isdigit():
+            piece = r'(?:(?:nr|nummer|no) ?)?' + piece
+        pieces.append(piece)
+    return re.compile(r'(?<![a-z0-9])' + r' ?'.join(pieces) + r'(?![a-z0-9])')
 
 
 def find_mentioned(props: list, text: str):

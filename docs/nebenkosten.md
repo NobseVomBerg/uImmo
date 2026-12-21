@@ -28,6 +28,7 @@ Die Rechnung für 2025, die 2026 bezahlt wird, trägt den Zeitraum 2025 und zäh
 | Schlüssel | Gewicht eines Nutzungszeitraums |
 |---|---|
 | Wohnfläche, Nutzfläche | Fläche der Einheit × Tage |
+| Wohn- und Nutzfläche | beide Flächen zusammen × Tage: für Häuser mit Wohnungen und Gewerbe |
 | Einheiten | 1 × Tage |
 | Miteigentumsanteil | Anteil der Einheit × Tage |
 | Personen | Personen laut Miethöhe × Tage (Personentage). Leerstand wiegt 0 |
@@ -43,6 +44,42 @@ Der Lohnanteil eines Postens (§ 35a EStG) wird im selben Verhältnis verteilt.
 **Rückfall:** Ergibt ein Schlüssel kein Gewicht (keine Personen, keine Zählerstände, keine Flächen), wird nach
 dem nächsten verteilt – Personen und Verbrauch nach Wohnfläche, Wohnfläche nach Einheiten – und die Abrechnung
 zeigt einen Hinweis. Es wird nichts durch null geteilt und nichts still weggelassen.
+
+**Ohne Fläche:** Hat eine Wohnung oder ein Laden keine Fläche, während die Nachbarn nach Fläche teilen, trägt
+die Einheit nichts von diesen Kosten. Die Abrechnung nennt Einheit und Kostenarten, weil das öfter eine
+vergessene Zahl ist als Absicht (ein Laden mit Nutzfläche in einem Haus, das nach Wohnfläche umlegt). Garagen
+und Stellplätze werden nicht genannt.
+
+## Einheiten, die nicht teilnehmen
+
+Je Objekt und Kostenart lässt sich festlegen, welche Einheiten nichts tragen (`PropertyCostExclusions`,
+*Stammdaten → Umlageschlüssel je Objekt*). Die übrigen teilen sich den ganzen Posten; die Gesamtbasis im
+Anschreiben ist dann die der Teilnehmer (260 m² statt 345 m²). Die Ausnahme gilt für jeden Schlüssel und für
+jede Abrechnung, die noch nicht abgeschlossen ist. Kosten, die direkt auf die Einheit gebucht sind, erreichen
+sie trotzdem.
+
+## Eigennutzung
+
+Ein Nutzungszeitraum kann auch der Eigentümer selbst sein (Mietvertrag mit `IsOwnUse`). Er wird behandelt wie
+ein Mieter – seine Personen und sein Verbrauch zählen –, aber sein Anteil bleibt bei ihm: keine
+Vorauszahlungen, kein Anschreiben. Ohne diesen Eintrag gilt die Wohnung als Leerstand und wiegt bei Umlage
+nach Personen nichts, womit die Mieter zu viel trügen.
+
+## Vermietete Eigentumswohnung
+
+Die Kosten einer Wohnung in einer WEG stehen in der Abrechnung der Hausverwaltung, nicht in eigenen Rechnungen.
+Angelegt ist das Haus der WEG mit den eigenen Wohnungen; die Abrechnung läuft über das Haus, jede Wohnung für
+sich.
+
+- Aus der Hausgeldabrechnung kommen die umlagefähigen Posten als **direkte Kosten der Wohnung**
+  (`settlement.add_statement_items`, in der Oberfläche „Posten übernehmen“). Zu jedem Posten bleiben die Kosten
+  des Hauses und der Schlüssel des Papiers stehen (`SourceTotalCents`, `SourceKey`) und erscheinen im
+  Anschreiben an den Mieter. „Kosten neu aus den Buchungen holen“ lässt diese Posten unberührt.
+- Was die Hausverwaltung nicht abrechnet – in der Regel die **Grundsteuer** –, kommt wie sonst aus den eigenen
+  Buchungen auf die Wohnung dazu.
+- Das monatliche **Hausgeld** ist keine umlagefähige Kostenart und geht nicht in die Abrechnung ein. Sonst
+  stünden die Kosten doppelt da.
+- Ist ein Posten nur zum Teil umlagefähig (der Hausmeister zu 80 %), wird dieser Teil angesetzt.
 
 ## Verbrauch aus Zählerständen (`uimmo/meters.py`)
 
@@ -84,5 +121,7 @@ nach Tagen gewichtet (78 m² für 153 von 365 Tagen erscheinen als 32,70); das A
   Einheit lässt sich als Direktkosten ansetzen.
 - Kosten, deren Zeitraum über die Jahresgrenze reicht, werden nicht anteilig geteilt: Sie zählen zu dem
   Zeitraum, in dem ihr Leistungszeitraum beginnt.
-- Hausgeldabrechnung und Wirtschaftsplan für WEG.
+- Hausgeldabrechnung und Wirtschaftsplan für eine WEG **als Verwalter erstellen**. Als Eigentümer einer Wohnung
+  lassen sich die Papiere der Hausverwaltung lesen und ihre Posten übernehmen (siehe oben).
+- Rechnungen mit zwei Kostenarten (Wasser und Abwasser) werden als eine vorgeschlagen und von Hand geteilt.
 - Eine Umlage nach mehreren Schlüsseln innerhalb eines Postens (dafür zwei Posten anlegen).

@@ -6,9 +6,11 @@
 Also home of the routes both documents and pictures share: serving a stored file and linking
 or unlinking it.
 """
+import datetime
 import os
 
-from .. import banking, contacts, files, money, properties, receipts
+from .. import banking, contacts, files, leases, money, properties, receipts
+from ..billing import settlement
 from ..choices import BASE_TYPES, COST_BEARERS, DOCUMENT_STATUS, DOCUMENT_TYPES
 from ..errors import NotFound, ValidationError
 from ..i18n import t
@@ -97,7 +99,7 @@ def _menu2(req: Request) -> Safe:
     keep = [tag('input', type='hidden', name=n, value=v[-1]) for n, v in req.query.items() if n not in ('type', 'id')]
     type_form = tag('form', keep, tag('select', [tag('option', t('alle Typen'), value='')] + [
         tag('option', label, value=key, selected=key == doc_type) for key, label in DOCUMENT_TYPES.items()],
-        name='type', data_autosubmit=True), method='get', action=req.path)
+        name='type', data_autosubmit=True), method='get', action=req.view)
     pills = [tag('a', t(label), href=req.url(status=key, id=None), cls='pill active' if key == status else 'pill')
              for key, label in STATUS_FILTER.items()]
     return join([layout.view_toggle(req), type_form, pills, layout.property_select(req), layout.search_box(req)])
@@ -163,6 +165,71 @@ def _reading_box(req: Request, doc) -> Safe:
                       notes, layout.hint(t('Weitere Nummern im Beleg: ') + ', '.join(keys)) if keys else None,
                       layout.hint(f"{t('Gelesen')} {doc['ReadAt'] or ''} · {doc['ReadBy']}"),
                       title='Erkennung')
+
+
+def _statement_box(req: Request, doc):
+    """What was read from the cost table of a property manager's statement or budget."""
+    found = receipts.statement_of(req.db, doc)
+    if found is None:
+        return None
+    db = req.db
+    names = {r['ID']: r['Name'] for r in db.q('SELECT ID, Name FROM CostTypes')}
+    lines = []
+    for position in found.positions:
+        part = position.allocatable_cents
+        can = '–' if part is None else t('ja') if part == position.share_cents and part else t('nein') if not part \
+            else money.fmt(part)
+        lines.append(layout.row([
+            [position.label, tag('span', position.quote, cls='quote')],
+            (money.fmt(position.total_cents) if position.total_cents is not None else '', 'num'), position.key,
+            (money.fmt(position.share_cents), 'num'), can, names.get(position.cost_type_id, '')]))
+    if found.positions:
+        lines.append(layout.row([t('Summe'), '', '', (money.fmt(found.share_cents), 'num'),
+                                 money.fmt(found.allocatable_cents), ''], cls='sum'))
+    facts = []
+    if found.sums_ok:
+        facts.append(tag('p', t('Die Summen des Papiers stimmen mit den gelesenen Zeilen überein.'), cls='successColor'))
+    if found.advance_cents is not None:
+        facts.append(layout.hint(f"{t('Hausgeld laut Papier')}: {money.fmt(found.advance_cents)}"))
+    if found.result_cents is not None:
+        facts.append(layout.hint(f"{t('Ergebnis')}: {money.fmt(abs(found.result_cents))} "
+                                 + (t('Nachzahlung') if found.result_cents > 0 else t('Guthaben'))))
+    if found.monthly_cents is not None:
+        facts.append(layout.hint(f"{t('Neues Hausgeld je Monat')}: {money.fmt(found.monthly_cents)}"
+                                 + (f" {t('ab')} {fmt_date(found.monthly_from)}" if found.monthly_from else '')))
+    is_budget = 'budget' in doc['DocumentTypes'].split(',')
+    unit = db.get('Properties', doc['PropertyID']) if doc['PropertyID'] else None
+    if is_budget and found.positions:
+        facts.append(layout.hint(f"{t('Umlagefähig laut Plan')}: {money.fmt(found.allocatable_cents)} {t('im Jahr')}, "
+                                 f"{money.fmt(round(found.allocatable_cents / 12))} {t('je Monat')}. "
+                                 + t('Eigene Kosten wie die Grundsteuer kommen dazu.')))
+        today = datetime.date.today().isoformat()
+        for lease in (leases.list_all(db, property_ids=[unit['ID']], active_on=today) if unit else []):
+            term = leases.term_at(db, lease['ID'], today)
+            if term and not lease['IsOwnUse']:
+                advance = term['OperatingAdvanceCents'] + term['HeatingAdvanceCents']
+                facts.append(layout.hint([f"{t('Vorauszahlung laut Mietvertrag')} ",
+                                          tag('a', leases.who(lease), href=f"/leases?id={lease['ID']}"),
+                                          f": {money.fmt(advance)} {t('je Monat')}"]))
+    actions = []
+    if not is_budget and unit is not None:
+        top = properties.top_of(db, unit['ID'])
+        drafts = [s for s in settlement.list_all(db, [top['ID']]) if s['Status'] == 'draft']
+        for draft in drafts:
+            actions.append(layout.link_button(f"{t('Posten übernehmen in')} „{draft['Title']}“",
+                                              f"/settlements/statement?id={draft['ID']}&document={doc['ID']}", small=True))
+        if not drafts:
+            actions.append(layout.hint([t('Um die Posten an einen Mieter weiterzugeben: '),
+                                        tag('a', t('Nebenkostenabrechnung anlegen'),
+                                            href=f"/settlements?new=1&property={top['ID']}")]))
+    elif not is_budget:
+        actions.append(layout.hint(t('Zum Übernehmen in eine Nebenkostenabrechnung oben das Objekt wählen und speichern.')))
+    return layout.box(layout.table(['Posten (mit Fundstelle)', ('Kosten des Hauses', 'num'), 'Schlüssel', ('Anteil', 'num'),
+                                    'umlagefähig', 'Kostenart'], lines, cls='plainTable',
+                                   empty='Keine Kostentabelle gefunden.'),
+                      [tag('p', note, cls='warnColor') for note in found.notes], facts,
+                      tag('div', actions, cls='rowWithObjects') if actions else None,
+                      title='Wirtschaftsplan: Kostentabelle' if is_budget else 'Abrechnung der Hausverwaltung: Kostentabelle')
 
 
 def _matches_box(req: Request, doc) -> Safe:
@@ -239,7 +306,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                    tag('div', second, cls='rowWithObjects'),
                    layout.hint(f"{t('Status')}: {t(DOCUMENT_STATUS[doc['Status']])} · {t('Original')}: {doc['OriginalName']}"),
                    forms.render(_fields(db), values, errors), method='post', action='/documents/save')
-        right += [layout.box(form), _matches_box(req, doc), _reading_box(req, doc),
+        right += [layout.box(form), _statement_box(req, doc), _matches_box(req, doc), _reading_box(req, doc),
                   blocks.links(req, 'Documents', doc['ID'], back), _preview(doc)]
     new_count = db.val("SELECT COUNT(*) FROM Documents WHERE Status = 'new'")
     extra = layout.post_button(f"{new_count} {t('neue Dokumente lesen')}", '/documents/read-new', {}, 'blue') \

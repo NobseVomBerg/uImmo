@@ -248,22 +248,27 @@ im Projektordner) und `UIMMO_DATA` im Dienst hinterlegen.
 
 ## Demodaten (ausprobieren)
 
-`--demo` bzw. `UIMMO_DEMO=1` im Container legt den Benutzer `demo` und den Bestand „Demo Immobilien“ mit
-erfundenen Daten an:
+`--demo` bzw. `UIMMO_DEMO=1` im Container legt den Benutzer `demo` und zwei Bestände mit erfundenen Daten an,
+„Demo Immobilien“ und „Demo Familie Sommer“:
 
 ```
 docker run --rm -p 8090:8090 -e UIMMO_DEMO=1 nobsevomberg/uimmo:latest
 python main.py --demo
 ```
 
-- Angelegt wird nur, was fehlt: Gibt es Benutzer und Bestand schon, ändert ein weiterer Start nichts. Andere
+- Angelegt wird nur, was fehlt: Gibt es Benutzer und Bestände schon, ändert ein weiterer Start nichts. Andere
   Bestände werden nie angefasst.
 - Das Passwort von `demo` steht in `uimmo/demo/__init__.py` und ist damit **öffentlich bekannt**. Auf einer
   frischen Installation ist `demo` zugleich Administrator. Vor echten Daten: das Passwort ändern oder den
   Benutzer löschen – und die Demodaten nie auf einer Instanz anlegen, die von außen erreichbar ist.
 - Inhalt: ein Mehrfamilienhaus mit vier Wohnungen und Garage, eine vermietete Eigentumswohnung in einer WEG,
   sieben Mietverträge, zehn Dienstleister, 308 Kontobewegungen aus zwei Jahren, zehn Belege und eine
-  Nebenkostenabrechnung als Entwurf. Das erste Anlegen dauert einige Sekunden.
+  Nebenkostenabrechnung als Entwurf.
+- „Demo Familie Sommer“ gibt die App sich selbst über ihre Formulare ein: ein Haus mit Laden und Eigennutzung,
+  vier Wohnungen in drei WEG mit den Abrechnungen und Wirtschaftsplänen ihrer Hausverwaltungen, 290
+  Kontobewegungen, 19 Papiere, vier abgeschlossene Nebenkostenabrechnungen. Deshalb dauert der **erste Start
+  mit Demodaten knapp eine Minute**, auf kleinen Rechnern länger; so lange antwortet der Server noch nicht.
+  Im Protokoll steht danach, was der Durchlauf getan hat.
 
 ## Aktualisieren
 

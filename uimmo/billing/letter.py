@@ -37,7 +37,8 @@ def _number(value: Decimal, digits: int = 2) -> str:
 def key_label(key: str, meter_type: str = '') -> str:
     if key == 'consumption' and meter_type in METER_TYPES:
         return f'Verbrauch {METER_TYPES[meter_type][0]} ({METER_TYPES[meter_type][1]})'
-    units = {'living_area': 'Wohnfläche (m²)', 'usable_area': 'Nutzfläche (m²)', 'units': 'Einheiten',
+    units = {'living_area': 'Wohnfläche (m²)', 'usable_area': 'Nutzfläche (m²)',
+             'total_area': 'Wohn- und Nutzfläche (m²)', 'units': 'Einheiten',
              'persons': 'Personentage', 'share': 'Miteigentumsanteile', 'direct': 'direkt'}
     return units.get(key, ALLOCATION_KEYS.get(key, key))
 
@@ -120,6 +121,11 @@ def build(db, computed: dict, row: dict, today: str) -> bytes:
     for line in row['lines']:
         item, share = line['item'], line['share']
         label = item['Label'] + (f" ({item['UnitAbbreviation']})" if item['UnitAbbreviation'] else '')
+        if item['SourceTotalCents'] is not None:
+            # taken from the statement of the property manager: the cost of the whole house and its key
+            table.append([item['Label'], money.fmt(item['SourceTotalCents']),
+                          item['SourceKey'] or 'laut Hausgeldabrechnung', '', '', money.fmt(share.cents)])
+            continue
         table.append([label, money.fmt(item['AmountCents']), key_label(share.key, item['MeterType']),
                       basis_text(share.key, share.total_basis), basis_text(share.key, share.own_basis),
                       money.fmt(share.cents)])

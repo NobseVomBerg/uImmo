@@ -32,12 +32,17 @@ _RANGE = re.compile(r'(' + _DATE.pattern + r')\s*(?:-|–|—|bis(?: zum)?| bis 
 _YEAR_LABEL = re.compile(r'(?:kalenderjahr|abrechnungsjahr|veranlagungsjahr|beitragsjahr|wirtschaftsjahr|'
                          r'f(?:ü|ue)r das jahr|jahresabrechnung|jahr)\s*:?\s*((?:20|19)[0-9]{2})(?![0-9])', re.IGNORECASE)
 
+# words that make a "Jahresabrechnung" the statement of a condominium and not the yearly bill of a utility
+_WEG_WORDS = ('wohnungseigentuemer', 'miteigentumsanteil', 'hausgeld', 'wohngeld', 'eigentuemergemeinschaft')
+_STATEMENT_TITLES = ('hausgeldabrechnung', 'wohngeldabrechnung', 'jahresabrechnung', 'einzelabrechnung')
+
 # What kind of document it is: (type code, words of which one must appear near the top, further
 # words of which one must appear anywhere). Order matters: the first match wins.
 _KINDS = [
     ('heating', ('heizkostenabrechnung',), ()),
     ('operating_statement', ('nebenkostenabrechnung', 'betriebskostenabrechnung'), ()),
     ('weg_statement', ('hausgeldabrechnung', 'jahresabrechnung der wohnungseigentuemer', 'wohngeldabrechnung'), ()),
+    ('weg_statement', ('jahresabrechnung', 'einzelabrechnung'), _WEG_WORDS),
     ('budget', ('wirtschaftsplan',), ()),
     ('lease', ('mietvertrag',), ()),
     ('handover', ('uebergabeprotokoll', 'wohnungsuebergabe'), ()),
@@ -156,6 +161,22 @@ def _kind(reading: Reading, lines: list) -> None:
     for code, near_top, anywhere in _KINDS:
         hit = next((word for word in near_top if word in head), None)
         if hit and (not anywhere or any(word in everything for word in anywhere)):
+            if code in ('weg_statement', 'budget'):
+                # a statement may mention the budget and a budget the last statement: the title comes first
+                plan = head.find('wirtschaftsplan')
+                titles = [head.find(word) for word in _STATEMENT_TITLES if word in head]
+                code, hit = ('budget', 'wirtschaftsplan') if plan >= 0 and (not titles or plan < min(titles)) \
+                    else ('weg_statement', hit if hit != 'wirtschaftsplan' else min(
+                        (word for word in _STATEMENT_TITLES if word in head), key=head.find))
+            if code in ('water', 'energy'):
+                # a utility bills both, and its address may say "Wasserwerk": the title decides
+                title = next((fold(line) for line in lines[:HEAD_LINES]
+                              if 'rechnung' in fold(line) and len(line) < 80), '')
+                water = any(word in title for word in ('wasser',))
+                power = any(word in title for word in ('strom', 'erdgas', 'gas', 'energie'))
+                if water != power:
+                    code, hit = ('water', 'wasser') if water else ('energy', next(
+                        word for word in ('strom', 'erdgas', 'gas', 'energie') if word in title))
             quote = next((line for line in lines[:HEAD_LINES] if hit in fold(line)), '')
             reading.set('document_type', code, quote)
             return

@@ -83,7 +83,7 @@ def period_row(req: Request) -> Safe:
     parts.append(tag('form', keep,
                      tag('label', t('Von'), NBSP, tag('input', type='date', name='from', value=current[0] if current else '')),
                      tag('label', t('bis'), NBSP, tag('input', type='date', name='to', value=current[1] if current else '')),
-                     tag('button', t('Anwenden'), type='submit'), method='get', action=req.path))
+                     tag('button', t('Anwenden'), type='submit'), method='get', action=req.view))
     return join(parts)
 
 
@@ -99,7 +99,7 @@ def property_select(req: Request) -> Safe:
         options.append(tag('option', label, value=value, selected=value == selected))
     keep = [tag('input', type='hidden', name=name, value=values[-1])
             for name, values in req.query.items() if name not in ('property', 'id')]
-    return tag('form', keep, tag('select', options, name='property', data_autosubmit=True), method='get', action=req.path)
+    return tag('form', keep, tag('select', options, name='property', data_autosubmit=True), method='get', action=req.view)
 
 
 def view_toggle(req: Request) -> Safe:
@@ -117,7 +117,7 @@ def search_box(req: Request, placeholder: str = 'Suche') -> Safe:
     keep = [tag('input', type='hidden', name=name, value=values[-1])
             for name, values in req.query.items() if name not in ('search', 'id')]
     return tag('form', keep, tag('input', type='search', name='search', value=req.q('search'), placeholder=t(placeholder)),
-               method='get', action=req.path)
+               method='get', action=req.view)
 
 
 def page(req: Request, active: str, body, title: str = '', menu2=None, period: bool = False, status: int = 200):

@@ -150,7 +150,7 @@ def test_setup_grants_the_first_administrator_the_first_client(clean_state):
 
 def test_the_demo_data_belong_to_the_demo_user_not_to_every_administrator(clean_state):
     """A second administrator beside the demo user does not get the demo client by being an administrator."""
-    ensure_demo()
+    ensure_demo(forms=False)
     chief = administrator()
     demo_user = next(user for user in system.list_users() if user['UserName'] == DEMO_USER)
     assert [client['Name'] for client in system.clients_of_user(demo_user)] == [DEMO_CLIENT]

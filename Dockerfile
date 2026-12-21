@@ -35,7 +35,7 @@ VOLUME /data
 EXPOSE 8090
 
 # Healthy as soon as the app answers. /healthz needs no login and is not written to the log.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
     CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8090/healthz', timeout=4)"
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

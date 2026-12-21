@@ -9,8 +9,19 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
   verteilt schon nach Miteigentumsanteil; es fehlen Eigentümer als Empfänger, Rücklagenentwicklung und die
   Darstellung nach WEG-Recht.
 - Wirtschaftsplan aus den Kosten des Vorjahres.
-- Zusammenhang Hausgeldabrechnung der WEG ↔ Nebenkostenabrechnung des vermietenden Eigentümers: umlagefähige
-  Anteile aus der Hausgeldabrechnung als Posten übernehmen.
+
+## Vermietete Eigentumswohnung
+
+- Die Kostentabelle einer Hausgeldabrechnung wird nur gelesen, wenn sie eine Kopfzeile hat und der PDF-Text die
+  Zeilen zusammenhält. Geprüft ist das an drei erfundenen Aufmachungen, an keinem echten Papier.
+- Das Sprachmodell liest die Kostentabelle nicht mit; es könnte die Fälle übernehmen, an denen die Regeln
+  scheitern.
+- Der Wirtschaftsplan zeigt das neue Hausgeld und die umlagefähigen Kosten je Monat neben der Vorauszahlung des
+  Mieters. Daraus eine neue Miethöhe vorzuschlagen oder ein Anpassungsschreiben zu erzeugen, fehlt.
+- Das neue Hausgeld aus dem Wirtschaftsplan wird nicht mit den Kontobewegungen abgeglichen (falscher Betrag,
+  vergessene Umstellung des Dauerauftrags).
+- Hausgeld wird als eine Kostenart gebucht; der Anteil für die Rücklage wird nicht abgetrennt.
+- Direkte Posten tragen im Anschreiben das Kürzel der Einheit im Namen („Grundsteuer (Birke12-WE2)“).
 
 ## Mietverwaltung
 
@@ -24,6 +35,11 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
   im Journal sind der Anfang.
 
 ## Buchungen und Import
+
+- Eine Rechnung mit zwei Kostenarten (Wasser und Abwasser) wird als eine Kostenart vorgeschlagen; geteilt wird
+  von Hand. Die Posten der Rechnung zu lesen, würde den Vorschlag fertig machen.
+- Die Liste der Kontobewegungen rechnet für jede offene Zeile einen Vorschlag. Bei einigen hundert offenen
+  Zeilen wird die Seite langsam; ein Zwischenspeicher oder Blättern fehlt.
 
 - Online-Banking über FinTS. Voraussetzung ist eine Registrierung des Produkts bei der Deutschen
   Kreditwirtschaft; die Zugangsdaten dürfen nicht im Klartext gespeichert werden.
@@ -50,6 +66,10 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
   noch nicht.
 - Mobile Seiten oder App: Gerätetoken für die JSON-Schnittstelle, Beleg fotografieren und zuordnen.
 - Felder im Objektformular je nach Eigentumsform ein- und ausblenden (heute stehen alle Felder mit Hinweis da).
+- Der Durchlauf über die Formulare (`demo/walk.py`) deckt Anlegen, Buchen und Abrechnen ab. Ändern und Löschen,
+  Bilder, die SQL-Konsole, Benutzer und Bestände geht er nicht durch.
+- Im echten Browser angesehen sind die neuen Seiten nur an den Demodaten; das Skript der Seite (`app.js`) läuft
+  im Durchlauf nicht, `demo/browser.py` macht es nach.
 - Mehrere Dateien eines Bestands gesammelt umbenennen, wenn sich ein Kürzel ändert, läuft synchron in der Anfrage.
 
 ## Betrieb und Sicherheit

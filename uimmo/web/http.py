@@ -63,6 +63,19 @@ class Route:
 ROUTES = {}
 
 
+def view_path(method: str, path: str) -> str:
+    """The address of the page a request belongs to: its own for a GET, for an action the
+    longest page address it lies under (``/leases`` for ``/leases/term/save``). An action that
+    refuses its form draws the page again; the links and filters on it lead to the page."""
+    if method in ('GET', 'HEAD'):
+        return path
+    best = ''
+    for kind, page in ROUTES:
+        if kind == 'GET' and len(page) > len(best) and (path == page or path.startswith(page.rstrip('/') + '/')):
+            best = page
+    return best or path
+
+
 def route(method: str, path: str, **options):
     """Register a page function for ``method`` and ``path``."""
     def register(handler):
@@ -129,6 +142,7 @@ class Request:
         parts = urlsplit(target)
         self.method = method
         self.path = parts.path
+        self.view = view_path(method, parts.path)
         self.query = parse_qs(parts.query, keep_blank_values=True, max_num_fields=200)
         self.headers = headers
         self.body = body
@@ -215,8 +229,8 @@ class Request:
         """A filter value: taken from the address when given there (and remembered), else the
         remembered one. Only values from ``allowed`` count. The value is remembered per page;
         an action of a page names it with ``page`` to see the filter of its list."""
-        key = f'{page or self.path}:{name}'
-        if name in self.query and page in (None, self.path):
+        key = f'{page or self.view}:{name}'
+        if name in self.query and page in (None, self.view):
             value = self.q(name)
             self.set_pref(key, value if value in allowed else default)
         value = self.prefs.get(key, default)
@@ -260,7 +274,7 @@ class Request:
             else:
                 query[name] = str(value)
         text = urlencode(query)
-        return (path or self.path) + ('?' + text if text else '')
+        return (path or self.view) + ('?' + text if text else '')
 
     def back(self, default: str = '/') -> str:
         """Where to go after an action: the form field ``back``, else ``default``."""

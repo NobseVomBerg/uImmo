@@ -59,6 +59,20 @@ Januar 2025 bis November 2026 und zehn Belege als PDF.
 - **2026 ist offen.** Unter *Buchungen* stehen 146 offene Bewegungen mit ihren Vorschlägen, unter *Belege* drei
   gelesene, noch nicht bestätigte Belege. Hier lässt sich alles ausprobieren.
 
+Der zweite Bestand, **„Demo Familie Sommer“**, wird nicht per Code befüllt, sondern beim ersten Start über die
+Formulare der App eingegeben, so wie ein Mensch es täte (`uimmo/demo/walk.py`, knapp eine Minute):
+
+- ein Haus im Alleineigentum mit einem Laden, drei vermieteten Wohnungen und einer, in der die Eigentümer selbst
+  wohnen; eine Wohnung mit eigenem Eingang trägt nichts von Treppenhausreinigung, Gartenpflege und
+  Allgemeinstrom; dazu Rechnungen für Wasser, Strom, Grundsteuer, Schornsteinfeger, Reinigung, Garten und Müll,
+- vier vermietete Wohnungen in drei WEG (zwei von fünf, eine von fünfzehn, eine von fünf) mit drei
+  Hausverwaltungen, die ihre Jahresabrechnung und ihren Wirtschaftsplan jede anders schreiben; die Grundsteuer
+  fehlt in allen dreien und kommt als eigener Bescheid.
+
+Dort ist alles gebucht und 2025 abgerechnet: 290 Bewegungen von Januar 2025 bis November 2026, 19 Papiere,
+neun Anschreiben an Mieter. Unter *Abrechnungen* steht bei den WEG-Häusern, welche Posten aus welcher
+Hausgeldabrechnung stammen; „Wieder öffnen“ macht eine Abrechnung zum Ausprobieren wieder zum Entwurf.
+
 `python -m uimmo.demo --data <Ordner>` baut die Demo in einen frischen Ordner und druckt die Auswertung.
 
 ## Überblick
@@ -101,6 +115,8 @@ python -m pytest
 
 Die Tests schreiben nie ins echte Datenverzeichnis. `tests/test_demo_flow.py` fährt den ganzen Weg vom Import
 bis zum Abrechnungs-PDF und hält fest, dass kein als sicher eingestufter Vorschlag falsch ist.
+`tests/test_walk.py` gibt einen zweiten Bestand ganz über die Formulare ein und vergleicht das Ergebnis mit den
+Zahlen, aus denen seine Papiere erzeugt wurden.
 
 ## Lizenz
 

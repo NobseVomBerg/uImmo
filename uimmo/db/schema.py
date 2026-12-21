@@ -97,7 +97,8 @@ CREATE TABLE Leases (
     DepositCents INTEGER NOT NULL DEFAULT 0,
     PaymentDay INTEGER NOT NULL DEFAULT 3,
     Notes TEXT NOT NULL DEFAULT '',
-    CreatedAt TEXT NOT NULL
+    CreatedAt TEXT NOT NULL,
+    IsOwnUse INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX LeasesProperty ON Leases(PropertyID);
 
@@ -199,6 +200,12 @@ CREATE TABLE PropertyCostKeys (
     CostTypeID INTEGER NOT NULL REFERENCES CostTypes(ID) ON DELETE CASCADE,
     AllocationKey TEXT NOT NULL,
     MeterType TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (PropertyID, CostTypeID)
+);
+
+CREATE TABLE PropertyCostExclusions (
+    PropertyID INTEGER NOT NULL REFERENCES Properties(ID) ON DELETE CASCADE,
+    CostTypeID INTEGER NOT NULL REFERENCES CostTypes(ID) ON DELETE CASCADE,
     PRIMARY KEY (PropertyID, CostTypeID)
 );
 
@@ -357,7 +364,10 @@ CREATE TABLE SettlementItems (
     LaborCents INTEGER NOT NULL DEFAULT 0,
     IsIncluded INTEGER NOT NULL DEFAULT 1,
     IsManual INTEGER NOT NULL DEFAULT 0,
-    SortOrder INTEGER NOT NULL DEFAULT 0
+    SortOrder INTEGER NOT NULL DEFAULT 0,
+    DocumentID INTEGER REFERENCES Documents(ID) ON DELETE SET NULL,
+    SourceTotalCents INTEGER,
+    SourceKey TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX SettlementItemsSettlement ON SettlementItems(SettlementID);
 
@@ -388,4 +398,17 @@ CREATE TABLE ChangeLog (
 """
 
 #: ``{SCHEMA_VERSION: SQL}`` - what turns a database of the schema version before into this one.
-MIGRATIONS = {}
+MIGRATIONS = {
+    # 0.2: own use as an occupancy, units that take no part in a cost type, items taken from a statement
+    2: """
+ALTER TABLE Leases ADD COLUMN IsOwnUse INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE PropertyCostExclusions (
+    PropertyID INTEGER NOT NULL REFERENCES Properties(ID) ON DELETE CASCADE,
+    CostTypeID INTEGER NOT NULL REFERENCES CostTypes(ID) ON DELETE CASCADE,
+    PRIMARY KEY (PropertyID, CostTypeID)
+);
+ALTER TABLE SettlementItems ADD COLUMN DocumentID INTEGER REFERENCES Documents(ID) ON DELETE SET NULL;
+ALTER TABLE SettlementItems ADD COLUMN SourceTotalCents INTEGER;
+ALTER TABLE SettlementItems ADD COLUMN SourceKey TEXT NOT NULL DEFAULT '';
+""",
+}
