@@ -262,3 +262,33 @@ def test_a_credit_from_the_property_manager_is_house_money_and_not_a_tenants_pay
     safe = [s for s in found if s.safe]
     assert safe and all(s.lines[0]['CostTypeID'] == cost('HAUSGELD') for s in safe)
     assert safe[0].lines[0]['PropertyID'] == ids[4] and safe[0].lines[0]['AmountCents'] == 9246
+
+
+# ── the menu row in a narrow window ──────────────────────────────────────────
+
+def test_the_switch_of_stocks_and_the_sign_out_stand_apart_from_the_links(site):
+    """The row does not wrap. What must stay in sight - which stock one works in, the switch,
+    signing out - is its own part that never shrinks; the links give way."""
+    import re
+    from pathlib import Path
+    from tests.web_client import Client, PASSWORD
+    from uimmo import system
+    user = system.create_user('zwei', PASSWORD, 'Zwei Bestände')
+    system.set_grant(user, site.a, 'write')
+    system.set_grant(user, site.b, 'read')
+    browser = Client()
+    assert browser.login('zwei').status == 303
+    page = browser.get('/properties').text
+    links = re.search(r'<nav class="menuLinks">(.*?)</nav>', page, re.S).group(1)
+    right = re.search(r'<div class="menuRight">(.*?)</div>', page, re.S).group(1)
+    assert 'href="/settlements"' in links and 'switch-client' not in links and '/logout' not in links
+    assert 'action="/switch-client"' in right and 'action="/logout"' in right and 'Zwei Bestände' in right
+    css = Path('uimmo/web/static/immo.css').read_text(encoding='utf-8')
+    assert re.search(r'\.menuRight\s*\{[^}]*flex:\s*none', css)
+    assert re.search(r'\.menuLinks\s*\{[^}]*min-width:\s*0[^}]*overflow-x:\s*auto', css)
+
+
+def test_with_one_stock_its_name_stands_in_the_fixed_part(writer):
+    import re
+    right = re.search(r'<div class="menuRight">(.*?)</div>', writer.get('/properties').text, re.S).group(1)
+    assert '<span class="muted">A</span>' in right and 'switch-client' not in right

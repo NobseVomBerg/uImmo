@@ -2,8 +2,9 @@
 
 Alle Seiten haben denselben Kopf: Hauptmenü, darunter Untermenü und Filter der Seite, darunter der Zeitraum
 (aktuelles Jahr und die drei davor, „Alle“, Von–Bis). Zeitraum, Objektfilter und Listenansicht gelten für die
-ganze Sitzung. Rechts oben stehen der Bestand (bei mehreren als Auswahl), der Benutzer und „Abmelden“. Wer nur
-Leserecht hat, sieht die Seiten ohne Knöpfe zum Ändern.
+ganze Sitzung. Rechts oben stehen der Bestand (bei mehreren als Auswahl), der Benutzer und „Abmelden“; dieser
+Teil bleibt auch im schmalen Fenster ganz sichtbar, die Links des Hauptmenüs lassen sich dann seitlich schieben.
+Wer nur Leserecht hat, sieht die Seiten ohne Knöpfe zum Ändern.
 
 Das Grundmuster: links die Liste, ein Klick auf eine Zeile lädt den Eintrag rechts ins Formular. Rechts oben
 Überschrift und Knöpfe, darunter die Felder, darunter verknüpfte Daten.

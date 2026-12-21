@@ -42,10 +42,11 @@ def _head(title: str, csrf: str) -> Safe:
 
 
 def _menu(req: Request, active: str) -> Safe:
-    items = [tag('span', 'uImmo', cls='brand')]
+    links = [tag('span', 'uImmo', cls='brand')]
     for key, href, label in MENU:
-        items.append(tag('span', t(label), cls='activePage') if key == active else tag('a', t(label), href=href))
-    items.append(tag('span', cls='spacer'))
+        links.append(tag('span', t(label), cls='activePage') if key == active else tag('a', t(label), href=href))
+    # the row does not wrap: the links give way in a narrow window, the right part never does
+    items = []
     clients = system.clients_of_user(req.user)
     if len(clients) > 1:
         options = [tag('option', c['Name'], value=c['ID'], selected=bool(req.client and c['ID'] == req.client['ID']))
@@ -58,7 +59,8 @@ def _menu(req: Request, active: str) -> Safe:
         items.append(tag('span', t('nur lesen'), cls='badge bg-gray'))
     items.append(tag('span', '👤 ' + (req.user['DisplayName'] or req.user['UserName'])))
     items.append(tag('form', tag('button', t('Abmelden'), type='submit'), method='post', action='/logout'))
-    return tag('div', items, cls='menu1')
+    return tag('div', tag('nav', links, cls='menuLinks'), tag('span', cls='spacer'), tag('div', items, cls='menuRight'),
+               cls='menu1')
 
 
 def submenu(entries: list, active: str) -> Safe:
