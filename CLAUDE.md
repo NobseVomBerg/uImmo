@@ -83,6 +83,10 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
 - Zweite Messlatte ist `tests/test_walk.py`: ein Bestand, der ganz über die Formulare eingegeben wird
   (`uimmo/demo/walk.py`, Welt und Papiere in `walk_papers.py`). Ein neues Formularfeld, das zu einem der Fälle
   dort gehört, kommt in den Durchlauf; was er findet, bekommt einen Test in `tests/test_form_findings.py`.
+- Sonderfälle stehen als einzeln startbare Abläufe in `uimmo/demo/oddities.py` (`python -m uimmo.demo.oddities
+  --list`), gebaut aus den Schritten in `demo/steps.py`. Ein neuer ungewöhnlicher Fall kommt dort hinein; der
+  Demo-Bestand und `tests/test_oddities.py` übernehmen ihn.
+- Eine neue Liste bekommt ihre Sortierung mit `layout.Sorting` und steht in `LISTS` von `tests/test_oddities.py`.
 - Links und Filter einer Seite bauen auf `req.view`, nie auf `req.path` (eine Aktion zeichnet die Seite bei
   einem Fehler selbst).
 - `app.js` schickt ein Formular nur über `sendForm` ab, nie über `form.submit()` (sonst fehlt das Token). Der

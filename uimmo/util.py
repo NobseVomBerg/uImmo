@@ -157,7 +157,9 @@ def find_ibans(text) -> list:
 
 # ── text comparison ──────────────────────────────────────────────────────────
 
-_FOLD = str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss'})
+# the letters no decomposition takes apart are written the way banks write them ("Łukasz" is "LUKASZ")
+_FOLD = str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss', 'ł': 'l', 'ø': 'o', 'đ': 'd', 'ð': 'd', 'æ': 'ae',
+                       'œ': 'oe', 'þ': 'th', 'ı': 'i'})
 # words that say nothing about who somebody is
 STOP_WORDS = frozenset('''gmbh ag kg ohg ug mbh co und der die das von fuer herr frau herrn eheleute
     familie dr prof dipl ing e k ev gbr se stadt gemeinde the and'''.split())
@@ -185,6 +187,44 @@ def tokens(text, min_length: int = 3) -> set:
 def squeeze(text) -> str:
     """Letters and digits only, folded: for finding a reference number inside running text."""
     return fold(text).replace(' ', '')
+
+
+@functools.lru_cache(maxsize=512)
+def _surname_of(mark: str):
+    return re.compile(rf'(?<![a-z0-9]){re.escape(mark)}(?:er|ers|erin|ern)(?![a-z0-9])')
+
+
+def keyword_count(mark: str, text) -> int:
+    """How often a keyword (squeezed, see :func:`squeeze`) stands in a text. A part of a longer word counts
+    ("müll" in "Müllabfuhr"), a surname made from it does not: Mr. Müller is no refuse collection."""
+    flat = squeeze(text)
+    if mark not in flat:
+        return 0
+    folded = fold(text)
+    return squeeze(_surname_of(mark).sub(' ', folded)).count(mark) if mark + 'er' in folded else flat.count(mark)
+
+
+def natural(value):
+    """Sort key of a value of a list: texts without regard to case and accents and with numbers by
+    their size ("WE2" before "WE10"), anything else as it is."""
+    if not isinstance(value, str):
+        return value
+    return [int(part) if part.isdigit() else part for part in re.split(r'([0-9]+)', fold(value))]
+
+
+def matching(rows: list, search: str, text) -> list:
+    """The rows a search box finds; ``text(row)`` is what is searched, without regard to case and accents.
+
+    What was typed is looked for as it stands. Only if no row has it, the rows with all of its words
+    count, in any order: "Jan Müller" finds "Müller, Jan", and "Zimmer 1" is not every row with a 1.
+    Signs alone ("%") are looked for as they are."""
+    wanted, raw = fold(search), str(search or '').strip().lower()
+    if not wanted:
+        return [row for row in rows if raw in str(text(row)).lower()]
+    texts = [(row, fold(text(row))) for row in rows]
+    found = [row for row, folded in texts if wanted in folded]
+    words = wanted.split()
+    return found if found or len(words) < 2 else [row for row, folded in texts if all(word in folded for word in words)]
 
 
 def street_key(text) -> str:

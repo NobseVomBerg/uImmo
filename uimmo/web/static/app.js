@@ -12,7 +12,8 @@
      data-autosubmit                on a select or checkbox: submit its form on change
      data-dropzone="/url"           upload area; data-fields (JSON) are sent along
      data-lightbox="group"          on an image: full-screen view with previous / next
-     data-split-editor              the booking lines of a bank transaction
+     data-split-editor              on the form with the booking lines of a bank transaction, its button
+                                    for another line (data-add-line) and the rest (data-rest) inside it
      data-toggle="#id"              show or hide another element
      data-only-for="Name=value"     on a row of a form: shown only while the select "Name" has this value
      #flash                         message of the last action, shown once

@@ -30,6 +30,9 @@ td, th					{ padding: 1px 8px; text-align: left; vertical-align: top; }
 tr						{ background: var(--row); }
 tbody tr:hover			{ background: var(--rowHover); }
 th						{ background: var(--th); white-space: nowrap; }
+th a:link, th a:visited	{ color: inherit; }
+th a:hover, th a:focus	{ color: var(--linkHover); text-decoration: underline; }
+.sortArrow				{ font-size: .75em; margin-left: 3px; }
 input, select, textarea, button	{ font: inherit; color: var(--fg); background: var(--input); border: 1px solid var(--border); border-radius: 3px; padding: 2px 5px; }
 button					{ background: var(--panel); cursor: pointer; }
 textarea				{ width: 100%; box-sizing: border-box; }
@@ -47,6 +50,11 @@ small, .hint			{ opacity: .8; font-size: .9em; }
 .menu1, .menu2, .menu3	{ display: flex; align-items: center; gap: 12px; white-space: nowrap; overflow: hidden; }
 .menu1					{ height: 40px; font-size: 1.08em; }
 .menu2, .menu3			{ height: 30px; }
+/* row 2 holds every filter of the page: in a narrow window the boxes give way first, then the row scrolls */
+.menu2					{ overflow-x: auto; scrollbar-width: none; }
+.menu2::-webkit-scrollbar	{ display: none; }
+.menu2 > *				{ flex: none; }
+.menu2 select			{ max-width: 17em; }
 .menuLinks, .periodRow	{ display: flex; align-items: center; gap: 12px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .menuLinks::-webkit-scrollbar, .periodRow::-webkit-scrollbar	{ display: none; }
 .appName				{ margin-left: auto; flex: none; }
@@ -57,6 +65,9 @@ small, .hint			{ opacity: .8; font-size: .9em; }
 	.menu1				{ font-size: 1em; gap: 8px; }
 	.menuLinks, .menuRight	{ gap: 9px; }
 	.menuRight select	{ max-width: 10em; }
+	.menu2				{ gap: 7px; }
+	.menu2 select		{ max-width: 9em; }
+	.menu2 input[type=search]	{ width: 7em; }
 }
 .menu1 .spacer, .menu2 .spacer	{ flex: 1 1 auto; }
 .menu1 a, .menu2 a		{ padding: 2px 0; }

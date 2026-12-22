@@ -9,7 +9,7 @@ accounts of a contact are what ties a line of a bank statement to a tenant or a 
 import sqlite3
 
 from .errors import NotFound, ValidationError
-from .util import clean_iban, fold, valid_iban
+from .util import clean_iban, fold, matching, valid_iban
 
 
 def display_name(contact) -> str:
@@ -53,9 +53,8 @@ def list_all(db, role: str = '', search: str = '') -> list:
         where.append(f'{role} = 1')
     rows = [dict(r) for r in db.q('SELECT * FROM Contacts' + (' WHERE ' + ' AND '.join(where) if where else ''), params)]
     if search:
-        needle = fold(search)
-        rows = [r for r in rows if needle in fold(' '.join(str(r[k]) for k in (
-            'Company', 'LastName', 'FirstName', 'Street', 'City', 'Email', 'Notes', 'MatchText')))]
+        rows = matching(rows, search, lambda r: ' '.join(str(r[k]) for k in (
+            'Company', 'LastName', 'FirstName', 'Street', 'PostalCode', 'City', 'Email', 'Phone', 'Notes', 'MatchText')))
     rows.sort(key=lambda r: fold(display_name(r)))
     return rows
 

@@ -57,16 +57,23 @@ def _list(req: Request, selected):
     today = datetime.date.today().isoformat()
     selected_property = req.property_filter()
     scope = properties.scope_ids(req.db, selected_property) if selected_property else None
+    found = leases.list_all(req.db, property_ids=scope, period=req.period())
+    for lease in found:
+        lease['Term'] = leases.term_at(req.db, lease['ID'], today)
+    order = layout.Sorting(req, {
+        'Einheit': lambda l: l['Abbreviation'], 'Mieter': leases.who, 'Beginn': (lambda l: l['StartDate'], True),
+        'Ende': lambda l: l['EndDate'], 'Miete gesamt': (lambda l: leases.total_of(l['Term']) if l['Term'] else None, True),
+        'Status': lambda l: 'b' if l['StartDate'] > today else 'c' if l['EndDate'] and l['EndDate'] < today else 'a'}, 'Einheit')
     rows = []
-    for lease in leases.list_all(req.db, property_ids=scope, period=req.period()):
-        term = leases.term_at(req.db, lease['ID'], today)
+    for lease in order.apply(found):
+        term = lease['Term']
         rows.append(layout.row([
             lease['Abbreviation'], leases.who(lease), (fmt_date(lease['StartDate']), 'nowrap'),
             (fmt_date(lease['EndDate']) or t('laufend'), 'nowrap'),
             (money.fmt(leases.total_of(term)) if term else '', 'num'), _status(lease, today),
             layout.edit_icon(f"/leases?id={lease['ID']}")], f"/leases?id={lease['ID']}", lease['ID'] == selected))
     return layout.table(['Einheit', 'Mieter', 'Beginn', 'Ende', ('Miete gesamt', 'num'), 'Status', ''], rows,
-                        empty='Keine Mietverträge im gewählten Zeitraum.')
+                        empty='Keine Mietverträge im gewählten Zeitraum.', sorting=order)
 
 
 def _terms_box(req: Request, lease):

@@ -16,7 +16,7 @@ from ..billing import letter
 from ..choices import ROLES
 from ..errors import NotFound, ValidationError
 from ..i18n import t
-from ..util import clean_iban, fmt_iban, now, valid_iban
+from ..util import clean_iban, fmt_date, fmt_iban, now, valid_iban
 from ..version import APP_VERSION, SCHEMA_VERSION
 from . import forms, layout
 from .html import join, tag
@@ -335,10 +335,12 @@ def _grant_rows(rows: list, grants: dict, prefix: str) -> list:
 
 
 def _users_page(req: Request, selected=None, values=None, errors=None, status: int = 200):
+    order = layout.Sorting(req, {'Benutzer': lambda u: u['UserName'], 'Anzeigename': lambda u: u['DisplayName'],
+                                 'Admin': (lambda u: u['IsAdmin'], True), 'Aktiv': (lambda u: u['IsActive'], True)}, 'Benutzer')
     lines = [layout.row([u['UserName'], u['DisplayName'], '✔' if u['IsAdmin'] else '', '✔' if u['IsActive'] else '–',
                          layout.edit_icon(f"/admin/users?id={u['ID']}")], f"/admin/users?id={u['ID']}",
-                        u['ID'] == selected, '' if u['IsActive'] else 'inactive') for u in system.list_users()]
-    left = layout.table(['Benutzer', 'Anzeigename', 'Admin', 'Aktiv', ''], lines)
+                        u['ID'] == selected, '' if u['IsActive'] else 'inactive') for u in order.apply(system.list_users())]
+    left = layout.table(['Benutzer', 'Anzeigename', 'Admin', 'Aktiv', ''], lines, sorting=order)
     user = system.get_user(selected) if selected else None
     if values is None:
         values = dict(user) if user else {'IsActive': 1}
@@ -425,10 +427,12 @@ CLIENT_ADMIN_FIELDS = [forms.Field('Name', 'Name des Bestands', required=True, m
 
 
 def _clients_page(req: Request, selected=None, values=None, errors=None, status: int = 200):
-    lines = [layout.row([c['Name'], c['Notes'][:60], '✔' if c['IsActive'] else '–', c['CreatedAt'][:10],
+    order = layout.Sorting(req, {'Bestand': lambda c: c['Name'], 'Aktiv': (lambda c: c['IsActive'], True),
+                                 'Angelegt': (lambda c: c['CreatedAt'], True)}, 'Bestand')
+    lines = [layout.row([c['Name'], c['Notes'][:60], '✔' if c['IsActive'] else '–', fmt_date(c['CreatedAt'][:10]),
                          layout.edit_icon(f"/admin/clients?id={c['ID']}")], f"/admin/clients?id={c['ID']}",
-                        c['ID'] == selected, '' if c['IsActive'] else 'inactive') for c in system.list_clients()]
-    left = layout.table(['Bestand', 'Notizen', 'Aktiv', 'Angelegt', ''], lines, empty='Noch kein Bestand.')
+                        c['ID'] == selected, '' if c['IsActive'] else 'inactive') for c in order.apply(system.list_clients())]
+    left = layout.table(['Bestand', 'Notizen', 'Aktiv', 'Angelegt', ''], lines, empty='Noch kein Bestand.', sorting=order)
     client = system.get_client(selected) if selected else None
     if values is None:
         values = dict(client) if client else {'IsActive': 1}

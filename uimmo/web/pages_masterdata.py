@@ -40,8 +40,13 @@ def _menu2(active: str, extra=None):
 
 def _costs_page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     db = req.db
+    order = layout.Sorting(req, {
+        'Kostenart': lambda c: c['Name'], 'Art': lambda c: COST_KINDS[c['Kind']],
+        'Gruppe': lambda c: COST_GROUPS.get(c['CostGroup'], ''), 'umlagef.': (lambda c: c['IsAllocatable'], True),
+        'Schlüssel': lambda c: letter.key_label(c['AllocationKey'], c['MeterType']) if c['IsAllocatable'] else '',
+        'BetrKV': lambda c: c['BetrKVNo']})
     lines = []
-    for row in db.q('SELECT * FROM CostTypes ORDER BY SortOrder, ID'):
+    for row in order.apply(db.q('SELECT * FROM CostTypes ORDER BY SortOrder, ID')):
         lines.append(layout.row([row['Name'], COST_KINDS[row['Kind']], COST_GROUPS.get(row['CostGroup'], ''),
                                  '✔' if row['IsAllocatable'] else '',
                                  letter.key_label(row['AllocationKey'], row['MeterType']) if row['IsAllocatable'] else '',
@@ -49,7 +54,7 @@ def _costs_page(req: Request, selected=None, values=None, errors=None, status: i
                                  layout.edit_icon(f"/masterdata?id={row['ID']}")], f"/masterdata?id={row['ID']}",
                                 row['ID'] == selected, '' if row['IsActive'] else 'inactive'))
     left = layout.table(['Kostenart', 'Art', 'Gruppe', 'umlagef.', 'Schlüssel', ('BetrKV', 'num'), 'Stichwörter', ''],
-                        lines, cls='listTable compact')
+                        lines, cls='listTable compact', sorting=order)
     current = db.get('CostTypes', selected) if selected else None
     if values is None:
         values = dict(current) if current else {'Kind': 'expense', 'CostGroup': 'other', 'AllocationKey': 'living_area',
@@ -224,15 +229,20 @@ def _meters_page(req: Request, selected=None, values=None, errors=None, status: 
     db = req.db
     chosen = req.property_filter()
     scope = properties.scope_ids(db, chosen) if chosen else None
+    order = layout.Sorting(req, {
+        'Objekt': lambda m: m['Abbreviation'], 'Art': lambda m: METER_TYPES[m['MeterType']][0], 'Nummer': lambda m: m['Number'],
+        'Stände': (lambda m: m['ReadingCount'], True), 'Letzter Stand': (lambda m: m['LastDate'], True)}, 'Objekt')
     lines = []
-    for meter in meters.list_all(db, scope):
+    for meter in order.apply(meters.list_all(db, scope)):
         lines.append(layout.row([meter['Abbreviation'], METER_TYPES[meter['MeterType']][0], meter['Number'],
-                                 (meter['ReadingCount'], 'num'), (meter['LastReading'] or '').replace('.', ','),
+                                 (meter['ReadingCount'], 'num'),
+                                 f"{forms.decimal_text(meter['LastValue'])} {METER_TYPES[meter['MeterType']][1]} "
+                                 f"({fmt_date(meter['LastDate'])})" if meter['LastDate'] else '',
                                  layout.edit_icon(f"/masterdata/meters?id={meter['ID']}")],
                                 f"/masterdata/meters?id={meter['ID']}", meter['ID'] == selected,
                                 '' if meter['IsActive'] else 'inactive'))
     left = layout.table(['Objekt', 'Art', 'Nummer', ('Stände', 'num'), 'Letzter Stand', ''], lines,
-                        empty='Noch keine Zähler.')
+                        empty='Noch keine Zähler.', sorting=order)
     meter = meters.get(db, selected) if selected else None
     if values is None:
         values = dict(meter) if meter else {'IsActive': 1, 'MeterType': 'water', 'PropertyID': chosen}

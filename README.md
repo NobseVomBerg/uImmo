@@ -59,8 +59,9 @@ Januar 2025 bis November 2026 und zehn Belege als PDF.
 - **2026 ist offen.** Unter *Buchungen* stehen 146 offene Bewegungen mit ihren Vorschlägen, unter *Belege* drei
   gelesene, noch nicht bestätigte Belege. Hier lässt sich alles ausprobieren.
 
-Der zweite Bestand, **„Demo Familie Sommer“**, wird nicht per Code befüllt, sondern beim ersten Start über die
-Formulare der App eingegeben, so wie ein Mensch es täte (`uimmo/demo/walk.py`, knapp eine Minute):
+Die beiden anderen Bestände werden nicht per Code befüllt, sondern beim ersten Start über die Formulare der App
+eingegeben, so wie ein Mensch es täte (zusammen etwa eine Minute). **„Demo Familie Sommer“** (`uimmo/demo/walk.py`)
+ist ein gewöhnlicher Bestand:
 
 - ein Haus im Alleineigentum mit einem Laden, drei vermieteten Wohnungen und einer, in der die Eigentümer selbst
   wohnen; eine Wohnung mit eigenem Eingang trägt nichts von Treppenhausreinigung, Gartenpflege und
@@ -71,8 +72,14 @@ Formulare der App eingegeben, so wie ein Mensch es täte (`uimmo/demo/walk.py`, 
 
 Dort ist alles gebucht und 2025 abgerechnet: 290 Bewegungen von Januar 2025 bis November 2026, 19 Papiere,
 neun Anschreiben an Mieter. Drei der Mietverträge sind aus ihrem hochgeladenen Vertrag entstanden: Das Formular
-war mit dem vorbelegt, was sich aus dem Dokument lesen ließ. Unter *Abrechnungen* steht bei den WEG-Häusern, welche Posten aus welcher
-Hausgeldabrechnung stammen; „Wieder öffnen“ macht eine Abrechnung zum Ausprobieren wieder zum Entwurf.
+war mit dem vorbelegt, was sich aus dem Dokument lesen ließ. Unter *Abrechnungen* steht bei den WEG-Häusern,
+welche Posten aus welcher Hausgeldabrechnung stammen; „Wieder öffnen“ macht eine Abrechnung zum Ausprobieren
+wieder zum Entwurf.
+
+**„Demo Erbengemeinschaft Vogelsang“** (`uimmo/demo/oddities.py`) sammelt die Sonderfälle: eine alte Mühle,
+zimmerweise vermietet, zwei Mieter gleichen Namens, eine Mutter, die für ihren Sohn zahlt, Wohnung und Garage in
+einer Überweisung, eine geplatzte Lastschrift, Kaution in Raten, ein verpachteter Acker, ein Zählertausch, eine
+Rechnung für zwei Häuser. Jeder Fall lässt sich einzeln durchspielen: `python -m uimmo.demo.oddities --list`.
 
 `python -m uimmo.demo --data <Ordner>` baut die Demo in einen frischen Ordner und druckt die Auswertung.
 
@@ -117,7 +124,8 @@ python -m pytest
 Die Tests schreiben nie ins echte Datenverzeichnis. `tests/test_demo_flow.py` fährt den ganzen Weg vom Import
 bis zum Abrechnungs-PDF und hält fest, dass kein als sicher eingestufter Vorschlag falsch ist.
 `tests/test_walk.py` gibt einen zweiten Bestand ganz über die Formulare ein und vergleicht das Ergebnis mit den
-Zahlen, aus denen seine Papiere erzeugt wurden.
+Zahlen, aus denen seine Papiere erzeugt wurden. `tests/test_oddities.py` spielt die Sonderfälle durch und sortiert
+jede Liste nach jeder Spalte.
 
 ## Lizenz
 

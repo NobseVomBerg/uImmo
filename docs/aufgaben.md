@@ -73,8 +73,9 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
   noch nicht.
 - Mobile Seiten oder App: Gerätetoken für die JSON-Schnittstelle, Beleg fotografieren und zuordnen.
 - Felder im Objektformular je nach Eigentumsform ein- und ausblenden (heute stehen alle Felder mit Hinweis da).
-- Der Durchlauf über die Formulare (`demo/walk.py`) deckt Anlegen, Buchen und Abrechnen ab. Ändern und Löschen,
-  Bilder, die SQL-Konsole, Benutzer und Bestände geht er nicht durch.
+- Die Durchläufe über die Formulare (`demo/walk.py`, `demo/oddities.py`) gehen Bilder, die SQL-Konsole, Benutzer,
+  Bestände und das Löschen von Objekten, Kontakten und Verträgen nicht durch.
+- Am Eigentümer eines Objekts lässt sich das Verkaufsdatum nicht nachtragen: Er wird gelöst und neu zugeordnet.
 - Im echten Browser angesehen sind die neuen Seiten nur an den Demodaten; das Skript der Seite (`app.js`) läuft
   im Durchlauf nicht, `demo/browser.py` macht es nach.
 - Mehrere Dateien eines Bestands gesammelt umbenennen, wenn sich ein Kürzel ändert, läuft synchron in der Anfrage.
@@ -104,4 +105,8 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Ein Vermieter mit mehreren Objekten und einem Lieferanten, der im Verwendungszweck kein Objekt nennt,
   bekommt nach der ersten Buchung eine sichere Regel für das zuerst gebuchte Objekt. Erst die zweite, abweichende
   Buchung macht die Regeln mehrdeutig und damit unsicher.
-- Sammelüberweisungen (eine Zahlung für mehrere Rechnungen oder mehrere Mieter) werden nicht erkannt.
+- Sammelüberweisungen (eine Zahlung für mehrere Rechnungen oder mehrere Mieter) werden nicht erkannt; nur mehrere
+  Verträge desselben Mieters.
+- Zwei oder mehr Monatsmieten in einer Zahlung und eine Jahrespacht werden als abweichender Betrag vorgeschlagen;
+  den Zeitraum über mehrere Monate trägt der Nutzer ein. Eine Miethöhe, die jährlich fällig ist, gibt es nicht: Bis
+  zur Zahlung zeigt die Übersicht einen Rückstand.

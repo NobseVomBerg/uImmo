@@ -47,11 +47,18 @@ def _menu2(req: Request):
 
 def _list(req: Request, selected):
     compact = layout.is_compact(req)
+
+    def place(contact) -> str:
+        return ' '.join(p for p in (contact['Street'] + ',' if contact['Street'] else '', contact['PostalCode'],
+                                    contact['City']) if p)
+
+    columns = {'Name': contacts.display_name, 'Rolle': contacts.roles_text, 'Anschrift': place}
+    if not compact:
+        columns.update({'E-Mail': lambda c: c['Email'], 'Telefon': lambda c: c['Phone']})
+    order = layout.Sorting(req, columns, 'Name')
     rows = []
-    for contact in contacts.list_all(req.db, req.choice('role', ROLE_FILTER), req.q('search')):
-        cells = [contacts.display_name(contact), contacts.roles_text(contact),
-                 ' '.join(p for p in (contact['Street'] + ',' if contact['Street'] else '', contact['PostalCode'],
-                                      contact['City']) if p)]
+    for contact in order.apply(contacts.list_all(req.db, req.choice('role', ROLE_FILTER), req.q('search'))):
+        cells = [contacts.display_name(contact), contacts.roles_text(contact), place(contact)]
         if not compact:
             pictures = []
             for owned in properties.ownerships(req.db, contact_id=contact['ID'])[:3]:
@@ -60,7 +67,7 @@ def _list(req: Request, selected):
         cells.append(layout.edit_icon(f"/contacts?id={contact['ID']}"))
         rows.append(layout.row(cells, f"/contacts?id={contact['ID']}", contact['ID'] == selected))
     headings = ['Name', 'Rolle', 'Anschrift'] + ([] if compact else ['E-Mail', 'Telefon', 'Objekte']) + ['']
-    return layout.table(headings, rows, cls='listTable compact' if compact else 'listTable')
+    return layout.table(headings, rows, cls='listTable compact' if compact else 'listTable', sorting=order)
 
 
 def _relations_box(req: Request, contact):

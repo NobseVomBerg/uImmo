@@ -91,11 +91,24 @@ def _menu2(req: Request):
 def _list(req: Request, selected):
     compact = layout.is_compact(req)
     kind = req.choice('kind', ('', 'tops', 'units'))
-    rows = []
-    for prop in properties.tree(req.db):
-        if (kind == 'tops' and prop['Depth']) or (kind == 'units' and not prop['Depth']):
-            continue
+    rows, props = [], properties.tree(req.db)
+    for prop in props:
         place = properties.address(req.db, prop)
+        prop['Address'] = f"{place['Street']}, {place['PostalCode']} {place['City']}".strip(', ')
+    total = {p['ID']: p['ShareTotal'] for p in props}
+    columns = {'Kürzel': lambda p: p['Abbreviation'], 'Art': lambda p: OBJECT_TYPES.get(p['ObjectType'], ''),
+               'Bezeichnung': lambda p: p['Name'] or p['Location'], 'Anschrift': lambda p: p['Address'],
+               'Wohnfl.': (lambda p: p['LivingArea'], True)}
+    if not compact:
+        columns.update({'Nutzfl.': (lambda p: p['UsableArea'], True),
+                        'Anteil': (lambda p: p['Share'] / total[p['ParentID']] if p['Share'] and p['ParentID'] else None, True)})
+    order = layout.Sorting(req, columns, 'Kürzel')
+    if kind:
+        shown = order.apply([p for p in props if bool(p['Depth']) == (kind == 'units')])
+    else:           # the units stay below their object, each group in the chosen order
+        shown = [p for top in order.apply([p for p in props if not p['Depth']])
+                 for p in [top] + order.apply([u for u in props if u['ParentID'] == top['ID']])]
+    for prop in shown:
         cells = []
         if not compact:
             cells.append(blocks.thumb(files.main_picture(req.db, 'Property', prop['ID'])))
@@ -103,7 +116,7 @@ def _list(req: Request, selected):
                   f"{OBJECT_TYPES.get(prop['ObjectType'], '')}"
                   + ('' if prop['Depth'] else f" · {OWNERSHIP_TYPES[prop['OwnershipType']]}"),
                   prop['Name'] or prop['Location'],
-                  f"{place['Street']}, {place['PostalCode']} {place['City']}".strip(', '),
+                  prop['Address'],
                   (forms.decimal_text(prop['LivingArea']), 'num')]
         if not compact:
             cells += [(forms.decimal_text(prop['UsableArea']), 'num'),
@@ -116,10 +129,40 @@ def _list(req: Request, selected):
     headings = ([''] if not compact else []) + ['Kürzel', 'Art', 'Bezeichnung', 'Anschrift', ('Wohnfl.', 'num')]
     if not compact:
         headings += [('Nutzfl.', 'num'), ('Anteil', 'num'), 'Zusatzinfos']
-    return layout.table(headings + [''], rows, cls='listTable compact' if compact else 'listTable')
+    return layout.table(headings + [''], rows, cls='listTable compact' if compact else 'listTable', sorting=order)
+
+
+def _weg_owners_box(req: Request, prop):
+    """The owners of a condominium are those of its flats: shown here by flat, entered there. An owner that
+    was once entered at the building itself is named and can be removed."""
+    db, lines = req.db, []
+
+    def cells(owner) -> list:
+        return [tag('a', owner['Company'] or ', '.join(p for p in (owner['LastName'], owner['FirstName']) if p),
+                    href=f"/contacts?id={owner['ContactID']}"), f"{owner['ShareNumerator']}/{owner['ShareDenominator']}",
+                fmt_date(owner['FromDate']), fmt_date(owner['ToDate']) or t('laufend')]
+
+    units = [u for u in properties.tree(db) if u['ParentID'] == prop['ID']]
+    for unit in units:
+        link = tag('a', unit['Abbreviation'], href=f"/properties?id={unit['ID']}")
+        owners = properties.ownerships(db, property_id=unit['ID'])
+        lines += [layout.row([link, *cells(owner), '']) for owner in owners] \
+            or [layout.row([link, tag('span', t('noch keiner eingetragen'), cls='muted'), '', '', '', ''])]
+    own = properties.ownerships(db, property_id=prop['ID'])
+    for owner in own:
+        remove = layout.post_button('✖', '/properties/ownership/remove', {'id': owner['ID'], 'back': f"/properties?id={prop['ID']}"},
+                                    icon=True, confirm=t('Diesen Eigentümer vom Objekt lösen?')) if layout.need_write(req) else ''
+        lines.append(layout.row([t('am Gebäude'), *cells(owner), remove]))
+    return layout.box(layout.table(['Wohnung', 'Eigentümer', 'Anteil', 'seit (Kauf)', 'bis (Verkauf)', ''], lines, cls='plainTable',
+                                   empty='Noch keine Wohnungen angelegt.'),
+                      tag('p', t('Am Gebäude selbst ist ein Eigentümer eingetragen. Bei einer WEG gehört er an seine Wohnung.'),
+                          cls='warnColor') if own else None,
+                      layout.hint(t('Eigentümer einer WEG werden an ihrer Wohnung eingetragen.')), title='Eigentümer der Wohnungen')
 
 
 def _owners_box(req: Request, prop):
+    if prop['OwnershipType'] == 'Condominium':
+        return _weg_owners_box(req, prop)
     back = f"/properties?id={prop['ID']}"
     lines = []
     for owner in properties.ownerships(req.db, property_id=prop['ID']):
@@ -133,8 +176,11 @@ def _owners_box(req: Request, prop):
         lines.append(layout.row(cells))
     parts = [layout.table(['Eigentümer', 'Anteil', 'seit (Kauf)', 'bis (Verkauf)', ''], lines, cls='plainTable',
                           empty='Kein Eigentümer eingetragen.')]
-    if layout.need_write(req):
-        options = [tag('option', label, value=value) for value, label in contacts.options(req.db)]
+    options = [tag('option', label, value=value) for value, label in contacts.options(req.db, 'IsOwner')]
+    if layout.need_write(req) and not options:
+        parts.append(layout.hint([t('Noch kein Kontakt ist als Eigentümer markiert. Das Häkchen „Eigentümer“ steht am'), ' ',
+                                  tag('a', t('Kontakt'), href='/contacts'), '.']))
+    elif layout.need_write(req):
         parts.append(tag('form', forms.hidden(property=prop['ID'], back=back),
                          tag('select', options, name='contact'),
                          tag('input', name='share', value='1/1', size=5, title=t('Anteil als Bruch, zum Beispiel 1/2')),
@@ -142,6 +188,7 @@ def _owners_box(req: Request, prop):
                          tag('input', type='date', name='to', title=t('Verkaufsdatum')),
                          layout.button('Eigentümer zuordnen', 'blue', small=True),
                          method='post', action='/properties/ownership/add', cls='rowWithObjects'))
+        parts.append(layout.hint(t('Zur Auswahl stehen die Kontakte mit dem Häkchen „Eigentümer“.')))
     return layout.box(parts, title='Eigentümer')
 
 
@@ -298,6 +345,12 @@ def _fraction(text: str):
 @route('POST', '/properties/ownership/add')
 def ownership_add(req: Request):
     numerator, denominator = _fraction(req.f('share') or '1/1')
+    contact = req.db.get('Contacts', req.f_id('contact'))
+    if contact is not None and not contact['IsOwner']:          # a page opened before the mark was taken away
+        raise ValidationError('Dieser Kontakt ist nicht als Eigentümer markiert.')
+    prop = req.db.get('Properties', req.f_id('property'))
+    if prop is not None and prop['OwnershipType'] == 'Condominium':
+        raise ValidationError('Bei einer WEG werden die Eigentümer an ihrer Wohnung eingetragen.')
     properties.add_ownership(req.db, req.f_id('property'), req.f_id('contact'), numerator, denominator,
                              req.f('from') or None, req.f('to') or None)
     req.flash(t('Eigentümer zugeordnet.'))

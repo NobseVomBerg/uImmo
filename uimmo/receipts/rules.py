@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass, field
 
 from .. import contacts, money, properties
-from ..util import MONTHS, find_ibans, fold, parse_date, squeeze, tokens
+from ..util import MONTHS, find_ibans, fold, keyword_count, parse_date, squeeze, tokens
 
 HEAD_LINES = 30
 MAX_LINES = 4000
@@ -346,8 +346,8 @@ def _property(reading: Reading, text: str, ctx: ReadContext) -> None:
 def _keyword_scores(lines: list, ctx: ReadContext) -> dict:
     """``{cost type ID: (score, [keywords])}`` for the cost types whose keywords occur in the text.
     A keyword near the top of the paper counts more."""
-    head = squeeze(' '.join(lines[:HEAD_LINES]))
-    body = squeeze(' '.join(lines))
+    head, body = ' '.join(lines[:HEAD_LINES]), ' '.join(lines)
+    flat = squeeze(body)
     found = {}
     for cost_type in ctx.cost_types:
         score, hits = 0, []
@@ -355,9 +355,9 @@ def _keyword_scores(lines: list, ctx: ReadContext) -> dict:
             mark = squeeze(keyword)
             if len(mark) < 4:
                 continue
-            count = body.count(mark)
+            count = keyword_count(mark, body) if mark in flat else 0
             if count:
-                score += min(count, 5) * len(mark) + (3 * len(mark) if mark in head else 0)
+                score += min(count, 5) * len(mark) + (3 * len(mark) if keyword_count(mark, head) else 0)
                 hits.append(keyword)
         if score:
             found[cost_type['ID']] = (score, hits)

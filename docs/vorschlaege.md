@@ -29,6 +29,9 @@ gesammelt gebucht werden.
   als vereinbart, bekommt mit einer neuen Miethöhe im Vertrag wieder sichere Vorschläge.
 - **Mehrere Verträge:** Passen zwei Mietverträge ähnlich gut, ist keiner sicher. Verglichen wird vor der
   Kappung bei 99, damit der passende Betrag Wohnung und Garage derselben Mieterin trennt.
+- **Mieter gleichen Namens:** Nennt die Gegenseite einen von ihnen mit Vor- und Nachnamen, ist nur er gemeint, auch
+  wenn der Betrag zur Miete des anderen passt. „J. Müller“ kann Jan oder Jana sein: Ohne bekannte Bankverbindung
+  ist dann nichts sicher.
 - **Ein Lieferant, mehrere Kostenarten:** Regeln werden je Konto, Kostenart und Objekt gelernt. Nennt der
   Verwendungszweck ein Stichwort der Kostenart der Regel, gibt es 5 Punkte; nennt er nur Stichwörter anderer
   Kostenarten, 15 Punkte Abzug. So trennen sich Wasser und Strom vom selben Versorger. Passen zwei Regeln mit
@@ -42,7 +45,10 @@ gesammelt gebucht werden.
   sie Hausgeld, in beiden Richtungen. Das Wort „Guthaben“ im Verwendungszweck macht sie nicht zur Rückzahlung
   an einen Mieter.
 - **Stichwörter:** Die im Verwendungszweck entscheiden, die im Namen der Gegenseite nur bei Gleichstand
-  („Hausgeld“ an eine „Hausverwaltung“ ist Hausgeld).
+  („Hausgeld“ an eine „Hausverwaltung“ ist Hausgeld). Ein Nachname ist kein Stichwort: „Müll“ steckt nicht in
+  „Müller“ (`util.keyword_count`, auch bei der Belegerkennung).
+- **Geld zurück:** Zahlt ein Versorger oder ein Amt etwas zurück („Gutschrift“, „Erstattung“, „Guthaben“ …), wird
+  die Kostenart vorgeschlagen, zu der die Zahlung gehörte; sie mindert dort die Kosten.
 
 ### Eine Mietzahlung ist eine Zeile
 
@@ -57,7 +63,15 @@ Die Kostenarten Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung und Sons
 ältere Buchungen und für den Mieter, der einen Teil wirklich einzeln überweist. Ein Vorschlag teilt nicht mehr
 in sie auf. Das Wort „Miete“ im Verwendungszweck führt auch ohne passenden Vertrag zur Kostenart Miete.
 
-**Kaution:** Steht „Kaution“ im Zweck, wird als Kaution vorgeschlagen. Zahlt ein Mieter mehr als die Sollmiete
+**Wohnung und Garage in einer Überweisung:** Ist der Zahler Mieter mehrerer Verträge und ergibt der Betrag genau die
+Summe ihrer Mieten, wird je Vertrag eine Zeile vorgeschlagen. Kommen mehrere Zusammenstellungen in Frage (zwei
+Garagen zum selben Preis), entscheidet der Nutzer.
+
+**Rücklastschrift:** Kommt eine Lastschrift zurück („Rücklastschrift“, „Lastschriftrückgabe“, „mangels Deckung“ …),
+wird die Miete ihres Monats mit umgekehrtem Vorzeichen vorgeschlagen. Der Monat ist danach wieder offen.
+
+**Kaution:** Steht „Kaution“ im Zweck, wird als Kaution vorgeschlagen; steht „Miete“ dabei, nie als sicher und zuerst
+aufgeteilt in Sollmiete und Rest. Zahlt ein Mieter mehr als die Sollmiete
 und ist von der Kaution des Vertrags noch etwas nicht gebucht, steht unter dem Vorschlag „Miete“ ein zweiter:
 Sollmiete als Miete, der Rest als Rate der Kaution. Er steht an zweiter Stelle, weil ein Mehrbetrag ebenso oft
 ein nachgeholter Monat ist und die Kaution eines Vertrags, der älter ist als der Bestand, hier nie gebucht wurde.
@@ -201,6 +215,9 @@ Papiere ist richtig gelesen, und was aus den Hausgeldabrechnungen in die Abrechn
 auf den Cent mit den Zahlen überein, aus denen die Papiere erzeugt wurden. Drei der Mietverträge entstehen aus
 ihrem hochgeladenen Vertrag, jeder anders geschrieben (Tabelle, Sätze ohne Cent, Liste mit „insgesamt“): Was das
 vorbelegte Formular zeigt, muss stimmen.
+
+`tests/test_oddities.py` spielt die Sonderfälle durch (`uimmo/demo/oddities.py`): gleiche Namen, fremde Zahler,
+Raten, Rückgaben. Jeder Fall sagt, welcher Vorschlag richtig ist und ob er sicher sein darf.
 
 Die Demodaten sind sauberer als echte Auszüge. Die Zahlen zeigen, dass die Mechanik trägt, nicht, wie hoch die
 Quote im eigenen Bestand sein wird.

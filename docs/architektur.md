@@ -41,7 +41,9 @@ uimmo/
   pdfgen.py              PDF-Schreiber
   web/                   http.py (Türsteher), layout.py, forms.py, html.py, blocks.py, pages_*.py, api.py, static/
   demo/                  Demodaten: seed.py, papers.py, flows.py füllen den ersten Bestand per Code;
-                         browser.py, walk.py, walk_papers.py geben den zweiten über die Formulare ein
+                         browser.py (Browser ohne Fenster) und steps.py (was ein Nutzer tut, ein Schritt je
+                         Handgriff) geben die beiden anderen über die Formulare ein: walk.py mit
+                         walk_papers.py einen gewöhnlichen, oddities.py die Sonderfälle
 tools/                   cla_check.py (CLA-Prüfung in GitHub Actions), probe_reader.py (Tesseract-Probe im Image),
                          make_icon.py, make_social_preview.py
 tests/                   pytest
@@ -118,7 +120,10 @@ dunkel). Der Kopf hat drei Zeilen fester Höhe: Hauptmenü, Untermenü und Filte
 Raster `grid2Cols`: links die Liste, rechts die Formularspalte mit Blöcken (Überschrift und Knöpfe, Felder,
 verknüpfte Bilder und Dokumente).
 
-Der Zeitraum, der Objektfilter und die Listenansicht (kompakt oder umfangreich) werden in der Sitzung gemerkt.
+Der Zeitraum, der Objektfilter, die Listenansicht (kompakt oder umfangreich) und die Sortierung jeder Liste werden
+in der Sitzung gemerkt. Eine neue Liste bekommt ihre Sortierung mit `layout.Sorting`: Spaltenkopf → Wert einer
+Zeile, `apply` ordnet die Zeilen, `layout.table(..., sorting=…)` macht die Köpfe zu Links. Gesucht wird überall mit
+`util.matching`.
 Stylesheet und Skript werden lange gecacht; die Adresse trägt die Version (`?v=`). **Eine Änderung an CSS oder
 JS braucht einen Versionssprung** in `uimmo/version.py`.
 
@@ -185,9 +190,26 @@ das das Formular nicht hat, oder ein Eintrag, den eine Auswahl nicht kennt, ist 
 einen ganzen Bestand ein und bricht ab, sobald ein Formular etwas ablehnt, das es nehmen soll. Was der Durchlauf
 gefunden hat, steht einzeln in `tests/test_form_findings.py`; `tests/test_walk.py` prüft sein Ergebnis.
 
+**Die Sonderfälle** (`oddities.py`) sind einzelne Abläufe, jeder eine Methode mit `@case`: zimmerweise Vermietung,
+Mieter gleichen Namens, Rücklastschrift, Kaution in Raten, Zählertausch, eine Rechnung für zwei Häuser, Listen
+umschalten und sortieren … Jeder gibt ein, was er braucht, und sagt mit `expect`, was ein Nutzer am Ende sieht.
+Er lässt sich deshalb allein und beliebig oft durchspielen:
+
+```
+python -m uimmo.demo.oddities --list              die Fälle mit ihren Namen
+python -m uimmo.demo.oddities meter_exchange      nur dieser, in einem neuen Ordner
+python -m uimmo.demo.oddities --data <Ordner>     alle, um das Ergebnis danach in der App anzusehen
+```
+
+Ein neuer ungewöhnlicher Fall kommt dort hinein, aus den Schritten von `steps.py`; der Demo-Bestand und
+`tests/test_oddities.py` haben ihn dann von selbst. Was ein Fall findet, bekommt einen gezielten Test in
+`tests/test_odd_findings.py`.
+
 Ein neues Formular oder ein neues Feld gehört in den Durchlauf, wenn es zu einem der Fälle dort gehört. Was das
 Skript der Seite im echten Browser tut (Token ergänzen, `data-post`, Hochladen, „Zeile hinzufügen“), macht
-`browser.py` von Hand nach; ändert sich `app.js` dort, ändert sich `browser.py` mit. Einen Fehler im Skript
+`browser.py` von Hand nach; ändert sich `app.js` dort, ändert sich `browser.py` mit. Er muss dabei prüfen, ob der
+Knopf überhaupt wirken kann: „Zeile hinzufügen“ stand lange außerhalb des Editors und tat in keinem Browser etwas,
+während der Durchlauf seine Zeilen selbst ergänzte. Einen Fehler im Skript
 selbst findet der Durchlauf deshalb nicht: Was `app.js` neu tut, wird einmal im echten Browser angesehen.
 
 Ein POST-Formular bekommt sein Token im Skript an genau einer Stelle (`addToken`). Schickt das Skript ein

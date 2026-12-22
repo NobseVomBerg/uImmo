@@ -6,7 +6,7 @@ from .. import files
 from ..choices import PICTURE_TYPES
 from ..errors import NotFound, ValidationError
 from ..i18n import t
-from ..util import fmt_date, fold
+from ..util import fmt_date, matching
 from . import blocks, forms, layout
 from .html import join, tag
 from .http import MAX_UPLOAD_BYTES, Request, json, redirect, route
@@ -23,9 +23,8 @@ def _rows(req: Request) -> list:
     rows = [dict(r) for r in req.db.q('SELECT * FROM Pictures ORDER BY PictureDate DESC, ID DESC')]
     if kind:
         rows = [r for r in rows if r['PictureType'] == kind]
-    search = fold(req.q('search'))
-    if search:
-        rows = [r for r in rows if search in fold(f"{r['FileName']} {r['OriginalName']} {r['Description']}")]
+    if req.q('search'):
+        rows = matching(rows, req.q('search'), lambda r: f"{r['FileName']} {r['OriginalName']} {r['Description']}")
     return rows
 
 
@@ -39,15 +38,18 @@ def _menu2(req: Request):
 
 def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     db = req.db
+    order = layout.Sorting(req, {
+        'Typ': lambda p: PICTURE_TYPES.get(p['PictureType'], ''), 'Datum': (lambda p: p['PictureDate'], True),
+        'Dateiname': lambda p: p['FileName'], 'Beschreibung': lambda p: p['Description']}, '-Datum')
     lines = []
-    for picture in _rows(req):
+    for picture in order.apply(_rows(req)):
         actions = [layout.edit_icon(req.url(id=picture['ID']))]
         lines.append(layout.row([blocks.thumb(picture, 'all'), PICTURE_TYPES.get(picture['PictureType'], ''),
                                  (fmt_date(picture['PictureDate']), 'nowrap'), picture['FileName'],
                                  picture['Description'][:80], join(actions)],
                                 req.url(id=picture['ID']), picture['ID'] == selected))
     left = layout.table(['', 'Typ', 'Datum', 'Dateiname', 'Beschreibung', ''], lines, cls='listTable compact',
-                        empty='Noch keine Bilder.')
+                        empty='Noch keine Bilder.', sorting=order)
     right = []
     if layout.need_write(req):
         right.append(layout.box(blocks.dropzone('/pictures/upload', {'back': '/pictures'},

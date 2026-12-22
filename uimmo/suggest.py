@@ -11,7 +11,8 @@ them; the user picks one, changes it or books by hand. Only a suggestion at or a
 Where a suggestion comes from, in the order they are tried:
 
 ``lease``     money from (or to) a tenant: the bank account, the name or the lease reference
-              points to a lease; the amount is split into advance payments and cold rent.
+              points to a lease. The rent is one line, also when a debit comes back; one transfer
+              for flat and garage is a line for each of the two leases.
 ``document``  an unlinked receipt with the same amount, backed by its number in the purpose,
               the bank account or the name of the sender.
 ``transfer``  the other side is one of the client's own accounts.
@@ -19,14 +20,22 @@ Where a suggestion comes from, in the order they are tried:
 ``keyword``   a word in the purpose that belongs to a cost type, or a known supplier.
 """
 import datetime
+import itertools
 import re
 from dataclasses import dataclass, field
 
 from . import contacts, leases, properties
-from .util import MONTHS, add_months, clean_iban, fold, month_end, squeeze, to_date, tokens
+from .util import MONTHS, add_months, clean_iban, fold, keyword_count, month_end, squeeze, to_date, tokens
 
 SAFE_SCORE = 85
 _MONTH_YEAR = re.compile(r'(?<![0-9.])(0?[1-9]|1[0-2]) ?[./-] ?(20[0-9]{2})(?![0-9])')
+# words that say "rent" and nothing else ("Mietkaution", "Mieter" and "Mietende" do not)
+RENT_WORDS = frozenset({'miete', 'mieten', 'kaltmiete', 'warmmiete', 'gesamtmiete', 'monatsmiete', 'mietzahlung'})
+# a direct debit that came back, as banks write it (folded, without spaces)
+RETURNED = ('ruecklast', 'lastschriftrueckgabe', 'rueckgabelastschrift', 'rueckbelastung', 'nichteinloesung',
+            'mangelsdeckung', 'retoure')
+# a supplier or an authority pays something back
+PAID_BACK = ('gutschrift', 'guthaben', 'erstattung', 'rueckzahlung', 'ueberzahlung', 'storno')
 _FOLDED_MONTHS = {fold(name): number for name, number in MONTHS.items()}
 
 
@@ -73,6 +82,9 @@ class Context:
             lease['NameTokens'] = set()
             for person in people:
                 lease['NameTokens'] |= tokens(person['LastName'] or person['Company'])
+            # what tells two tenants of one name apart: (first names, last name) as words of any length
+            lease['FullNames'] = [(set(fold(p['FirstName']).split()), set(fold(p['LastName'] or p['Company']).split()))
+                                  for p in people]
             lease['RuleIbans'] = {r['MatchIBAN'] for r in self.rules if r['LeaseID'] == lease['ID'] and r['MatchIBAN']}
             self.leases.append(lease)
         self.documents = [dict(r) for r in db.q(
@@ -162,14 +174,49 @@ def open_deposit(ctx: Context, lease) -> int:
 
 # ── sources ──────────────────────────────────────────────────────────────────
 
-def _lease_suggestions(ctx: Context, tx) -> list:
+def _named_in_full(lease, words: set) -> bool:
+    """Is one of the tenants meant with first and last name?"""
+    return any(last and last <= words and (first & words or not first) for first, last in lease['FullNames'])
+
+
+def _together(ctx: Context, tx, known: list) -> list:
+    """One transfer for several leases of a tenant - flat and garage: ``known`` are the leases this payer
+    is known from, as ``(lease, score, reasons, month, due, sure)``. Offered when their rents add up to
+    the cent. Two leases belong together only when somebody is a tenant in both."""
     out = []
+    for size in range(2, min(len(known), 5) + 1):
+        for group in itertools.combinations(known[:5], size):
+            people = [{person['ID'] for person in entry[0]['TenantList']} for entry in group]
+            if set.intersection(*people) and sum(entry[4] for entry in group) == tx['AmountCents']:
+                out.append(group)
+    found = []
+    for group in out[:2]:
+        lines = [line for lease, _, _, month, due, _ in group for line in rent_lines(ctx, due, lease, month)]
+        month = group[0][3]
+        score = min(entry[1] for entry in group) + 45
+        found.append(Suggestion(
+            min(99, score) if len(out) == 1 and all(entry[5] for entry in group) else min(score, SAFE_SCORE - 1), 'lease',
+            f"Miete {to_date(month).strftime('%m/%Y')}: " + ' und '.join(entry[0]['Abbreviation'] for entry in group)
+            + f" – {group[0][0]['Tenants']}",
+            group[0][2] + [f'Betrag entspricht der Summe von {len(group)} Mieten'], lines,
+            key='leases' + '-'.join(str(entry[0]['ID']) for entry in group), details={'Month': month, 'raw': score}))
+    return found
+
+
+def _lease_suggestions(ctx: Context, tx) -> list:
+    out, known = [], []
     day = to_date(tx['BookingDate'])
     amount = tx['AmountCents']
     iban = clean_iban(tx['CounterpartyIBAN'])
     name_tokens = tokens(tx['CounterpartyName'])
     purpose_tokens = tokens(tx['Purpose'])
     purpose_flat = squeeze(tx['Purpose'])
+    purpose_words = set(fold(tx['Purpose']).split())
+    payer_words = set(fold(tx['CounterpartyName']).split())
+    names_deposit = 'kaution' in purpose_flat or 'mietsicherheit' in purpose_flat
+    names_rent = bool(purpose_words & RENT_WORDS)
+    returned = amount < 0 and any(word in purpose_flat for word in RETURNED)
+    in_full = {lease['ID'] for lease in ctx.leases if _named_in_full(lease, payer_words)}
     for lease in ctx.leases:
         start = to_date(lease['StartDate']) - datetime.timedelta(days=45)
         end = (to_date(lease['EndDate']) or datetime.date(9999, 1, 1))
@@ -182,9 +229,15 @@ def _lease_suggestions(ctx: Context, tx) -> list:
         elif iban and iban in lease['RuleIbans']:
             score += 50
             reasons.append('von diesem Konto wurde für den Mietvertrag schon gezahlt')
+        by_name_only = False
         if lease['NameTokens'] and lease['NameTokens'] <= name_tokens:
-            score += 40
-            reasons.append('Name des Mieters')
+            namesakes = [other for other in ctx.leases if other['NameTokens'] == lease['NameTokens']
+                         and {p['ID'] for p in other['TenantList']} != {p['ID'] for p in lease['TenantList']}]
+            if lease['ID'] in in_full or not any(other['ID'] in in_full for other in namesakes):
+                score += 40
+                reasons.append('Name des Mieters')
+                # "J. Müller" may be Jan or Jana: without a known account nothing decides
+                by_name_only = not reasons[:-1] and bool(namesakes) and lease['ID'] not in in_full
         elif lease['NameTokens'] and lease['NameTokens'] <= purpose_tokens:
             score += 20
             reasons.append('Verwendungszweck nennt den Mieter')
@@ -201,14 +254,20 @@ def _lease_suggestions(ctx: Context, tx) -> list:
         tenant = lease['TenantList'][0]['ID'] if lease['TenantList'] else None
         title = f"{lease['Abbreviation']} – {lease['Tenants']}"
 
-        if 'kaution' in purpose_flat or 'mietsicherheit' in purpose_flat:
+        if names_deposit:
             lines = [_line(amount, ctx.cost_by_code['KAUTION'], lease['PropertyID'], lease['ID'], tenant, 'Kaution')]
-            out.append(Suggestion(min(99, score + 30), 'lease', f'Kaution: {title}',
-                                  reasons + ['Verwendungszweck nennt die Kaution'], lines, key=f"lease{lease['ID']}k",
-                                  details={'raw': score + 30}))
-            continue
+            why = 'Verwendungszweck nennt die Kaution'
+            if not names_rent:
+                out.append(Suggestion(min(99, score + 30), 'lease', f'Kaution: {title}', reasons + [why], lines,
+                                      key=f"lease{lease['ID']}k", details={'raw': score + 30}))
+                continue
+            # "Miete und Kaution": one sum for both, how much of it is which has to be looked at
+            out.append(Suggestion(min(SAFE_SCORE - 25, score), 'lease', f'Kaution: {title}', reasons + [why + ' und die Miete'],
+                                  lines, key=f"lease{lease['ID']}k", details={'raw': score - 30}))
+            if amount < 0:
+                continue
         settles = any(word in purpose_flat for word in ('nachzahlung', 'abrechnung', 'guthaben', 'erstattung'))
-        if settles or amount < 0:
+        if (settles or amount < 0) and not returned:
             if not settles:
                 score -= 25
                 reasons.append('Auszahlung an den Mieter ohne erkennbaren Grund')
@@ -221,27 +280,35 @@ def _lease_suggestions(ctx: Context, tx) -> list:
                                   key=f"lease{lease['ID']}a", details={'raw': score}))
             continue
 
-        month = rent_month(tx)
+        month, identity = rent_month(tx), score
         due = leases.due_in_month(ctx.db, lease, month)
         total = sum(due.values())
         if not total:
             score -= 30
             reasons.append(f"im {to_date(month).strftime('%m/%Y')} ist keine Miete fällig")
-        elif amount == total:
+        elif abs(amount) == total:
             score += 40
             reasons.append('Betrag entspricht der Sollmiete')
         else:
             from .money import fmt
             reasons.append(f'Betrag weicht vom Soll ab ({fmt(total)})')
+        if total and amount > 0:
+            known.append((lease, identity, reasons[:-1], month, total, not by_name_only))
         if 'miete' in purpose_flat:
             score += 5
+        if returned:
+            reasons.append('Rückgabe einer Lastschrift')
         shown = min(99, score)
-        if amount != total:
+        if by_name_only or names_deposit:
+            shown = min(shown, SAFE_SCORE - 5)
+            if by_name_only:
+                reasons.append('mehrere Mieter mit diesem Namen')
+        if abs(amount) != total:
             # the tenant is clear, the amount is not what the lease says: a short payment, a rent
             # that changed, something that rides along, or another lease of the same tenant. It
             # is booked as rent all the same - but it is worth a look in every case.
             shown = min(shown, SAFE_SCORE - 1)
-        label = f"Miete {to_date(month).strftime('%m/%Y')}"
+        label = f"{'Rückbuchung ' if returned else ''}Miete {to_date(month).strftime('%m/%Y')}"
         details = {'Month': month, 'DueCents': total, 'raw': score}
         out.append(Suggestion(max(1, shown), 'lease', f'{label}: {title}', reasons,
                               rent_lines(ctx, amount, lease, month), key=f"lease{lease['ID']}", details=details))
@@ -251,17 +318,23 @@ def _lease_suggestions(ctx: Context, tx) -> list:
             # The one thing tenants do pay together with the rent: the deposit, in instalments. Offered
             # right below the plain rent and not above it: more than the rent is as often a month made up
             # for, and the deposit of a lease older than the stock was never booked here.
+            # When the purpose names both, it is what the tenant says.
             from .money import fmt
-            out.append(Suggestion(max(1, shown - 1), 'lease', f'{label} mit Rate der Kaution: {title}',
+            place = 1 if names_deposit else -1
+            out.append(Suggestion(max(1, min(shown + place, SAFE_SCORE - 1)), 'lease', f'{label} mit Rate der Kaution: {title}',
                                   reasons + [f'von der Kaution sind noch {fmt(still_open)} nicht gebucht'],
                                   rent_lines(ctx, amount, lease, month, deposit=extra), key=f"lease{lease['ID']}d",
-                                  details={**details, 'raw': score - 1}))
-    return out
+                                  details={**details, 'raw': score + place}))
+    return out + _together(ctx, tx, known)
 
 
-def _direction_ok(cost_type, amount: int) -> bool:
+def _direction_ok(cost_type, tx) -> bool:
+    """Does the money flow the way this kind of cost does? A supplier who pays something back turns it round."""
     if cost_type['Kind'] == 'neutral':
         return True
+    amount = tx['AmountCents']
+    if amount > 0 and cost_type['Kind'] == 'expense':
+        return any(word in squeeze(tx['Purpose']) for word in PAID_BACK)
     return (cost_type['Kind'] == 'income') == (amount > 0)
 
 
@@ -271,33 +344,35 @@ def _keyword_guess(ctx: Context, tx, purpose_only: bool = False):
     Keywords in the purpose come first, those in the name of the other party only break ties:
     the purpose says what a payment is for, the name only who got it ("Hausgeld" paid to a
     "Hausverwaltung" is Hausgeld, not administration)."""
-    purpose_flat, purpose_words = squeeze(tx['Purpose']), set(fold(tx['Purpose']).split())
-    name_flat = '' if purpose_only else squeeze(tx['CounterpartyName'])
-    name_words = set() if purpose_only else set(fold(tx['CounterpartyName']).split())
-    best, best_hits, best_weight = None, [], (0, 0)
+    purpose, name = tx['Purpose'], '' if purpose_only else tx['CounterpartyName']
+    purpose_flat, purpose_words, name_words = squeeze(purpose), set(fold(purpose).split()), set(fold(name).split())
+    paid_back = tx['AmountCents'] > 0 and any(word in purpose_flat for word in PAID_BACK)
+    best, best_hits, best_weight = None, [], (False, 0, 0)
     for cost_type in ctx.cost_types:
-        if not _direction_ok(cost_type, tx['AmountCents']):
+        if not _direction_ok(cost_type, tx):
             continue
         hits, in_purpose, in_name = [], 0, 0
         for keyword in (k.strip() for k in cost_type['Keywords'].split(',')):
             mark = squeeze(keyword)
             if not mark:
                 continue
-            if (len(mark) >= 5 and mark in purpose_flat) or mark in purpose_words:
+            if (len(mark) >= 5 and keyword_count(mark, purpose)) or mark in purpose_words:
                 hits.append(keyword)
                 in_purpose += len(mark)
-            elif (len(mark) >= 5 and mark in name_flat) or mark in name_words:
+            elif (len(mark) >= 5 and keyword_count(mark, name)) or mark in name_words:
                 hits.append(keyword)
                 in_name += len(mark)
-        if hits and (in_purpose, in_name) > best_weight:        # the purpose decides, the name breaks ties
-            best, best_hits, best_weight = cost_type, hits, (in_purpose, in_name)
+        # the purpose decides, the name breaks ties; money paid back lowers the cost it was paid for
+        weight = (paid_back and cost_type['Kind'] == 'expense', in_purpose, in_name)
+        if hits and weight > best_weight:
+            best, best_hits, best_weight = cost_type, hits, weight
     return best, best_hits
 
 
 def _purpose_has_keyword(cost_type, tx) -> bool:
     """Does the purpose carry a keyword of this cost type?"""
-    flat, words = squeeze(tx['Purpose']), set(fold(tx['Purpose']).split())
-    return any((len(mark) >= 5 and mark in flat) or mark in words
+    words = set(fold(tx['Purpose']).split())
+    return any((len(mark) >= 5 and keyword_count(mark, tx['Purpose'])) or mark in words
                for mark in (squeeze(k) for k in cost_type['Keywords'].split(',')) if mark)
 
 

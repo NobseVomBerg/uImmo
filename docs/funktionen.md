@@ -13,6 +13,14 @@ die Seiten ohne Knöpfe zum Ändern.
 Das Grundmuster: links die Liste, ein Klick auf eine Zeile lädt den Eintrag rechts ins Formular. Rechts oben
 Überschrift und Knöpfe, darunter die Felder, darunter verknüpfte Daten.
 
+**Sortieren:** Ein Klick auf einen Spaltenkopf sortiert die Liste, ein zweiter dreht die Richtung um; der Pfeil
+zeigt, wonach sortiert ist. Datum und Beträge beginnen mit dem größten Wert, Texte mit A, Zahlen in Texten nach
+ihrer Größe („WE2“ vor „WE10“); Zeilen ohne Wert stehen am Ende. Bei den Objekten bleiben die Einheiten unter
+ihrem Haus. Die Wahl gilt je Seite für die ganze Sitzung, auch mit Suche und Filtern.
+
+**Suchen:** ohne Rücksicht auf Groß- und Kleinschreibung, Umlaute und Akzente. Gesucht wird, was eingetippt ist;
+findet das nichts, zählen Zeilen, in denen alle Wörter vorkommen („Jan Müller“ findet „Müller, Jan“).
+
 ## Übersicht `/`
 
 Kennzahlen des Bestands; „Zu erledigen“ (offene Kontobewegungen, unbestätigte Belege, Belege ohne
@@ -48,7 +56,10 @@ Flächen, Miteigentumsanteil, Summe der Anteile, Zimmer, Baujahr, Zusatzinfos, a
   `layout.help_box`) ist für weitere Formulare gedacht.
 - Knöpfe: Speichern, Als neu speichern, Löschen (auf Wunsch mit den Dateien, die nur hier verknüpft sind);
   darunter „Nebenkostenabrechnung erstellen“, „Buchungen“, „Neue Einheit“.
-- Blöcke: Eigentümer (Kontakt, Bruchteil, Kauf, Verkauf), Mietverträge, Bankkonten, Bilder (Ablagefläche,
+- **Eigentümer:** Kontakt, Bruchteil, Kauf, Verkauf. Zur Auswahl stehen nur Kontakte mit dem Häkchen
+  „Eigentümer“. An einem WEG-Gebäude wird keiner eingetragen: Dort stehen zum Lesen die Eigentümer der angelegten
+  Wohnungen; gepflegt werden sie an der Wohnung.
+- Weitere Blöcke: Mietverträge, Bankkonten, Bilder (Ablagefläche,
   Vorschau, Vollansicht mit Pfeiltasten, Download, Eigenschaften), Dokumente.
 
 Ein Objekt mit Mietverträgen, Buchungen oder Abrechnungen lässt sich nicht löschen, nur auf inaktiv setzen.
@@ -68,7 +79,8 @@ Miethöhe.
 - **Miethöhe im Zeitverlauf:** Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung, Sonstiges, Personen,
   jeweils „gültig ab“. Eine Mietanpassung ist ein neuer Eintrag.
 - **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (die für diesen Monat
-  gebuchten Mieten) und Differenz. Eine Mietzahlung ist eine Buchung „Miete“, gleich wie hoch sie ist.
+  gebuchten Mieten) und Differenz. Eine Mietzahlung ist eine Buchung „Miete“, gleich wie hoch sie ist. Geht ihr
+  Zeitraum über mehrere Monate (zwei Mieten auf einmal, eine Jahrespacht), zählt sie für jeden davon.
 - Je Einheit dürfen sich zwei Verträge nicht überschneiden.
 - **Aus einem hochgeladenen Mietvertrag:** Zu einem Dokument vom Typ „Mietvertrag“, das noch an keinem Vertrag
   hängt, bieten die Seite des Objekts, der Beleg und das leere Formular „Mietvertrag anlegen aus …“ an. Das
@@ -100,11 +112,13 @@ Rechts zur gewählten Bewegung:
 - **Vorschläge** mit Gründen und Zeilen; „Übernehmen“ bucht, „Im Editor ändern“ lädt die Zeilen in den Editor.
 - **Editor:** eine oder mehrere Zeilen mit Betrag, Kostenart, Objekt, Mietvertrag, Zeitraum, Text, Lohnanteil.
   Der Rest zum Betrag der Bewegung wird mitgerechnet; gebucht wird nur, wenn die Zeilen den Betrag ergeben.
-  „Zuordnung merken“ lernt für das nächste Mal.
+  „Zuordnung merken“ lernt für das nächste Mal. „Zeile hinzufügen“ teilt die Bewegung auf. Wird die Buchung
+  abgelehnt (falsche Summe, fehlende Kostenart), bleiben die eingegebenen Zeilen stehen.
 - **Belege:** verknüpfte Dokumente, Auswahl passender Belege (★), Ablagefläche für einen neuen Beleg.
 - **Kontoauszüge hochladen:** die Ablagefläche des Imports, immer da, auch ohne gewählte Bewegung.
 
-Nach dem Buchen springt die Seite zur nächsten offenen Bewegung.
+Nach dem Buchen springt die Seite zur nächsten offenen Bewegung der Liste, in ihrer Sortierung und mit ihrer
+Suche. Auch „Sichere Vorschläge buchen“ bucht genau das, was die Liste zeigt.
 
 ### Journal `/transactions/journal`
 
@@ -181,7 +195,8 @@ des Papiers erscheinen im Anschreiben. Ein zweites Übernehmen ersetzt das erste
 - **Umlageschlüssel je Objekt:** je umlagefähiger Kostenart ein abweichender Schlüssel, und unter „Nimmt nicht
   teil“ die Einheiten, die von dieser Kostenart nichts tragen (eine Wohnung mit eigenem Eingang nichts von der
   Treppenhausreinigung). Mindestens eine Einheit muss übrig bleiben.
-- **Zähler:** je Einheit, mit Ständen.
+- **Zähler:** je Einheit, mit Ständen. Bei einem Zählertausch bekommt der alte einen letzten Stand und der neue
+  einen eigenen Eintrag mit seinem ersten Stand; die Abrechnung zählt beide zusammen (`nebenkosten.md`).
 
 ## Einstellungen `/settings`
 

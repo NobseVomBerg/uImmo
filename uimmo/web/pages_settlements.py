@@ -43,14 +43,17 @@ def _select(name: str, options, value, empty=None, form=None) -> Safe:
 def _list(req: Request, selected) -> Safe:
     chosen = req.property_filter()
     scope = properties.scope_ids(req.db, chosen) if chosen else None
+    order = layout.Sorting(req, {
+        'Abrechnung': lambda s: s['Title'], 'Objekt': lambda s: s['Abbreviation'],
+        'Zeitraum': (lambda s: s['PeriodFrom'], True), 'Status': lambda s: s['Status']}, '-Zeitraum')
     lines = []
-    for row in settlement.list_all(req.db, scope):
+    for row in order.apply(settlement.list_all(req.db, scope)):
         lines.append(layout.row([
             row['Title'], row['Abbreviation'],
             (f"{fmt_date(row['PeriodFrom'])} – {fmt_date(row['PeriodTo'])}", 'nowrap'),
             layout.badge(t(SETTLEMENT_STATUS[row['Status']]), 'green' if row['Status'] == 'final' else 'orange')],
             f"/settlements?id={row['ID']}", row['ID'] == selected))
-    return layout.table(['Abrechnung', 'Objekt', 'Zeitraum', 'Status'], lines, empty='Noch keine Abrechnung.')
+    return layout.table(['Abrechnung', 'Objekt', 'Zeitraum', 'Status'], lines, empty='Noch keine Abrechnung.', sorting=order)
 
 
 def _results(req: Request, computed: dict, stored: dict) -> Safe:

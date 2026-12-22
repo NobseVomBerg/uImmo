@@ -13,14 +13,17 @@ Along the way it measures what the app offered: how many fields of a paper were 
 how many movements a suggestion booked. And it stops at once when a form refuses something it
 should take, or lacks a field: that is the point of going through the forms.
 
-The world it enters is described in :mod:`uimmo.demo.walk_papers`.
+The world it enters is described in :mod:`uimmo.demo.walk_papers`, the single errands are those of
+:mod:`uimmo.demo.steps`.
 """
-import html
 import re
 
 from .. import money
 from . import walk_papers as world
 from .browser import Browser, FormError
+from .steps import LINE_NAMES, Steps, WalkError
+
+__all__ = ['Walk', 'WalkError', 'FormError', 'report', 'run']
 
 YEAR = world.YEAR
 PERIOD = (f'{YEAR}-01-01', f'{YEAR}-12-31')
@@ -33,52 +36,13 @@ PAPER_TYPES = {'grundsteuer': 'notice', 'wasser': 'water', 'strom': 'energy', 'f
                'garten': 'invoice', 'muell': 'notice'}
 
 
-class WalkError(Exception):
-    """A form did not do what the run needed."""
-
-
-class Walk:
+class Walk(Steps):
     def __init__(self, browser: Browser, log=None):
-        self.b = browser
-        self.log = log or (lambda text: None)
-        self.ids = {'contact': {}, 'property': {}, 'lease': {}, 'document': {}, 'settlement': {}, 'meter': {}}
-        self.cost_types = {}                # code -> ID
+        super().__init__(browser, log)
         self.stats = {'forms': 0, 'fields_right': 0, 'fields_empty': 0, 'fields_wrong': 0, 'papers': 0,
                       'booked_safe': 0, 'booked_offer': 0, 'booked_by_hand': 0, 'safe_wrong': 0, 'movements': 0,
                       'split_by_hand': 0, 'contracts': 0, 'contract_right': 0, 'contract_empty': 0, 'contract_wrong': 0,
                       'statement_lines': 0, 'letters': 0}
-        self.findings = []                  # what the run had to correct, as sentences
-
-    # ── helpers ─────────────────────────────────────────────────────────────
-
-    def send(self, form, changes=None, button=None, expect='success', files=None):
-        """Send a form and insist on the kind of message that follows. Returns the page."""
-        try:
-            page = self.b.submit(form, changes, button, files)
-        except FormError as error:
-            raise WalkError(str(error)) from None
-        self.stats['forms'] += 1
-        kind = page.flash[1] if page.flash else None
-        if expect and kind != expect:
-            raise WalkError(f"{form.action}: erwartet „{expect}“, bekommen {page.status} {page.flash}")
-        return page
-
-    def open(self, path: str):
-        page = self.b.get(path)
-        if page.status != 200:
-            raise WalkError(f'{path}: Status {page.status}')
-        return page
-
-    @staticmethod
-    def id_in(page) -> int:
-        found = re.search(r'[?&]id=(\d+)', page.url)
-        if not found:
-            raise WalkError(f'Nach dem Speichern steht keine Nummer in der Adresse: {page.url}')
-        return int(found.group(1))
-
-    @staticmethod
-    def eur(cents: int) -> str:
-        return money.form_value(cents)
 
     # ── the steps ───────────────────────────────────────────────────────────
 
@@ -98,27 +62,6 @@ class Walk:
         self.settle_house()
         self.settle_condominiums()
         return self.stats
-
-    def choose_stock(self, client_name: str) -> None:
-        page = self.open('/settings/about')
-        if any(form.action == '/switch-client' for form in page.forms):      # only shown with more than one stock
-            form = page.form('/switch-client')
-            self.b.submit(form, {'client': form.option('client', client_name)})
-        page = self.open('/')
-        if client_name not in page.plain():
-            raise WalkError('Der Wechsel in den Bestand hat nicht geklappt.')
-        types = self.open('/masterdata')
-        for found in re.finditer(r'data-href="/masterdata\?id=(\d+)"[^>]*><td[^>]*>([^<]+)</td>', types.text):
-            self.cost_types[html.unescape(found.group(2))] = int(found.group(1))
-        self.log('Bestand gewählt')
-
-    def cost_type(self, code: str) -> int:
-        """ID of a cost type, looked up by its name as the list of cost types shows it."""
-        from ..db.seed import COST_TYPES
-        name = next(row[1] for row in COST_TYPES if row[0] == code)
-        if name not in self.cost_types:
-            raise WalkError(f'Die Kostenart „{name}“ steht nicht in den Stammdaten.')
-        return self.cost_types[name]
 
     def settings_and_account(self) -> None:
         page = self.open('/settings')
@@ -397,22 +340,6 @@ class Walk:
         return [{'cost_type': self.cost_type('HAUSGELD'), 'property': prop[unit], 'lease': '', 'amount': -result,
                  'from': PERIOD[0], 'to': PERIOD[1], 'labor': 0}]
 
-    def book(self, form, changes=None) -> None:
-        """Send a booking form. The app would show the next open movement; the run picks its own."""
-        answer = self.b.submit(form, changes, follow=False)
-        self.stats['forms'] += 1
-        if answer.status != 303:
-            raise WalkError(f'Buchen: {answer.status} {answer.flash}')
-
-    @staticmethod
-    def _offered(form) -> list:
-        """The lines a suggestion card would book, as comparable tuples."""
-        data = form.data()
-        columns = {name: [value for field, value in data if field == name]
-                   for name in ('amount', 'cost_type', 'property', 'lease')}
-        return sorted((columns['cost_type'][i], columns['property'][i], columns['lease'][i],
-                       money.parse(columns['amount'][i])) for i in range(len(columns['amount'])))
-
     def book_all(self) -> None:
         expected = {row['Purpose']: row['Is'] for row in world.movements()}
         listing = self.open('/transactions?status=open&year=all&account=')
@@ -431,7 +358,7 @@ class Walk:
             cards = [form for form in page.forms if form.action == '/transactions/book' and form.card]
             chosen = None
             if cards and cards[0].card == 'safe':
-                offered = self._offered(cards[0])
+                offered = self.offered(cards[0])
                 if offered == right:
                     chosen, counter = cards[0], 'booked_safe'
                 elif len(offered) == 1 and len(right) > 1 and offered[0][1:3] == right[0][1:3] \
@@ -443,7 +370,7 @@ class Walk:
                     self.stats['safe_wrong'] += 1
                     self.findings.append(f'Sicherer Vorschlag falsch: {purpose}')
             if chosen is None:
-                chosen = next((card for card in cards if card.card != 'safe' and self._offered(card) == right), None)
+                chosen = next((card for card in cards if card.card != 'safe' and self.offered(card) == right), None)
                 counter = 'booked_offer'
             if chosen is not None:
                 self.book(chosen)
@@ -451,8 +378,7 @@ class Walk:
                 counter = 'booked_by_hand'
                 form = next(f for f in page.forms if f.action == '/transactions/book' and not f.card)
                 for _ in lines[1:]:
-                    form.repeat_last(['amount', 'cost_type', 'property', 'lease', 'period_from', 'period_to', 'text',
-                                      'labor', 'contact'])
+                    form.repeat_last(LINE_NAMES)
                 self.book(form, {
                     'amount': [self.eur(line['amount']) for line in lines],
                     'cost_type': [line['cost_type'] for line in lines],

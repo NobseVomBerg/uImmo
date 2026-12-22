@@ -18,6 +18,7 @@ import sqlite3
 
 from . import contacts
 from .errors import NotFound, ValidationError
+from .money import allocate
 from .util import add_months, month_end, overlap, to_date
 
 # term column -> cost type code the payment is booked to
@@ -30,6 +31,7 @@ COMPONENTS = (
 #: the cost type a rent is booked to as it arrives: one sum, whatever it is made of
 WHOLE_RENT = 'MIETE'
 ADVANCE_CODES = ('BK_VORAUSZAHLUNG', 'HK_VORAUSZAHLUNG')
+MAX_MONTHS = 120                # months one payment is spread over at most
 RENT_CODES = (WHOLE_RENT,) + tuple(code for _, code in COMPONENTS)
 
 
@@ -191,7 +193,8 @@ def delete_term(db, term_id) -> None:
 
 def due_in_month(db, lease, month_start_iso: str) -> dict:
     """What a lease owes for one calendar month: ``{cost type code: cents}``, empty when the
-    lease does not touch the month. A month the lease covers only partly is charged by days."""
+    lease does not touch the month. A month the lease covers only partly is charged by days: the
+    whole rent is, as the tenant works it out and transfers it, and its parts add up to that."""
     first = to_date(month_start_iso)
     last = to_date(month_end(month_start_iso))
     shared = overlap(lease['StartDate'], lease['EndDate'], first, last)
@@ -202,14 +205,41 @@ def due_in_month(db, lease, month_start_iso: str) -> dict:
         return {}
     days = (shared[1] - shared[0]).days + 1
     month_days = calendar.monthrange(first.year, first.month)[1]
-    due = {}
-    for column, code in COMPONENTS:
-        amount = term[column]
-        if days != month_days:
-            amount = (amount * days * 2 + month_days) // (month_days * 2)      # rounded half up, integers only
-        if amount:
-            due[code] = amount
-    return due
+    amounts = [term[column] for column, _ in COMPONENTS]
+    if days != month_days and sum(amounts):
+        whole = (sum(amounts) * days * 2 + month_days) // (month_days * 2)     # rounded half up, integers only
+        amounts = allocate(whole, amounts)
+    return {code: amount for (_, code), amount in zip(COMPONENTS, amounts) if amount}
+
+
+def paid_by_month(db, lease, codes, first, last) -> list:
+    """``[(month, cost type code, cents)]`` of what was booked to a lease for the time from ``first`` to
+    ``last``; ``month`` is the ISO day of its first.
+
+    A booking counts for the month its period starts in, without a period for the month of its
+    date. One whose period covers several months - two rents at once, the rent of a field paid
+    once a year - counts for each of them, by what is due there."""
+    first, last = to_date(first).isoformat(), to_date(last).isoformat()
+    marks = ', '.join('?' for _ in codes)
+    out = []
+    for row in db.q(
+            f"SELECT c.Code, b.AmountCents, COALESCE(b.PeriodFrom, b.BookingDate) AS Start, b.PeriodTo FROM Bookings b "
+            f"JOIN CostTypes c ON c.ID = b.CostTypeID WHERE b.LeaseID = ? AND c.Code IN ({marks}) "
+            f"AND COALESCE(b.PeriodFrom, b.BookingDate) <= ? AND COALESCE(b.PeriodTo, b.PeriodFrom, b.BookingDate) >= ? "
+            f"ORDER BY b.ID", (lease['ID'], *codes, last, first)):
+        months = [row['Start'][:8] + '01']
+        while row['PeriodTo'] and add_months(months[-1], 1) <= row['PeriodTo'] and len(months) < MAX_MONTHS:
+            months.append(add_months(months[-1], 1))
+        if len(months) == 1:
+            if first <= row['Start'] <= last:
+                out.append((months[0], row['Code'], row['AmountCents']))
+            continue
+        weights = [sum(due_in_month(db, lease, month).values()) for month in months]
+        parts = allocate(abs(row['AmountCents']), weights if sum(weights) else [1] * len(months))
+        sign = 1 if row['AmountCents'] > 0 else -1
+        out += [(month, row['Code'], sign * part) for month, part in zip(months, parts)
+                if first[:8] + '01' <= month <= last]
+    return out
 
 
 def agreed_advances(db, lease, first, last) -> int:
@@ -231,22 +261,15 @@ def paid_advances(db, lease, first, last) -> int:
     his account shows, and not of his advance - so nothing is asked of him twice. What he pays
     above the agreed rent is a credit in his account and no advance, until a new rent in the
     lease says so. A part that was booked as an advance on its own counts as booked.
-    A booking belongs to the month its period starts in, without one to the month of its date."""
-    first, last = to_date(first).isoformat(), to_date(last).isoformat()
-    marks = ', '.join('?' for _ in ADVANCE_CODES)
+    Which month a booking belongs to: :func:`paid_by_month`."""
     months = {}
-    for row in db.q(
-            f"SELECT substr(COALESCE(b.PeriodFrom, b.BookingDate), 1, 7) AS Month, c.Code = ? AS IsWhole, "
-            f"SUM(b.AmountCents) AS Paid FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID "
-            f"WHERE b.LeaseID = ? AND (c.Code = ? OR c.Code IN ({marks})) "
-            f"AND COALESCE(b.PeriodFrom, b.BookingDate) BETWEEN ? AND ? GROUP BY Month, IsWhole",
-            (WHOLE_RENT, lease['ID'], WHOLE_RENT, *ADVANCE_CODES, first, last)):
-        months.setdefault(row['Month'], [0, 0])[1 if row['IsWhole'] else 0] += row['Paid']
+    for month, code, cents in paid_by_month(db, lease, (WHOLE_RENT, *ADVANCE_CODES), first, last):
+        months.setdefault(month, [0, 0])[1 if code == WHOLE_RENT else 0] += cents
     total = 0
     for month, (as_advance, as_rent) in months.items():
         total += as_advance
         if as_rent > 0:
-            due = due_in_month(db, lease, f'{month}-01')
+            due = due_in_month(db, lease, month)
             agreed = sum(due.get(code, 0) for code in ADVANCE_CODES)
             total += min(max(agreed - as_advance, 0), as_rent)
     return total
@@ -255,22 +278,16 @@ def paid_advances(db, lease, first, last) -> int:
 def account(db, lease, year: int) -> list:
     """Tenant account of one year: per month what was due, what was booked and the difference.
 
-    A booking counts for the month its period starts in (``PeriodFrom``), without a period for
-    the month of its date. Only rent and advance payments count.
+    Only rent and advance payments count, each for the months it is for (:func:`paid_by_month`).
     """
-    marks = ', '.join('?' for _ in RENT_CODES)
     paid = {}
-    for row in db.q(
-            f"SELECT substr(COALESCE(b.PeriodFrom, b.BookingDate), 1, 7) AS Month, SUM(b.AmountCents) AS Paid "
-            f"FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID "
-            f"WHERE b.LeaseID = ? AND c.Code IN ({marks}) AND COALESCE(b.PeriodFrom, b.BookingDate) BETWEEN ? AND ? "
-            f"GROUP BY Month", (lease['ID'], *RENT_CODES, f'{year}-01-01', f'{year}-12-31')):
-        paid[row['Month']] = row['Paid']
+    for month, _, cents in paid_by_month(db, lease, RENT_CODES, f'{year}-01-01', f'{year}-12-31'):
+        paid[month] = paid.get(month, 0) + cents
     rows = []
     for month in range(1, 13):
         start = datetime.date(year, month, 1).isoformat()
         due = sum(due_in_month(db, lease, start).values())
-        got = paid.get(start[:7], 0)
+        got = paid.get(start, 0)
         if due or got:
             rows.append({'Month': start, 'DueCents': due, 'PaidCents': got, 'DiffCents': got - due})
     return rows

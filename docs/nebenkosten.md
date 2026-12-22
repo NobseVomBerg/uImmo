@@ -88,6 +88,11 @@ Ablesungen wird ein gleichmäßiger Verlauf angenommen; eine Ablesung bis 31 Tag
 noch für dessen Rand. Eine Ablesung beim Auszug teilt das Jahr deshalb dort, wo es sich wirklich geteilt hat.
 Fehlen Stände, zählt der Zähler nicht und die Abrechnung sagt es.
 
+**Zählertausch:** Endet ein Zähler einer Einheit, wo ein anderer derselben Art beginnt (letzter und erster Stand
+höchstens 31 Tage auseinander, der alte mit mindestens zwei Ständen), gelten sie als getauscht: Der alte zählt bis
+zu seinem letzten Stand, der neue ab seinem ersten. Die Abrechnung nennt den Wechsel mit Datum und beiden Nummern,
+damit er sich prüfen lässt. Zwei Zähler nebeneinander (Küche und Bad) werden wie bisher addiert.
+
 ## Vorauszahlungen
 
 - **gezahlt** (Standard): Eine Mietzahlung ist als Ganzes gebucht (Kostenart Miete). Von den Mieten eines Monats
@@ -101,9 +106,11 @@ Fehlen Stände, zählt der Zähler nicht und die Abrechnung sagt es.
   - Was einzeln als Betriebskosten- oder Heizkosten-Vorauszahlung gebucht ist (ältere Buchungen, ein Mieter,
     der sie getrennt überweist), zählt wie gebucht und nicht doppelt.
 
-  Eine Buchung gehört zu dem Monat, in dem ihr Zeitraum beginnt.
+  Eine Buchung gehört zu dem Monat, in dem ihr Zeitraum beginnt. Umfasst er mehrere Monate, wird sie nach dem, was
+  in ihnen fällig war, auf sie verteilt (`leases.paid_by_month`), auch über den Jahreswechsel.
 - **vereinbart**: was laut Miethöhe für die Monate des Nutzungszeitraums fällig war; ein angebrochener Monat
-  zählt nach Tagen.
+  zählt nach Tagen. Geteilt wird die ganze Miete, so wie der Mieter sie ausrechnet und überweist, und erst das
+  Ergebnis auf ihre Bestandteile verteilt.
 
 Saldo = Kostenanteil − Vorauszahlungen. Positiv ist eine Nachzahlung, negativ ein Guthaben.
 

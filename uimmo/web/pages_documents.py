@@ -14,7 +14,7 @@ from ..billing import settlement
 from ..choices import BASE_TYPES, COST_BEARERS, DOCUMENT_STATUS, DOCUMENT_TYPES
 from ..errors import NotFound, ValidationError
 from ..i18n import t
-from ..util import fmt_date, fmt_iban, fold
+from ..util import fmt_date, fmt_iban, matching
 from . import blocks, forms, layout
 from .html import Safe, join, tag
 from .http import MAX_UPLOAD_BYTES, Request, download, json, redirect, route
@@ -99,11 +99,16 @@ def _query(req: Request, any_property: bool = False) -> list:
         rows = [r for r in rows if doc_type in r['DocumentTypes'].split(',')]
     search = req.q('search')
     if search:
-        needle = fold(search)
-        in_text = {r['DocumentID'] for r in db.q('SELECT DocumentID FROM DocumentTexts WHERE Text LIKE ?',
-                                                 (f'%{search}%',))}
-        rows = [r for r in rows if r['ID'] in in_text or needle in fold(' '.join((
-            r['Description'], r['OriginalName'], r['FileName'], r['CounterpartyName'], r['InvoiceNumber'])))]
+        # the text of a paper is searched by the database, for the words as they stand; it ignores case for
+        # plain letters only, so the umlauts are tried both ways
+        plain = search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        in_text = {r['DocumentID'] for r in db.q(
+            "SELECT DocumentID FROM DocumentTexts WHERE Text LIKE ? ESCAPE '\\' OR Text LIKE ? ESCAPE '\\' "
+            "OR Text LIKE ? ESCAPE '\\'", (f'%{plain}%', f'%{plain.lower()}%', f'%{plain.upper()}%'))}
+        named = {r['ID'] for r in matching(rows, search, lambda r: ' '.join((
+            r['Description'], r['OriginalName'], r['FileName'], r['CounterpartyName'], r['InvoiceNumber'],
+            money.fmt(r['AmountCents'], False), money.form_value(r['AmountCents']))))}
+        rows = [r for r in rows if r['ID'] in in_text or r['ID'] in named]
     return rows
 
 
@@ -129,8 +134,14 @@ def _status_badges(doc) -> Safe:
 
 def _list(req: Request, rows: list, selected) -> Safe:
     compact = layout.is_compact(req)
+    columns = {'Datum': (lambda d: d['DocumentDate'], True), 'Typ': lambda d: blocks.document_types_text(d['DocumentTypes']),
+               'Beschreibung': lambda d: d['Description'] or d['OriginalName'], 'Betrag': (lambda d: d['AmountCents'], True),
+               'Status': lambda d: list(DOCUMENT_STATUS).index(d['Status'])}
+    if not compact:
+        columns.update({'Aussteller': lambda d: d['CounterpartyName'], 'Dateiname': lambda d: d['FileName']})
+    order = layout.Sorting(req, columns, '-Datum')
     lines = []
-    for doc in rows:
+    for doc in order.apply(rows):
         extension = os.path.splitext(doc['FileName'])[1].lower()
         cells = [ICONS.get(extension, '📎'), (fmt_date(doc['DocumentDate']), 'nowrap'),
                  blocks.document_types_text(doc['DocumentTypes']), doc['Description'] or doc['OriginalName']]
@@ -141,7 +152,7 @@ def _list(req: Request, rows: list, selected) -> Safe:
     headings = ['', 'Datum', 'Typ', 'Beschreibung'] + ([] if compact else ['Aussteller', 'Dateiname']) \
         + [('Betrag', 'num'), 'Status', '']
     return layout.table(headings, lines, cls='listTable compact' if compact else 'listTable',
-                        empty='Keine Dokumente im gewählten Zeitraum.')
+                        empty='Keine Dokumente im gewählten Zeitraum.', sorting=order)
 
 
 def _hidden_note(req: Request, shown: int):

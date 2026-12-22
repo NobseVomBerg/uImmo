@@ -11,7 +11,7 @@ import datetime
 
 from .. import properties, system
 from ..i18n import t
-from ..util import fmt_date
+from ..util import fmt_date, natural, squeeze
 from ..version import APP_VERSION
 from .html import NBSP, Safe, join, json_attr, tag
 from .http import Request, html
@@ -186,12 +186,55 @@ def link_button(label: str, href: str, colour: str = 'blue', small: bool = False
     return tag('a', t(label), href=href, cls=f"coloredButton bg-{colour}{' btn-sm' if small else ''}")
 
 
-def table(headings: list, rows: list, cls: str = 'listTable', empty: str = 'Keine Einträge.') -> Safe:
-    """A list table. ``headings``: texts or ``(text, css class)``. ``rows``: ``Safe`` rows built with ``row``."""
+class Sorting:
+    """Sorting a list by its headings, the way a user clicks them.
+
+    ``columns``: heading -> function that gives the value of a row to sort by; ``(function, True)``
+    where the first click puts the largest first (dates, amounts). A second click turns the order
+    round. ``default``: the heading the list is sorted by without a click, with ``-`` in front for
+    the largest first; where the usual order is no column (cost types), '' - then a third click
+    returns to it. The choice is remembered for the page like its filters. Rows without a value
+    come last, whichever way the list is sorted."""
+
+    def __init__(self, req: Request, columns: dict, default: str = ''):
+        self.req, self.default = req, squeeze(default) and ('-' if default.startswith('-') else '') + squeeze(default)
+        self.columns = {squeeze(name): spec if isinstance(spec, tuple) else (spec, False) for name, spec in columns.items()}
+        allowed = {''} | {sign + key for key in self.columns for sign in ('', '-')}
+        chosen = req.choice('sort', allowed, self.default)
+        self.key, self.down = chosen.lstrip('-'), chosen.startswith('-')
+
+    def apply(self, rows: list) -> list:
+        if not self.key:
+            return list(rows)
+        value = self.columns[self.key][0]
+        pairs = [(value(row), row) for row in rows]
+        filled = [pair for pair in pairs if pair[0] not in (None, '')]
+        filled.sort(key=lambda pair: natural(pair[0]), reverse=self.down)
+        return [row for _, row in filled] + [row for found, row in pairs if found in (None, '')]
+
+    def heading(self, text: str, css) -> Safe:
+        key = squeeze(text)
+        if key not in self.columns:
+            return tag('th', t(text) if text else '', cls=css)
+        down_first = self.columns[key][1]
+        down = not self.down if key == self.key else down_first
+        chosen = ('-' if down else '') + key
+        if key == self.key and self.down != down_first and not self.default:
+            chosen = ''
+        arrow = ('▼' if self.down else '▲') if key == self.key else ''
+        return tag('th', tag('a', t(text), tag('span', arrow, cls='sortArrow') if arrow else None,
+                             href=self.req.url(sort=chosen)), cls=css, title=t('Nach dieser Spalte sortieren'),
+                   aria_sort=('descending' if self.down else 'ascending') if arrow else None)
+
+
+def table(headings: list, rows: list, cls: str = 'listTable', empty: str = 'Keine Einträge.',
+          sorting: Sorting = None) -> Safe:
+    """A list table. ``headings``: texts or ``(text, css class)``. ``rows``: ``Safe`` rows built with
+    ``row``. ``sorting``: makes its headings links; the caller puts the rows in order with it."""
     head = []
     for heading in headings:
         text, css = heading if isinstance(heading, tuple) else (heading, None)
-        head.append(tag('th', t(text) if text else '', cls=css))
+        head.append(sorting.heading(text, css) if sorting else tag('th', t(text) if text else '', cls=css))
     if not rows:
         rows = [tag('tr', tag('td', t(empty), colspan=len(headings), cls='muted'))]
     return tag('table', tag('thead', tag('tr', head)), tag('tbody', rows), cls=cls)

@@ -248,8 +248,8 @@ im Projektordner) und `UIMMO_DATA` im Dienst hinterlegen.
 
 ## Demodaten (ausprobieren)
 
-`--demo` bzw. `UIMMO_DEMO=1` im Container legt den Benutzer `demo` und zwei Bestände mit erfundenen Daten an,
-„Demo Immobilien“ und „Demo Familie Sommer“:
+`--demo` bzw. `UIMMO_DEMO=1` im Container legt den Benutzer `demo` und drei Bestände mit erfundenen Daten an,
+„Demo Immobilien“, „Demo Familie Sommer“ und „Demo Erbengemeinschaft Vogelsang“:
 
 ```
 docker run --rm -p 8090:8090 -e UIMMO_DEMO=1 nobsevomberg/uimmo:latest
@@ -266,9 +266,10 @@ python main.py --demo
   Nebenkostenabrechnung als Entwurf.
 - „Demo Familie Sommer“ gibt die App sich selbst über ihre Formulare ein: ein Haus mit Laden und Eigennutzung,
   vier Wohnungen in drei WEG mit den Abrechnungen und Wirtschaftsplänen ihrer Hausverwaltungen, 290
-  Kontobewegungen, 19 Papiere, vier abgeschlossene Nebenkostenabrechnungen. Deshalb dauert der **erste Start
-  mit Demodaten knapp eine Minute**, auf kleinen Rechnern länger; so lange antwortet der Server noch nicht.
-  Im Protokoll steht danach, was der Durchlauf getan hat.
+  Kontobewegungen, 19 Papiere, vier abgeschlossene Nebenkostenabrechnungen. Ebenso entsteht „Demo
+  Erbengemeinschaft Vogelsang“ aus Sonderfällen (Mieter gleichen Namens, Rücklastschrift, Kaution in Raten,
+  Zählertausch …). Deshalb dauert der **erste Start mit Demodaten etwa eine Minute**, auf kleinen Rechnern
+  länger; so lange antwortet der Server noch nicht. Im Protokoll steht danach, was die Durchläufe getan haben.
 
 ## Aktualisieren
 

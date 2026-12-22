@@ -26,8 +26,11 @@ FIELDS = [
 
 
 def _list(req: Request, selected):
+    order = layout.Sorting(req, {
+        'Konto': lambda a: a['Name'], 'Art': lambda a: ACCOUNT_TYPES.get(a['AccountType'], ''), 'IBAN': lambda a: a['IBAN'],
+        'Saldo': (lambda a: a['BalanceCents'], True), 'offen': (lambda a: a['OpenCount'] or None, True)}, 'Konto')
     rows = []
-    for account in banking.accounts(req.db):
+    for account in order.apply(banking.accounts(req.db)):
         rows.append(layout.row([
             account['Name'], ACCOUNT_TYPES.get(account['AccountType'], ''), (fmt_iban(account['IBAN']), 'nowrap'),
             (money.fmt(account['BalanceCents']), 'num'),
@@ -35,7 +38,7 @@ def _list(req: Request, selected):
              if account['OpenCount'] else '', 'num'),
             layout.edit_icon(f"/accounts?id={account['ID']}")], f"/accounts?id={account['ID']}",
             account['ID'] == selected, '' if account['IsActive'] else 'inactive'))
-    return layout.table(['Konto', 'Art', 'IBAN', ('Saldo', 'num'), ('offen', 'num'), ''], rows)
+    return layout.table(['Konto', 'Art', 'IBAN', ('Saldo', 'num'), ('offen', 'num'), ''], rows, sorting=order)
 
 
 def _links_box(req: Request, account):

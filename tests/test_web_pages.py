@@ -505,11 +505,11 @@ def test_booking_in_two_lines_adds_up(writer, site, one_transaction):
 
 
 def test_a_wrong_sum_is_refused_with_a_message(writer, site, one_transaction):
-    """A line that does not add up redirects with a message of type error; the transaction stays open."""
+    """A line that does not add up comes back in the editor with a message of type error; the transaction stays open."""
     tx, cost, prop = one_transaction
     response = writer.post('/transactions/book', {'id': tx, **_line('-100,00', cost, prop)})
-    assert response.status == 303
-    text, kind = flash(writer.get('/transactions'))
+    assert response.status == 400 and 'name="amount" value="-100,00"' in response.text
+    text, kind = flash(response)
     assert kind == 'error' and 'Kontobewegung' in text
     assert _status(site, tx) == 'open'
     assert counts(site.a)['Bookings'] == 0
@@ -530,8 +530,8 @@ def test_booking_with_bad_values_is_refused(writer, site, one_transaction, amoun
     """An unreadable amount or an unknown cost type books nothing."""
     tx, cost, prop = one_transaction
     line = _line(amount, cost_override if cost_override is not None else cost, prop)
-    assert writer.post('/transactions/book', {'id': tx, **line}).status == 303
-    assert flash(writer.get('/transactions'))[1] == 'error'
+    response = writer.post('/transactions/book', {'id': tx, **line})
+    assert response.status == 400 and flash(response)[1] == 'error'
     assert _status(site, tx) == 'open'
 
 

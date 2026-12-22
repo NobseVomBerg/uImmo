@@ -1,0 +1,587 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 unsix IT Engineering
+# Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
+"""The third demo stock: the unusual cases of letting, each played through the forms.
+
+Three heirs own an old mill with rooms, a tower and a loft, a row of garages, a field and a coach
+house, and nothing with them is ordinary: rooms let one by one, two tenants of the same name, a
+mother who pays, a debit that comes back, a deposit in instalments, a meter that is exchanged.
+
+Each case is a method marked with :func:`case`. It enters what it needs itself, on top of
+:meth:`Oddities.basics`, and says with :meth:`expect` what a user would see at the end. So any
+case can be played alone, again and again, in an empty stock::
+
+    python -m uimmo.demo.oddities                       all cases, in a new folder that is named at the end
+    python -m uimmo.demo.oddities --list                the names of the cases
+    python -m uimmo.demo.oddities meter_exchange        this one only
+    python -m uimmo.demo.oddities --data DIR ...        in a folder of your choice, to look at the result in the app
+
+``ensure_demo`` plays all of them for the demo user, the tests play the same ones.
+"""
+import argparse
+import io
+import re
+import sys
+import tempfile
+import zipfile
+
+from ..util import make_iban
+from . import papers
+from .browser import Browser, FormError
+from .steps import Steps, WalkError
+
+YEAR = 2025
+OWNERS = 'Erbengemeinschaft Vogelsang'
+OWNER_ADDRESS = ['Am Mühlrad 1', '54321 Beispielstadt']
+PLACE = {'PostalCode': '54321', 'City': 'Beispielstadt'}
+CASES = []
+
+
+def iban(number: int, country: str = 'DE') -> str:
+    return make_iban('AT', f'77777{number:011d}') if country == 'AT' else make_iban('DE', f'77777777{number:010d}')
+
+
+OWN_IBAN, DEPOSIT_IBAN = iban(100), iban(101)
+
+
+def case(title: str):
+    """Mark a method as a case; ``title`` is the German sentence the report shows."""
+    def mark(method):
+        CASES.append((method.__name__, title))
+        return method
+    return mark
+
+
+def movement(day: str, cents: int, name: str, account: str, purpose: str) -> dict:
+    return {'BookingDate': day, 'ValueDate': day, 'AmountCents': cents, 'CounterpartyName': name,
+            'CounterpartyIBAN': account, 'Purpose': purpose, 'EndToEndID': '', 'MandateRef': '', 'CreditorID': '',
+            'BankRef': f'{day}-{abs(cents)}-{len(purpose)}'}
+
+
+class Oddities(Steps):
+    def __init__(self, browser: Browser, log=None):
+        super().__init__(browser, log)
+        self.played, self.failed = [], []           # names of the cases; (name, sentence)
+        self.statements = 0
+
+    # ── what every case stands on ───────────────────────────────────────────
+
+    def basics(self) -> None:
+        self.sender(OWNERS, OWNER_ADDRESS, OWN_IBAN)
+        self.account('rent', 'Mietkonto Vogelsang', 'Mietenkonto', OWN_IBAN, OWNERS, 850000, f'{YEAR - 1}-12-31')
+        self.account('deposit', 'Kautionskonto Vogelsang', 'Kautionskonto', DEPOSIT_IBAN, OWNERS)
+        self.person('adele', 'Adele', 'Vogelsang', IsOwner='1')
+        self.person('bruno', 'Bruno', 'Vogelsang-Meyer', 'Herr', IsOwner='1')
+        self.person('caecilie', 'Cäcilie', 'van der Berg', IsOwner='1')
+        self.whole('Mühle', Name='Alte Mühle', Street='Am Mühlrad 1', **PLACE, LandArea='4200', LivingArea='420',
+                   UsableArea='90', ConstructionYear='1794')
+        for who, share in (('adele', '1/2'), ('bruno', '1/4'), ('caecilie', '1/4')):
+            self.owner('Mühle', who, share, '2019-11-01')
+
+    def bank(self, *rows) -> None:
+        """Drop one statement of the rent account with these movements."""
+        self.statements += 1
+        name = f'Auszug {self.statements:02d}.xml'
+        done = self.import_statements([(name, papers.camt_statement(list(rows), OWN_IBAN, 0, f'VOG{self.statements:03d}'))])
+        self.expect(done.flash[0].startswith(f'{len(rows)} '), f'{name}: {done.flash[0]}')
+
+    def ref(self, *what) -> tuple:
+        """A line as :meth:`Steps.offered` gives it: cost type code, property key, lease key, cents."""
+        code, unit, lease, cents = what
+        return (str(self.cost_type(code)), str(self.ids['property'][unit]) if unit else '',
+                str(self.ids['lease'][lease]) if lease else '', cents)
+
+    def best(self, words: str) -> tuple:
+        """The page of a movement and its first suggestion ``(title, safe, lines, form)``."""
+        page = self.movement(words)
+        cards = self.cards(page)
+        self.expect(cards, f'„{words}“: kein Vorschlag.')
+        return page, cards[0]
+
+    # ── tenants and rents ───────────────────────────────────────────────────
+
+    @case('Zimmerweise vermietet, ein Zimmer wechselt zur Monatsmitte den Mieter')
+    def room_by_room(self) -> None:
+        for number, area in ((1, '20'), (2, '18'), (3, '22')):
+            self.unit(f'Mühle-Z{number}', 'Mühle', Name=f'Zimmer {number}', Location='EG Wohngemeinschaft', LivingArea=area)
+        for key, first, last, salutation, account in (
+                ('lina', 'Lina', 'Okafor', 'Frau', 201), ('tom', 'Tom', 'Ørsted', 'Herr', 202),
+                ('yuki', 'Yuki', 'Tanaka', 'Frau', 203), ('mehmet', 'Mehmet', 'Çelik', 'Herr', 204)):
+            self.person(key, first, last, salutation, IsTenant='1', Iban=iban(account))
+        self.lease('z1', 'Mühle-Z1', ['lina'], f'{YEAR}-01-01', rent=38000, advance=7000)
+        self.lease('z2a', 'Mühle-Z2', ['tom'], f'{YEAR}-01-01', f'{YEAR}-05-15', rent=35000, advance=7000)
+        self.lease('z2b', 'Mühle-Z2', ['mehmet'], f'{YEAR}-05-16', rent=36000, advance=7000)
+        self.lease('z3', 'Mühle-Z3', ['yuki'], f'{YEAR}-01-01', rent=40000, advance=7000)
+        # what a tenant works out: the whole rent times days by days of the month
+        half_tom, half_mehmet = 20323, 22194
+        self.bank(movement(f'{YEAR}-05-02', half_tom, 'Tom Ørsted', iban(202), 'Miete Zimmer 2 Mai anteilig 15 Tage'),
+                  movement(f'{YEAR}-05-16', half_mehmet, 'Mehmet Çelik', iban(204), 'Miete Zimmer 2 ab 16. Mai'),
+                  movement(f'{YEAR}-05-03', 45000, 'Lina Okafor', iban(201), 'Miete Zimmer 1 Mai'),
+                  movement(f'{YEAR}-05-04', 47000, 'Yuki Tanaka', iban(203), 'Miete Zimmer 3 Mai'))
+        for words, unit, lease, cents in (
+                ('anteilig 15 Tage', 'Mühle-Z2', 'z2a', half_tom), ('ab 16. Mai', 'Mühle-Z2', 'z2b', half_mehmet),
+                ('Zimmer 1 Mai', 'Mühle-Z1', 'z1', 45000), ('Zimmer 3 Mai', 'Mühle-Z3', 'z3', 47000)):
+            _, (title, safe, lines, form) = self.best(words)
+            self.expect(safe and lines == [self.ref('MIETE', unit, lease, cents)], f'{words}: angeboten wird {title}, {lines}')
+            self.book(form)
+        self.expect(self.tenant_account('z2a', YEAR)['Mai 2025'] == (half_tom, half_tom, 0), 'Z2: Der halbe Mai geht nicht auf.')
+        self.expect(self.tenant_account('z2b', YEAR)['Mai 2025'] == (half_mehmet, half_mehmet, 0), 'Z2: Der Nachmieter geht nicht auf.')
+
+    @case('Zwei Mieter mit demselben Nachnamen, einer zahlt zufällig die Miete des anderen')
+    def same_surname(self) -> None:
+        self.unit('Mühle-Loft', 'Mühle', Name='Loft', LivingArea='80')
+        self.unit('Mühle-Kammer', 'Mühle', Name='Kammer', LivingArea='35')
+        self.person('jan', 'Jan', 'Müller', 'Herr', IsTenant='1')
+        self.person('jana', 'Jana', 'Müller', IsTenant='1')
+        self.lease('jan', 'Mühle-Loft', ['jan'], f'{YEAR}-01-01', rent=52000, advance=13000)
+        self.lease('jana', 'Mühle-Kammer', ['jana'], f'{YEAR}-01-01', rent=60000, advance=10000)
+        self.bank(movement(f'{YEAR}-03-03', 65000, 'Jana Müller', iban(212), 'Miete Maerz Rest folgt'),
+                  movement(f'{YEAR}-03-04', 65000, 'Jan Mueller', iban(211), 'Miete Maerz Loft'),
+                  movement(f'{YEAR}-03-20', 5000, 'Jana Müller', iban(212), 'Rest Miete Maerz'))
+        page, (title, safe, lines, form) = self.best('Rest folgt')
+        self.expect(lines == [self.ref('MIETE', 'Mühle-Kammer', 'jana', 65000)] and not safe,
+                    f'Jana zahlt 650 €: angeboten wird {title}' + (' als sicher' if safe else ''))
+        self.book(form)
+        _, (title, safe, lines, form) = self.best('Maerz Loft')
+        self.expect(lines == [self.ref('MIETE', 'Mühle-Loft', 'jan', 65000)], f'Jan zahlt 650 €: angeboten wird {title}')
+        self.book(form)
+        _, (title, _, lines, form) = self.best('Rest Miete Maerz')
+        self.expect(lines == [self.ref('MIETE', 'Mühle-Kammer', 'jana', 5000)], f'Janas Rest: angeboten wird {title}')
+        self.book(form)
+        self.expect(self.tenant_account('jana', YEAR)['März 2025'] == (70000, 70000, 0), 'Janas März geht nicht auf.')
+        self.expect(self.tenant_account('jan', YEAR)['März 2025'] == (65000, 65000, 0), 'Jans März geht nicht auf.')
+
+    @case('Wohnung und Garage in einer Überweisung')
+    def flat_and_garage(self) -> None:
+        self.whole('Hof', kind='Garage', Name='Garagenhof', Street='Am Mühlrad 3', **PLACE, LandArea='300')
+        self.unit('Hof-G1', 'Hof', 'Garage', Name='Garage 1')
+        self.unit('Mühle-OG', 'Mühle', Name='Wohnung OG', LivingArea='74')
+        self.person('svenja', 'Svenja', 'Kowalczyk', IsTenant='1', Iban=iban(221))
+        self.lease('og', 'Mühle-OG', ['svenja'], f'{YEAR}-01-01', rent=61000, advance=14000)
+        self.lease('g1', 'Hof-G1', ['svenja'], f'{YEAR}-01-01', other=5500, persons=0)
+        self.bank(movement(f'{YEAR}-03-03', 80500, 'Svenja Kowalczyk', iban(221), 'Miete und Garage 03/2025'),
+                  movement(f'{YEAR}-04-02', 75000, 'Svenja Kowalczyk', iban(221), 'Miete 04/2025'),
+                  movement(f'{YEAR}-04-02', 5500, 'Svenja Kowalczyk', iban(221), 'Garage 04/2025'))
+        both = sorted([self.ref('MIETE', 'Mühle-OG', 'og', 75000), self.ref('MIETE', 'Hof-G1', 'g1', 5500)])
+        _, (title, _, lines, form) = self.best('Miete und Garage 03/2025')
+        self.expect(lines == both, f'Wohnung und Garage zusammen: angeboten wird {title}, {lines}')
+        self.book(form)
+        for words, lines_wanted in (('Miete 04/2025', [both[0] if both[0][3] == 75000 else both[1]]),
+                                    ('Garage 04/2025', [both[0] if both[0][3] == 5500 else both[1]])):
+            _, (title, safe, lines, form) = self.best(words)
+            self.expect(safe and lines == lines_wanted, f'{words}: angeboten wird {title}')
+            self.book(form)
+        for key, due in (('og', 75000), ('g1', 5500)):
+            account = self.tenant_account(key, YEAR)
+            self.expect(account['März 2025'] == account['April 2025'] == (due, due, 0), f'{key}: Mieterkonto geht nicht auf.')
+
+    @case('Eine Lastschrift platzt, die Miete kommt ein zweites Mal')
+    def returned_debit(self) -> None:
+        self.unit('Mühle-DG', 'Mühle', Name='Wohnung DG', LivingArea='58')
+        self.person('igor', 'Igor', 'Petrow', 'Herr', IsTenant='1', Iban=iban(231))
+        self.lease('dg', 'Mühle-DG', ['igor'], f'{YEAR}-01-01', rent=54000, advance=11000)
+        self.bank(movement(f'{YEAR}-04-01', 65000, 'Igor Petrow', iban(231), 'Miete DG 04/2025'),
+                  movement(f'{YEAR}-04-07', -65000, 'Igor Petrow', iban(231), 'Ruecklastschrift Miete DG 04/2025 mangels Deckung'),
+                  movement(f'{YEAR}-04-15', 65000, 'Igor Petrow', iban(231), 'Miete DG 04/2025 zweiter Versuch'))
+        for words, cents in (('mangels Deckung', -65000), ('zweiter Versuch', 65000)):
+            _, (title, _, lines, form) = self.best(words)
+            self.expect(lines == [self.ref('MIETE', 'Mühle-DG', 'dg', cents)], f'{words}: angeboten wird {title}, {lines}')
+            self.book(form)
+        april = self.tenant_account('dg', YEAR)['April 2025']
+        self.expect(april == (65000, 0, -65000), f'Nach der Rückgabe: {april}')
+        page = self.search(self.open('/transactions?status=open&year=all'), 'DG 04/2025')
+        self.expect(len(self.rows(page)) == 1, 'Die erste Zahlung müsste noch offen sein.')
+        self.accept(self.open(self.targets(page)[0]), 'Miete 04/2025')
+        self.expect(self.tenant_account('dg', YEAR)['April 2025'] == (65000, 65000, 0), 'Am Ende geht der April nicht auf.')
+
+    @case('Die Mutter überweist für den Sohn, mit anderem Namen')
+    def paid_by_the_mother(self) -> None:
+        self.unit('Mühle-Turm', 'Mühle', Name='Turmzimmer', LivingArea='24')
+        self.person('paul', 'Paul', 'Winzer', 'Herr', IsTenant='1')
+        self.lease('turm', 'Mühle-Turm', ['paul'], f'{YEAR}-02-01', rent=30000, advance=6000)
+        self.bank(movement(f'{YEAR}-02-03', 36000, 'Gerda Holm', iban(241), 'fuer meinen Sohn, Februar'),
+                  movement(f'{YEAR}-03-03', 36000, 'Gerda Holm', iban(241), 'fuer meinen Sohn, Maerz'))
+        page = self.movement('Sohn, Februar')
+        self.expect(not any(safe for _, safe, _, _ in self.cards(page)), 'Für eine Unbekannte darf nichts sicher sein.')
+        self.book_lines(page, [{'amount': 36000, 'cost_type': 'MIETE', 'property': 'Mühle-Turm', 'lease': 'turm',
+                                'from': f'{YEAR}-02-01', 'to': f'{YEAR}-02-28', 'text': 'Miete 02/2025'}])
+        _, (title, safe, lines, form) = self.best('Sohn, Maerz')
+        self.expect(safe and lines == [self.ref('MIETE', 'Mühle-Turm', 'turm', 36000)],
+                    f'Beim zweiten Mal müsste die Zuordnung gelernt sein: {title}')
+        self.book(form)
+
+    @case('Kaution in drei Raten mit der Miete, am Ende abzüglich Schaden zurück')
+    def deposit_in_instalments(self) -> None:
+        self.unit('Mühle-EG', 'Mühle', Name='Wohnung EG', LivingArea='66')
+        self.person('aylin', 'Aylin', 'Demirtaş', IsTenant='1', Iban=iban(251))
+        self.lease('eg', 'Mühle-EG', ['aylin'], f'{YEAR}-02-01', f'{YEAR}-08-31', rent=60000, advance=15000, deposit=180000)
+        rows = [movement(f'{YEAR}-0{month}-01', 135000, 'Aylin Demirtaş', iban(251), f'Miete und Kaution Teil {month - 1}')
+                for month in (2, 3, 4)]
+        rows += [movement(f'{YEAR}-05-02', 75000, 'Aylin Demirtaş', iban(251), 'Miete 05/2025 EG'),
+                 movement(f'{YEAR}-10-15', -150000, 'Aylin Demirtaş', iban(251), 'Rueckzahlung Kaution abzgl. Tuerschaden')]
+        self.bank(*rows)
+        for part in (1, 2, 3):
+            page = self.movement(f'Kaution Teil {part}')
+            wanted = sorted([self.ref('MIETE', 'Mühle-EG', 'eg', 75000), self.ref('KAUTION', 'Mühle-EG', 'eg', 60000)])
+            card = next((c for c in self.cards(page) if c[2] == wanted), None)
+            self.expect(card, f'Rate {part}: Miete und Kaution werden nicht angeboten, sondern {[c[0] for c in self.cards(page)]}')
+            self.book(card[3])
+        _, (title, safe, lines, form) = self.best('Miete 05/2025 EG')
+        self.expect(safe and lines == [self.ref('MIETE', 'Mühle-EG', 'eg', 75000)], f'Nach der letzten Rate: {title}')
+        self.book(form)
+        _, (title, _, lines, form) = self.best('abzgl. Tuerschaden')
+        self.expect(lines == [self.ref('KAUTION', 'Mühle-EG', 'eg', -150000)], f'Rückzahlung: angeboten wird {title}')
+        self.book(form)
+        # what is kept for the damaged door leaves the deposit and becomes an income, without the bank
+        for cents, code in ((-30000, 'KAUTION'), (30000, 'SONSTIGE_EINNAHME')):
+            self.cash(f'{YEAR}-10-15', cents, code, 'Mühle-EG', 'eg', 'Einbehalt Türschaden')
+        journal = self.choose(self.open('/transactions/journal?year=all'), 'cost_type', 'Kaution (N)')
+        cents = [self.cents(row[5]) for row in self.rows(journal) if 'Mühle-EG' in row[1]]
+        self.expect(sum(cents) == 0 and len(cents) == 5, f'Die Kaution müsste bei null stehen: {cents}')
+        self.open('/transactions/journal?cost_type=')
+
+    @staticmethod
+    def cents(text: str) -> int:
+        from .. import money
+        return money.parse(text.replace('€', '').strip())
+
+    def cash(self, day: str, cents: int, code: str, unit: str = '', lease: str = '', text: str = '', **more) -> int:
+        """A booking without a bank movement, entered in the journal."""
+        form = self.open('/transactions/journal').form('/transactions/journal/save')
+        page = self.send(form, {'BookingDate': day, 'AmountCents': self.eur(cents), 'CostTypeID': self.cost_type(code),
+                                'PropertyID': self.ids['property'][unit] if unit else '',
+                                'LeaseID': self.ids['lease'][lease] if lease else '', 'Text': text, **more})
+        return self.id_in(page)
+
+    @case('Ein Acker, verpachtet gegen eine Zahlung im Jahr')
+    def field_by_the_year(self) -> None:
+        self.whole('Acker', kind='Grundstück', Name='Acker am Bach', **PLACE, LandArea='12000')
+        self.company('biohof', 'Biohof Grünschnabel GbR', IsTenant='1', IsSupplier='', Iban=iban(261))
+        self.lease('acker', 'Acker', ['biohof'], f'{YEAR}-01-01', rent=3000, persons=0)
+        self.bank(movement(f'{YEAR}-10-01', 36000, 'Biohof Gruenschnabel GbR', iban(261), 'Pacht 2025 Acker am Bach'))
+        page, (title, safe, _, _) = self.best('Pacht 2025')
+        self.expect(not safe, f'Eine Jahrespacht gegen eine Monatsmiete darf nicht sicher sein: {title}')
+        self.book_lines(page, [{'amount': 36000, 'cost_type': 'MIETE', 'property': 'Acker', 'lease': 'acker',
+                                'from': f'{YEAR}-01-01', 'to': f'{YEAR}-12-31', 'text': 'Pacht 2025'}])
+        account = self.tenant_account('acker', YEAR)
+        self.expect(len(account) == 12 and all(month == (3000, 3000, 0) for month in account.values()),
+                    f'Die Pacht gilt für zwölf Monate, das Konto zeigt {account}')
+
+    @case('Zwei Monatsmieten auf einmal')
+    def two_months_at_once(self) -> None:
+        self.unit('Mühle-Anbau', 'Mühle', Name='Anbau', LivingArea='44')
+        self.person('noor', 'Noor', 'Haddad', IsTenant='1', Iban=iban(271, 'AT'))
+        self.lease('anbau', 'Mühle-Anbau', ['noor'], f'{YEAR}-06-01', rent=43000, advance=9000)
+        self.bank(movement(f'{YEAR}-06-02', 104000, 'Noor Haddad', iban(271, 'AT'), 'Miete Juni und Juli 2025 wg. Urlaub'))
+        page, (title, safe, _, _) = self.best('wg. Urlaub')
+        self.expect(not safe, f'Zwei Mieten auf einmal brauchen einen Blick: {title}')
+        self.book_lines(page, [{'amount': 104000, 'cost_type': 'MIETE', 'property': 'Mühle-Anbau', 'lease': 'anbau',
+                                'from': f'{YEAR}-06-01', 'to': f'{YEAR}-07-31', 'text': 'Miete Juni und Juli'}])
+        account = self.tenant_account('anbau', YEAR)
+        self.expect(account['Juni 2025'] == account['Juli 2025'] == (52000, 52000, 0), f'Juni und Juli: {account}')
+
+    # ── costs ───────────────────────────────────────────────────────────────
+
+    @case('Eine Rechnung für zwei Häuser, erst falsch aufgeteilt')
+    def one_invoice_two_houses(self) -> None:
+        self.whole('Remise', Name='Remise', Street='Am Mühlrad 5', **PLACE, LandArea='250', LivingArea='90')
+        self.company('kehrer', 'Kaminkehrer Schwarz & Söhne', Iban=iban(281))
+        self.bank(movement(f'{YEAR}-03-12', -18035, 'Kaminkehrer Schwarz & Soehne', iban(281), 'RE 77-3 Muehle und Remise'))
+        page = self.movement('RE 77-3')
+        lines = [{'amount': -10035, 'cost_type': 'SCHORNSTEINFEGER', 'property': 'Mühle', 'labor': 6000,
+                  'from': f'{YEAR}-01-01', 'to': f'{YEAR}-12-31'},
+                 {'amount': -8000, 'cost_type': 'SCHORNSTEINFEGER', 'property': 'Remise', 'labor': 4000,
+                  'from': f'{YEAR}-01-01', 'to': f'{YEAR}-12-31'}]
+        page = self.book_lines(page, [lines[0], {**lines[1], 'amount': -8100}], refused=True)       # 1 € too much
+        self.expect('-181,35' in page.flash[0], f'Meldung bei falscher Summe: {page.flash[0]}')
+        typed = [field.value for field in self.editor(page).named('amount')]
+        self.expect(typed == ['-100,35', '-81,00'], f'Nach der Ablehnung stehen im Editor {typed} statt der eingegebenen Zeilen.')
+        self.book_lines(page, lines)                                # goes on from what was typed
+        for house, cents in (('Mühle', -10035), ('Remise', -8000)):
+            journal = self.open(f"/transactions/journal?year={YEAR}&property={self.ids['property'][house]}")
+            found = [row for row in self.rows(journal) if row[2] == 'Schornsteinreinigung']
+            self.expect([self.cents(row[5]) for row in found] == [cents], f'{house}: im Journal steht {found}')
+        self.open('/transactions/journal?property=')
+
+    @case('Der Versorger zahlt etwas zurück')
+    def money_back_from_a_supplier(self) -> None:
+        self.company('werke', 'Stadtwerke Beispielstadt', Iban=iban(291))
+        self.bank(movement(f'{YEAR}-02-10', -9000, 'Stadtwerke Beispielstadt', iban(291), 'Abschlag Allgemeinstrom Am Muehlrad 1'),
+                  movement(f'{YEAR}-11-20', 12345, 'Stadtwerke Beispielstadt', iban(291), 'Gutschrift Allgemeinstrom Am Muehlrad 1'))
+        for words, cents in (('Abschlag Allgemeinstrom', -9000), ('Gutschrift Allgemeinstrom', 12345)):
+            _, (title, _, lines, form) = self.best(words)
+            self.expect(lines == [self.ref('ALLGEMEINSTROM', 'Mühle', '', cents)], f'{words}: angeboten wird {title}, {lines}')
+            self.book(form)
+
+    @case('Bar bezahlt, vertippt, korrigiert, wieder gelöscht')
+    def paid_in_cash(self) -> None:
+        booking = self.cash(f'{YEAR}-07-14', -4550, 'INSTANDHALTUNG', 'Mühle', text='Schlüsseldienst bar')
+        form = self.open(f'/transactions/journal?id={booking}').form('/transactions/journal/save')
+        self.expect(form.value('AmountCents') == '-45,50', f"Betrag im Formular: {form.value('AmountCents')}")
+        self.send(form, {'AmountCents': '-54,50'}, button='Speichern')
+        page = self.open(f'/transactions/journal?id={booking}&year={YEAR}')
+        self.expect(['-54,50 €'] == [row[5] for row in self.rows(page) if 'Schlüsseldienst' in row[3]], 'Die Korrektur fehlt.')
+        self.send(page.form('/transactions/journal/save'), button='Löschen')
+        page = self.open(f'/transactions/journal?year={YEAR}')
+        self.expect(not [row for row in self.rows(page) if 'Schlüsseldienst' in row[3]], 'Die gelöschte Buchung steht noch da.')
+
+    @case('Falsch gebucht, aufgehoben, ignoriert, doch gebraucht')
+    def wrong_and_right_again(self) -> None:
+        self.bank(movement(f'{YEAR}-08-05', -23800, 'Dachdeckerei Hoch', iban(301), 'Ziegel Muehle nach Sturm'))
+        page = self.movement('nach Sturm')
+        self.book_lines(page, [{'amount': -23800, 'cost_type': 'GARTENPFLEGE', 'property': 'Mühle'}], learn=False)
+        self.press(self.movement('nach Sturm'), 'Buchung aufheben')
+        self.press(self.movement('nach Sturm'), 'Ignorieren')
+        row = self.rows(self.search(self.open('/transactions?status=ignored&year=all'), 'nach Sturm'))
+        self.expect(len(row) == 1 and row[0][4] == 'ignoriert', f'Unter „ignoriert“ steht {row}')
+        self.press(self.movement('nach Sturm'), 'Buchung aufheben')
+        self.book_lines(self.movement('nach Sturm'), [{'amount': -23800, 'cost_type': 'INSTANDHALTUNG', 'property': 'Mühle'}])
+        row = self.rows(self.search(self.open('/transactions?status=booked&year=all'), 'nach Sturm'))
+        self.expect(len(row) == 1 and row[0][4] == 'Instandhaltung / Reparatur', f'Am Ende gebucht: {row}')
+
+    @case('Kontoauszüge überschneiden sich, ein Import wird zurückgenommen')
+    def overlapping_statements(self) -> None:
+        rows = [movement(f'{YEAR}-09-{day:02d}', -1000 - day, 'Bäckerei Krume', iban(311), f'Brötchen Nr. {day}')
+                for day in (1, 2, 3, 4)]
+        self.bank(*rows[:3])
+        data = papers.camt_statement(rows[1:], OWN_IBAN, 0, 'VOGX')
+        done = self.import_statements([('Auszug ueberschneidend.xml', data)])
+        self.expect(done.flash[0] == '1 Umsätze importiert, 2 waren schon vorhanden.', f'Zweiter Auszug: {done.flash[0]}')
+        page = self.search(self.open('/transactions?status=&year=all'), 'Brötchen')
+        self.expect(len(self.rows(page)) == 4, 'Es müssten vier Bewegungen sein.')
+        history = self.open('/transactions/import')
+        newest = max(int(fields['id']) for _, url, fields in history.posters if url == '/transactions/import/delete')
+        self.press(history, '✖', {'id': newest})
+        page = self.search(self.open('/transactions?status=&year=all'), 'Brötchen')
+        self.expect([row[2] for row in self.rows(page)] == [f'Brötchen Nr. {n}' for n in (3, 2, 1)],
+                    f'Nach der Rücknahme: {[row[2] for row in self.rows(page)]}')
+
+    # ── papers, meters, people ──────────────────────────────────────────────
+
+    @case('Foto, Textdokument, doppelte und unbrauchbare Dateien auf einmal')
+    def a_heap_of_files(self) -> None:
+        text = io.BytesIO()
+        with zipfile.ZipFile(text, 'w') as archive:
+            archive.writestr('word/document.xml', '<w:document/>')
+        photo = picture('Quittung Baumarkt 23,80 EUR')
+        files = [('Quittung Baumarkt.png', photo, 'image/png'), ('Hausordnung Mühle.docx', text.getvalue(), 'application/octet-stream'),
+                 ('Kopie von Quittung.png', photo, 'image/png'), ('Virus.exe', b'MZ nothing', 'application/octet-stream'),
+                 ('Kaputt.pdf', b'this is no pdf', 'application/pdf')]
+        page = self.drop(self.open(f"/properties?id={self.ids['property']['Mühle']}"), '/documents/upload', files)
+        told = page.flash[0]
+        self.expect(told.startswith('2 Dokumente') and '1 waren schon vorhanden' in told and 'Virus.exe' in told
+                    and 'Kaputt.pdf' in told, f'Meldung nach dem Ablegen: {told}')
+        self.expect('Quittung Baumarkt' in page.plain() and 'Hausordnung' in page.plain(), 'Die guten Dateien fehlen am Objekt.')
+        listing = self.search(self.open('/documents?year=all&property=&status=&type='), 'Hausordnung')
+        self.expect(len(self.rows(listing)) == 1, 'Die Hausordnung ist nicht zu finden.')
+
+    @case('Zählertausch mitten im Jahr, danach zieht der Mieter aus')
+    def meter_exchange(self) -> None:
+        self.whole('Kutsche', Name='Kutscherhaus', Street='Am Mühlrad 7', **PLACE, LandArea='600', LivingArea='150')
+        for key, area in (('Kutsche-A', '75'), ('Kutsche-B', '75')):
+            self.unit(key, 'Kutsche', Name=f'Wohnung {key[-1]}', LivingArea=area)
+        self.person('kurt', 'Kurt', 'Ziegler', 'Herr', IsTenant='1', Iban=iban(321))
+        self.person('nele', 'Nele', 'Brandstätter', IsTenant='1', Iban=iban(322))
+        self.lease('ka', 'Kutsche-A', ['kurt'], '2020-01-01', rent=50000, advance=10000)
+        self.lease('kb', 'Kutsche-B', ['nele'], '2020-01-01', rent=50000, advance=10000)
+        self.meter('alt', 'Kutsche-A', 'Kaltwasser', 'ALT-1', [(f'{YEAR - 1}-12-31', 800), (f'{YEAR}-06-17', 830)])
+        self.meter('neu', 'Kutsche-A', 'Kaltwasser', 'NEU-1', [(f'{YEAR}-06-17', 2), (f'{YEAR}-12-31', 32)])
+        self.meter('b', 'Kutsche-B', 'Kaltwasser', 'B-1', [(f'{YEAR - 1}-12-31', 100), (f'{YEAR}-12-31', 140)])
+        page = self.open(f"/masterdata/keys?property={self.ids['property']['Kutsche']}")
+        form = page.form('/masterdata/keys/save', having={'cost_type': self.cost_type('WASSER')})
+        self.send(form, {'AllocationKey': 'consumption', 'MeterType': 'water'})
+        self.cash(f'{YEAR}-12-30', -50000, 'WASSER', 'Kutsche', text='Wasser 2025', PeriodFrom=f'{YEAR}-01-01',
+                  PeriodTo=f'{YEAR}-12-31')
+        self.settle('Kutsche', f'{YEAR}-01-01', f'{YEAR}-12-31')
+        page = self.open(f"/settlements?id={self.ids['settlement']['Kutsche']}")
+        plain = page.plain()
+        self.expect('fehlen Zählerstände' not in plain, 'Der Zählertausch wird nicht verstanden: „fehlen Zählerstände“.')
+        # 30 + 30 cubic metres on two meters against 40: 300 of 500 euros
+        self.expect(re.search(r'Kutsche-A Ziegler, Kurt \S+ – \S+ 365 300,00 €', plain), 'Kutsche-A müsste 300 € tragen.')
+        self.expect(self.finish('Kutsche') == 2, 'Es müssten zwei Anschreiben sein.')
+
+    @case('Der Mieter kauft das Haus')
+    def tenant_becomes_owner(self) -> None:
+        self.whole('Schmiede', Name='Alte Schmiede', Street='Am Mühlrad 9', **PLACE, LandArea='400', LivingArea='110')
+        self.person('wanda', 'Wanda', 'Käufer', IsTenant='1', Iban=iban(331))
+        self.owner('Schmiede', 'adele', '1/1', '2019-11-01', f'{YEAR}-09-30')
+        self.lease('schmiede', 'Schmiede', ['wanda'], '2021-01-01', rent=90000)
+        self.change_lease('schmiede', EndDate=f'{YEAR}-09-30')
+        offered = self.open(f"/properties?id={self.ids['property']['Schmiede']}").form('/properties/ownership/add').named('contact')
+        self.expect('Käufer, Wanda' not in [label for _, label, _ in offered[0].options],
+                    'Wer nicht als Eigentümer markiert ist, darf nicht zur Auswahl stehen.')
+        self.change_contact('wanda', IsOwner=True)
+        self.owner('Schmiede', 'wanda', '1/1', f'{YEAR}-10-01')
+        page = self.open(f"/contacts?id={self.ids['contact']['wanda']}")
+        text = page.plain()
+        self.expect('Mieter Schmiede' in text and 'Eigentümer Schmiede 1/1' in text, 'Die Käuferin steht nicht als Mieterin und Eigentümerin da.')
+        listing = self.search(self.click(self.open('/contacts?role='), 'Eigentümer'), 'Käufer')
+        self.expect(len(self.rows(listing)) == 1, 'Unter „Eigentümer“ fehlt die Käuferin.')
+        self.click(listing, 'alle')
+
+    @case('Anführungszeichen, spitze Klammern, Akzente – und alles wieder finden')
+    def strange_names(self) -> None:
+        self.company('loewe', 'Müller & Söhne „Zum Löwen“ <GmbH>', City="Sankt O'Hara", Notes='100 % Bio_Laden')
+        self.person('zoe', 'Zoë', "D'Árcy-Łukasz", Email='zoe@example.org')
+        self.unit('Mühle-Süd/1', 'Mühle', 'Gewerbe', Name='Laden „Süd“ <b>neu</b>', UsableArea='42,5')
+        page = self.open(f"/properties?id={self.ids['property']['Mühle-Süd/1']}")
+        self.expect('<b>neu</b>' not in page.text and 'Laden „Süd“ <b>neu</b>' in page.plain().replace('&lt;', '<'),
+                    'Der Name muss als Text erscheinen, nicht als Auszeichnung.')
+        for words in ('mueller', 'MÜLLER', 'zum löwen', "o'hara", '<gmbh>', 'soehne'):
+            found = self.rows(self.search(self.open('/contacts?role='), words))
+            self.expect(any('Zum Löwen' in row[0] for row in found), f'Die Suche nach „{words}“ findet die Firma nicht.')
+        for words in ('zoe', "d'arcy", 'lukasz', 'Łukasz'):
+            found = self.rows(self.search(self.open('/contacts?role='), words))
+            self.expect(any('Zoë' in row[0] for row in found), f'Die Suche nach „{words}“ findet Zoë nicht.')
+        found = self.rows(self.search(self.open('/contacts?role='), "Zoë D'Árcy"))
+        self.expect(len(found) == 1, 'Vorname und Name in der üblichen Reihenfolge finden Zoë nicht.')
+        found = self.rows(self.search(self.open('/contacts?role='), '%'))
+        self.expect(len(found) < 5, 'Ein Prozentzeichen in der Suche findet alles.')
+
+    # ── lists: views, filters, order ────────────────────────────────────────
+
+    @case('Listen umschalten, filtern, sortieren und auf der Seite bleiben')
+    def lists_in_every_order(self) -> None:
+        self.whole('Zeile', Name='Häuserzeile', Street='Am Mühlrad 11', **PLACE, LandArea='900', LivingArea='210')
+        for number, area in ((2, '50'), (10, '90'), (1, '70')):
+            self.unit(f'Zeile-{number}', 'Zeile', Name=f'Haus {number}', LivingArea=area)
+
+        def units(page) -> list:
+            return [row[0] for row in self.rows(page) if row[0].startswith('Zeile-')]
+
+        page = self.click(self.open('/properties'), 'nur Einheiten')
+        self.expect(units(page) == ['Zeile-1', 'Zeile-2', 'Zeile-10'], f'Nach Kürzel: {units(page)}')
+        page = self.sort(page, 'Kürzel')
+        self.expect(units(page) == ['Zeile-10', 'Zeile-2', 'Zeile-1'], f'Nach Kürzel rückwärts: {units(page)}')
+        page = self.sort(page, 'Wohnfl.')
+        self.expect(units(page) == ['Zeile-10', 'Zeile-1', 'Zeile-2'], f'Größte Wohnung zuerst: {units(page)}')
+        page = self.sort(page, 'Wohnfl.')
+        self.expect(units(page) == ['Zeile-2', 'Zeile-1', 'Zeile-10'], f'Kleinste Wohnung zuerst: {units(page)}')
+        page = self.click(page, 'umfangreich')
+        wide = [row[1] for row in self.rows(page) if row[1].startswith('Zeile-')]          # a picture stands first here
+        self.expect(wide == ['Zeile-2', 'Zeile-1', 'Zeile-10'], f'Die Sortierung geht beim Umschalten verloren: {wide}')
+        self.open('/contacts')
+        page = self.open('/properties')
+        self.expect(self.sorted_by(page) == ('Wohnfl.', 'ascending'), 'Die Sortierung ist nach einem Seitenwechsel weg.')
+        page = self.click(self.click(page, 'kompakt'), 'alle')
+        names = [row[0] for row in self.rows(page)]
+        at = names.index('Zeile')
+        self.expect(names[at + 1:at + 4] == ['Zeile-2', 'Zeile-1', 'Zeile-10'], f'Einheiten stehen nicht unter ihrem Haus: {names}')
+        self.sort(page, 'Kürzel')
+
+    @case('Suchen, sortieren und die Liste von oben nach unten buchen')
+    def book_down_the_list(self) -> None:
+        self.whole('Reihe', Name='Reihenhäuser', Street='Am Mühlrad 13', **PLACE, LandArea='700', LivingArea='280')
+        rows = []
+        for number, (first, last, rent) in enumerate((('Anton', 'Aal', 50000), ('Berta', 'Barsch', 70000), ('Cora', 'Dorsch', 60000),
+                                                      ('Emil', 'Forelle', 80000)), 1):
+            key = first.lower()
+            self.unit(f'Reihe-{number}', 'Reihe', Name=f'Reihenhaus {number}', LivingArea='70')
+            self.person(key, first, last, 'Herr' if first in ('Anton', 'Emil') else 'Frau', IsTenant='1', Iban=iban(400 + number))
+            self.lease(key, f'Reihe-{number}', [key], f'{YEAR}-01-01', rent=rent)
+            rows.append(movement(f'{YEAR}-03-0{number}', rent, f'{first} {last}', iban(400 + number),
+                                 'Reihenhausmiete 03/2025' if number < 4 else 'Haus vier 03/2025'))
+        self.bank(*rows)
+        page = self.search(self.open('/transactions?status=&year=all&account=&property='), 'Reihenhausmiete')
+        page = self.sort(page, 'Betrag')
+        self.expect([row[1] for row in self.rows(page)] == ['Berta Barsch', 'Cora Dorsch', 'Anton Aal'],
+                    f'Größter Betrag zuerst: {[row[1] for row in self.rows(page)]}')
+        shown = self.open(self.targets(page)[0])
+        after = self.b.submit(self.cards(shown)[0][3])
+        self.stats['forms'] += 1
+        self.expect('Cora Dorsch' in after.plain().split('Kontobewegung Datum')[-1][:200] and len(self.rows(after)) == 3,
+                    'Nach dem Buchen müsste die nächste Zeile derselben Liste kommen, mit Suche und Sortierung.')
+        done = self.press(after, 'Sichere Vorschläge buchen')
+        self.expect(done.flash[0].startswith('2 Bewegungen gebucht'), f'„Dieser Liste“ sind noch zwei offen, gemeldet: {done.flash[0]}')
+        other = self.rows(self.search(self.open('/transactions?status=open&year=all'), 'Haus vier'))
+        self.expect(len(other) == 1, 'Gebucht wurde auch, was die Liste gar nicht zeigte.')
+        self.sort(self.open('/transactions?status='), 'Datum')
+
+    # ── playing ─────────────────────────────────────────────────────────────
+
+    def play(self, client_name: str, only=None, stop: bool = True) -> None:
+        """Enter the basics and play the cases, all or those named. ``stop`` False goes on after a case that
+        failed and collects the sentences in ``failed``."""
+        self.choose_stock(client_name)
+        self.basics()
+        for name, title in CASES:
+            if only and name not in only:
+                continue
+            try:
+                getattr(self, name)()
+            except (WalkError, FormError) as error:
+                if stop:
+                    raise WalkError(f'{title}: {error}') from None
+                self.failed.append((name, str(error)))
+            else:
+                self.played.append(name)
+                self.log(title)
+
+
+def picture(text: str) -> bytes:
+    """A small picture with a line of text, or the smallest picture there is without Pillow."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        import base64
+        return base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC')
+    image = Image.new('RGB', (480, 160), 'white')
+    ImageDraw.Draw(image).text((20, 70), text, fill='black')
+    out = io.BytesIO()
+    image.save(out, 'PNG')
+    return out.getvalue()
+
+
+def report(run: Oddities) -> str:
+    titles = dict(CASES)
+    lines = [f"Sonderfälle: {len(run.played)} von {len(run.played) + len(run.failed)} gehen auf, "
+             f"{run.stats['forms']} Formulare, {run.b.requests} Anfragen."]
+    lines += [f'  - {titles[name]}: {sentence}' for name, sentence in run.failed]
+    return '\n'.join(lines)
+
+
+def run(user: str, password: str, client_name: str, log=None, only=None, stop: bool = True) -> Oddities:
+    """Sign in, play the cases in the stock ``client_name`` and sign out. Returns the run."""
+    browser = Browser()
+    page = browser.sign_in(user, password)
+    if page.status != 200 or not browser.cookie:
+        raise WalkError('Die Anmeldung für die Sonderfälle hat nicht geklappt.')
+    done = Oddities(browser, log)
+    done.play(client_name, only, stop)
+    browser.submit(browser.get('/settings/about').form('/logout'))
+    return done
+
+
+def main(arguments=None) -> int:
+    parser = argparse.ArgumentParser(prog='python -m uimmo.demo.oddities', description='Sonderfälle über die Formulare durchspielen.')
+    parser.add_argument('cases', nargs='*', help='nur diese Fälle (Namen siehe --list)')
+    parser.add_argument('--data', help='Datenverzeichnis (Standard: ein neuer Ordner)')
+    parser.add_argument('--list', action='store_true', help='die Fälle auflisten')
+    options = parser.parse_args(arguments)
+    if options.list:
+        print('\n'.join(f'{name:28} {title}' for name, title in CASES))
+        return 0
+    unknown = [name for name in options.cases if name not in dict(CASES)]
+    if unknown:
+        parser.error(f"unbekannt: {', '.join(unknown)} (siehe --list)")
+    from .. import config, system
+    from . import DEMO_PASSWORD, DEMO_USER, ODDITIES_CLIENT
+    config.set_data_root(options.data or tempfile.mkdtemp(prefix='uimmo-sonderfaelle-'))
+    system.init()
+    user = next((u['ID'] for u in system.list_users() if u['UserName'] == DEMO_USER), None) \
+        or system.create_user(DEMO_USER, DEMO_PASSWORD, 'Demo', is_admin=system.user_count() == 0)
+    if any(c['Name'] == ODDITIES_CLIENT for c in system.list_clients()):
+        print(f'Den Bestand „{ODDITIES_CLIENT}“ gibt es in {config.data_root()} schon. Bitte einen anderen Ordner nehmen.')
+        return 1
+    system.set_grant(user, system.create_client(ODDITIES_CLIENT), 'write')
+    done = run(DEMO_USER, DEMO_PASSWORD, ODDITIES_CLIENT, log=lambda text: print(f'  ✔ {text}'), only=options.cases or None,
+               stop=False)
+    print(report(done))
+    print(f'Daten: {config.data_root()}')
+    return 1 if done.failed else 0
+
+
+if __name__ == '__main__':
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
+    sys.exit(main())

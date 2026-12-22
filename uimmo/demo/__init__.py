@@ -22,11 +22,12 @@ DEMO_USER = 'demo'
 DEMO_PASSWORD = 'demo-2025'
 DEMO_CLIENT = 'Demo Immobilien'
 FORMS_CLIENT = 'Demo Familie Sommer'
+ODDITIES_CLIENT = 'Demo Erbengemeinschaft Vogelsang'
 
 
 def ensure_demo(forms: bool = True) -> str:
     """Create demo user, demo stocks and demo data if they are missing. Returns a note for the
-    console. ``forms`` False leaves out the stock that is typed into the forms (it takes the
+    console. ``forms`` False leaves out the two stocks that are typed into the forms (they take the
     better part of a minute)."""
     from . import flows
     system.init()
@@ -53,14 +54,18 @@ def ensure_demo(forms: bool = True) -> str:
 
 
 def _ensure_forms(user_id: int) -> str:
-    """Create the second demo stock and enter it through the forms, unless it is there. Returns a note."""
-    from . import walk
-    if any(c['Name'] == FORMS_CLIENT for c in system.list_clients()):
-        return ''
-    client_id = system.create_client(FORMS_CLIENT, 'Erfundene Daten, über die Formulare eingegeben.')
-    system.set_grant(user_id, client_id, 'write')
-    try:
-        done = walk.run(DEMO_USER, DEMO_PASSWORD, FORMS_CLIENT)
-    except (walk.WalkError, walk.FormError) as error:
-        return f'Bestand „{FORMS_CLIENT}“: Der Durchlauf über die Formulare brach ab: {error}'
-    return f'Bestand „{FORMS_CLIENT}“ über die Formulare eingegeben.\n{walk.report(done)}'
+    """Create the demo stocks that are entered through the forms, those that are missing: an ordinary
+    one (``walk``) and one of nothing but unusual cases (``oddities``). Returns a note."""
+    from . import oddities, walk
+    notes = []
+    for name, play, about in ((FORMS_CLIENT, walk, 'Erfundene Daten, über die Formulare eingegeben.'),
+                              (ODDITIES_CLIENT, oddities, 'Erfundene Sonderfälle, über die Formulare durchgespielt.')):
+        if any(c['Name'] == name for c in system.list_clients()):
+            continue
+        system.set_grant(user_id, system.create_client(name, about), 'write')
+        try:
+            notes.append(f'Bestand „{name}“ über die Formulare eingegeben.\n'
+                         + play.report(play.run(DEMO_USER, DEMO_PASSWORD, name)))
+        except (walk.WalkError, walk.FormError) as error:
+            notes.append(f'Bestand „{name}“: Der Durchlauf über die Formulare brach ab: {error}')
+    return '\n'.join(notes)

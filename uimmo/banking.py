@@ -20,7 +20,7 @@ import sqlite3
 from . import contacts, money
 from .choices import ACCOUNT_TYPES, LINK_TARGETS
 from .errors import NotFound, ValidationError
-from .util import clean_iban, fold, squeeze, to_date, tokens, valid_iban
+from .util import clean_iban, fold, keyword_count, matching, squeeze, to_date, tokens, valid_iban
 
 TX_FIELDS = ('BookingDate', 'ValueDate', 'AmountCents', 'CounterpartyName', 'CounterpartyIBAN', 'Purpose',
              'EndToEndID', 'MandateRef', 'CreditorID', 'BankRef')
@@ -239,9 +239,9 @@ def transactions(db, account_id=None, status: str = '', period=None, property_id
            + ('WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY t.BookingDate DESC, t.ID DESC')
     rows = [dict(r) for r in db.q(sql, params)]
     if search:
-        needle = fold(search)
-        rows = [r for r in rows if needle in fold(f"{r['CounterpartyName']} {r['Purpose']} {r['CounterpartyIBAN']} "
-                                                  f"{money.fmt(r['AmountCents'], False)} {r['CostTypes'] or ''}")]
+        rows = matching(rows, search, lambda r: f"{r['CounterpartyName']} {r['Purpose']} {r['CounterpartyIBAN']} "
+                                                f"{money.fmt(r['AmountCents'], False)} {money.form_value(r['AmountCents'])} "
+                                                f"{r['CostTypes'] or ''}")
     return rows[:limit]
 
 
@@ -404,9 +404,8 @@ def _learn(db, tx: dict, rows: list) -> None:
 def _keyword_in(db, cost_type_id, purpose: str) -> str:
     """The longest keyword of a cost type that occurs in a purpose text, or ''."""
     cost_type = db.get('CostTypes', cost_type_id)
-    flat = squeeze(purpose)
     hits = [k.strip() for k in (cost_type['Keywords'] if cost_type else '').split(',')
-            if len(squeeze(k)) >= 4 and squeeze(k) in flat]
+            if len(squeeze(k)) >= 4 and keyword_count(squeeze(k), purpose)]
     return max(hits, key=len) if hits else ''
 
 

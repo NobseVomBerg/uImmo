@@ -11,6 +11,7 @@
 import json
 import secrets
 import time
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .. import banking, contacts, files, importers, leases, money, properties, suggest
 from ..choices import COST_KINDS, TRANSACTION_STATUS
@@ -70,6 +71,20 @@ def _list_filters(req: Request, account, status) -> Safe:
     pills = [tag('a', t(label), href=req.url(status=key, id=None), cls='pill active' if key == status else 'pill')
              for key, label in STATUS_FILTER.items()]
     return join([account_form, pills, layout.property_select(req), layout.search_box(req)])
+
+
+def _order(req: Request) -> layout.Sorting:
+    return layout.Sorting(req, {
+        'Datum': (lambda r: r['BookingDate'], True), 'Gegenseite': lambda r: r['CounterpartyName'],
+        'Verwendungszweck': lambda r: r['Purpose'], 'Betrag': (lambda r: r['AmountCents'], True),
+        # what is still to do first, then by what it was booked as
+        'Zuordnung': lambda r: f"{'open booked ignored'.split().index(r['Status'])} {r['CostTypes'] or ''}"}, '-Datum')
+
+
+def _listed(req: Request, search: str) -> list:
+    """The movements as the list of the page shows them: its filters, its search, its order."""
+    account, status = _filters(req)
+    return _order(req).apply(banking.transactions(req.db, account, status, req.period(), _scope(req), search))
 
 
 def _transaction_rows(req: Request, rows: list, selected) -> list:
@@ -165,7 +180,8 @@ def _editor_box(req: Request, tx, lines: list) -> Safe:
     rows = []
     for line in lines:
         rows.append(tag('tr',
-                        tag('td', tag('input', name='amount', value=money.form_value(line['AmountCents']),
+                        tag('td', tag('input', name='amount',
+                                      value=line['Typed'] if 'Typed' in line else money.form_value(line['AmountCents']),
                                       inputmode='decimal', autocomplete='off'), cls='colAmount'),
                         tag('td', _select('cost_type', cost_options, line.get('CostTypeID'))),
                         tag('td', _select('property', property_options, line.get('PropertyID'))),
@@ -175,8 +191,8 @@ def _editor_box(req: Request, tx, lines: list) -> Safe:
                             tag('input', type='date', name='period_to', value=line.get('PeriodTo') or '',
                                 title=t('Zeitraum bis')), cls='colDate'),
                         tag('td', tag('input', name='text', value=line.get('Text') or '', maxlength=300),
-                            tag('input', name='labor', value=money.form_value(line['LaborCents'])
-                                if line.get('LaborCents') else '', placeholder=t('Lohnanteil'), inputmode='decimal',
+                            tag('input', name='labor', value=line['TypedLabor'] if 'TypedLabor' in line
+                                else money.form_value(line['LaborCents']) if line.get('LaborCents') else '', placeholder=t('Lohnanteil'), inputmode='decimal',
                                 title=t('Darin enthaltene Arbeitskosten (§ 35a EStG)')),
                             tag('input', type='hidden', name='contact', value=line.get('ContactID') or '')),
                         tag('td', tag('button', '✖', type='button', cls='action-icon', data_remove_line=True,
@@ -188,12 +204,13 @@ def _editor_box(req: Request, tx, lines: list) -> Safe:
     if layout.need_write(req):
         controls += [tag('label', tag('input', type='checkbox', name='learn', value='1', checked=True), ' ',
                          t('Zuordnung merken')), layout.button('Buchen')]
-    return layout.box(tag('form', forms.hidden(id=tx['ID'], back=req.url(use=None)),
-                          tag('div', table, data_split_editor=True, data_total=tx['AmountCents']),
+    # the script looks for the lines, the button and the rest inside the element it is told: the whole form
+    return layout.box(tag('form', forms.hidden(id=tx['ID'], back=req.url(use=None)), table,
                           tag('div', controls, cls='rowWithObjects'),
                           layout.hint(t('Der Zeitraum sagt, wofür die Zahlung ist (etwa das Abrechnungsjahr). Ohne '
                                         'Zeitraum zählt das Buchungsdatum.')),
-                          method='post', action='/transactions/book', data_split_form=True),
+                          method='post', action='/transactions/book', data_split_editor=True,
+                          data_total=tx['AmountCents']),
                       title='Buchen' if tx['Status'] == 'open' else 'Buchung ändern')
 
 
@@ -221,10 +238,14 @@ def _documents_box(req: Request, tx) -> Safe:
 
 @route('GET', '/transactions')
 def page(req: Request):
+    return _transactions_page(req, req.q_id())
+
+
+def _transactions_page(req: Request, selected=None, typed: list = None, http_status: int = 200):
+    """``typed``: the lines of a booking that was refused, to go on with."""
     db = req.db
     account, status = _filters(req)
-    rows = banking.transactions(db, account, status, req.period(), _scope(req), req.q('search'))
-    selected = req.q_id()
+    rows = _listed(req, req.q('search'))
     tx = None
     if selected:
         try:
@@ -243,7 +264,7 @@ def page(req: Request):
     left = [tag('div', summary, bulk, cls='rowWithObjects'),
             layout.table(['Datum', 'Gegenseite', 'Verwendungszweck', ('Betrag', 'num'), 'Zuordnung', ''],
                          _transaction_rows(req, rows, selected), cls='listTable compact',
-                         empty='Keine Kontobewegungen im gewählten Zeitraum.')]
+                         empty='Keine Kontobewegungen im gewählten Zeitraum.', sorting=_order(req))]
     if tx is None:
         right = [layout.box(layout.hint(t('Wähle links eine Kontobewegung. Offene Bewegungen zeigen ihren besten '
                                           'Vorschlag; grün heißt: sicher genug zum Buchen ohne Nachsehen.')),
@@ -258,6 +279,7 @@ def page(req: Request):
         if not lines:
             lines = found[0].lines if found and found[0].safe else [
                 {'AmountCents': tx['AmountCents'], 'CostTypeID': None, 'Text': tx['Purpose'][:120]}]
+        lines = typed or lines
         right = [_details_box(req, tx)]
         if tx['Status'] == 'open':
             right.append(_suggestions_box(req, tx, found))
@@ -266,7 +288,18 @@ def page(req: Request):
         right.append(_documents_box(req, tx))
     right.append(statement_zone(req))                   # always there, below whatever the movement shows
     return layout.page(req, 'transactions', layout.two_columns(left, right, even=True), 'Buchungen',
-                       _menu2(req, 'list', _list_filters(req, account, status)), period=True)
+                       _menu2(req, 'list', _list_filters(req, account, status)), period=True, status=http_status)
+
+
+def _typed_lines(req: Request) -> list:
+    """The lines of a refused form as they were typed, readable or not, for the editor."""
+    names = ('amount', 'cost_type', 'property', 'lease', 'contact', 'period_from', 'period_to', 'text', 'labor')
+    columns = [req.f_all(name) for name in names]
+    if len({len(values) for values in columns}) != 1:
+        return []
+    return [{'Typed': cell['amount'], 'CostTypeID': cell['cost_type'], 'PropertyID': cell['property'], 'LeaseID': cell['lease'],
+             'ContactID': cell['contact'], 'PeriodFrom': cell['period_from'], 'PeriodTo': cell['period_to'],
+             'Text': cell['text'], 'TypedLabor': cell['labor']} for cell in (dict(zip(names, row)) for row in zip(*columns))]
 
 
 def _form_lines(req: Request) -> list:
@@ -303,26 +336,40 @@ def _form_lines(req: Request) -> list:
 @route('POST', '/transactions/book')
 def book(req: Request):
     tx_id = req.f_id()
-    banking.book(req.db, tx_id, _form_lines(req), source='manual', learn=req.f('learn') == '1',
-                 document_id=req.f_id('document'))
+    listed = _listed(req, _search_of(req))                      # before booking: the list the user looks at
+    try:
+        banking.book(req.db, tx_id, _form_lines(req), source='manual', learn=req.f('learn') == '1',
+                     document_id=req.f_id('document'))
+    except ValidationError as error:
+        typed = _typed_lines(req)
+        if not typed:
+            raise
+        # the page again with what was typed: nobody enters five lines twice because of a cent
+        req.flash(error.message, 'error')
+        req.query = parse_qs(urlsplit(req.back('/transactions')).query, keep_blank_values=True)
+        return _transactions_page(req, tx_id, typed, 400)
     req.flash(t('Gebucht.'))
-    return redirect(_next_open(req, tx_id))
+    return redirect(_next_open(req, tx_id, listed))
 
 
-def _next_open(req: Request, tx_id) -> str:
-    """After booking, go on to the next open transaction of the list the user came from."""
+def _search_of(req: Request) -> str:
+    """The search of the list a form was sent from; it stands in the address the form goes back to."""
+    return (parse_qs(urlsplit(req.back('/transactions')).query).get('search') or [''])[-1].strip()
+
+
+def _next_open(req: Request, tx_id, listed: list) -> str:
+    """After booking, go on to the next open transaction below the booked one in the list the user came
+    from - in its order and with its search - or, at the end, to the first one still open."""
     back = req.back('/transactions')
-    account, status = _filters(req)
-    rows = banking.transactions(req.db, account, 'open', req.period(), _scope(req))
-    older = [r for r in rows if r['ID'] != tx_id]
-    if not older or not back.startswith('/transactions'):
+    if not back.startswith('/transactions'):
         return back
-    current = next((r for r in banking.transactions(req.db, account, '', req.period()) if r['ID'] == tx_id), None)
-    if current:
-        following = [r for r in older if (r['BookingDate'], r['ID']) < (current['BookingDate'], current['ID'])]
-        older = following or older
-    base = back.split('?')[0]
-    return f"{base}?id={older[0]['ID']}"
+    place = next((index for index, row in enumerate(listed) if row['ID'] == tx_id), -1)
+    row = next((r for r in listed[place + 1:] + listed[:max(place, 0)] if r['Status'] == 'open' and r['ID'] != tx_id), None)
+    if row is None:
+        return back
+    address = urlsplit(back)
+    query = {name: values[-1] for name, values in parse_qs(address.query).items() if name not in ('use', 'id')}
+    return f"{address.path}?{urlencode({**query, 'id': row['ID']})}"
 
 
 @route('POST', '/transactions/unbook')
@@ -342,8 +389,9 @@ def ignore(req: Request):
 @route('POST', '/transactions/book-safe')
 def book_safe(req: Request):
     account, _status = _filters(req)
-    rows = banking.transactions(req.db, account, 'open', req.period(), _scope(req))
-    result = suggest.book_safe(req.db, [r['ID'] for r in reversed(rows)])       # oldest first: later ones learn from them
+    # exactly the list the button stands above, its search included; oldest first: later ones learn from them
+    rows = banking.transactions(req.db, account, 'open', req.period(), _scope(req), _search_of(req))
+    result = suggest.book_safe(req.db, [r['ID'] for r in reversed(rows)])
     req.flash(f"{result['Booked']} {t('Bewegungen gebucht')}, {result['Skipped']} {t('brauchen einen Blick')}.",
               'success' if result['Booked'] else 'info')
     return redirect(req.back('/transactions'))
@@ -366,6 +414,15 @@ def _booking_fields(db) -> list:
     ]
 
 
+def _lease_filter(req: Request, lease_id):
+    """Says that the journal shows one lease only (the way there is a button on the lease), and leads back to all."""
+    if not lease_id or req.db.get('Leases', lease_id) is None:
+        return None
+    return tag('p', t('Nur Buchungen zum Mietvertrag'), ' ',
+               tag('a', leases.label(req.db, leases.get(req.db, lease_id)), href=f'/leases?id={lease_id}'), '. ',
+               tag('a', t('Alle Buchungen zeigen'), href=req.url(lease=None, id=None)), cls='warnColor')
+
+
 def _journal_page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     db = req.db
     period = req.period()
@@ -374,8 +431,12 @@ def _journal_page(req: Request, selected=None, values=None, errors=None, status:
     basis = req.choice('basis', ('period', 'date'), 'period')
     lease_id = req.q_id('lease')
     rows = banking.journal(db, period, _scope(req), int(cost_type) if cost_type else None, lease_id, basis == 'period')
+    order = layout.Sorting(req, {
+        'Datum': (lambda b: b['BookingDate'], True), 'Objekt': lambda b: b['Abbreviation'],
+        'Kostenart': lambda b: b['CostTypeName'], 'Text': lambda b: b['Text'] or b['CounterpartyName'],
+        'Zeitraum': (lambda b: b['PeriodFrom'], True), 'Betrag': (lambda b: b['AmountCents'], True)}, '-Datum')
     lines, income, expense = [], 0, 0
-    for b in rows:
+    for b in order.apply(rows):
         if b['Kind'] == 'income':
             income += b['AmountCents']
         elif b['Kind'] == 'expense':
@@ -389,8 +450,9 @@ def _journal_page(req: Request, selected=None, values=None, errors=None, status:
     lines.append(layout.row([t('Einnahmen'), '', '', '', '', (money.fmt(income), 'num'), ''], cls='sum'))
     lines.append(layout.row([t('Ausgaben'), '', '', '', '', (money.fmt(expense), 'num'), ''], cls='sum'))
     lines.append(layout.row([t('Überschuss'), '', '', '', '', (money.fmt(income + expense), 'num'), ''], cls='sum'))
-    left = layout.table(['Datum', 'Objekt', 'Kostenart', 'Text', 'Zeitraum', ('Betrag', 'num'), ''], lines,
-                        cls='listTable compact')
+    left = [_lease_filter(req, lease_id),
+            layout.table(['Datum', 'Objekt', 'Kostenart', 'Text', 'Zeitraum', ('Betrag', 'num'), ''], lines,
+                         cls='listTable compact', sorting=order)]
 
     booking = db.get('Bookings', selected) if selected else None
     if booking is not None and booking['TransactionID'] is not None:
@@ -530,17 +592,21 @@ def import_page(req: Request):
                      cls='form-table'),
                  layout.button('Hochladen und prüfen'), method='post', action='/transactions/import/upload',
                  enctype='multipart/form-data')
+    order = layout.Sorting(req, {
+        'Importiert': (lambda i: i['ID'], True), 'Konto': lambda i: i['AccountName'], 'Datei': lambda i: i['FileName'],
+        'Format': lambda i: i['Format'], 'neu': (lambda i: i['RowCount'], True),
+        'doppelt': (lambda i: i['DuplicateCount'], True), 'von': lambda i: i['ImportedBy']}, '-Importiert')
     history = []
-    for row in db.q('SELECT i.*, a.Name AS AccountName FROM Imports i JOIN BankAccounts a ON a.ID = i.BankAccountID '
-                    'ORDER BY i.ID DESC LIMIT 50'):
+    for row in order.apply(db.q('SELECT i.*, a.Name AS AccountName FROM Imports i JOIN BankAccounts a '
+                                'ON a.ID = i.BankAccountID ORDER BY i.ID DESC LIMIT 50')):
         undo = layout.post_button('✖', '/transactions/import/delete', {'id': row['ID']}, icon=True,
                                   title=t('Import zurücknehmen'),
                                   confirm=t('Diesen Import mit allen seinen Kontobewegungen und deren Buchungen löschen?')
                                   ) if layout.need_write(req) else ''
-        history.append(layout.row([row['ImportedAt'][:16], row['AccountName'], row['FileName'], row['Format'],
+        history.append(layout.row([f"{fmt_date(row['ImportedAt'][:10])} {row['ImportedAt'][11:16]}", row['AccountName'], row['FileName'], row['Format'],
                                    (row['RowCount'], 'num'), (row['DuplicateCount'], 'num'), row['ImportedBy'], undo]))
     left = layout.box(layout.table(['Importiert', 'Konto', 'Datei', 'Format', ('neu', 'num'), ('doppelt', 'num'),
-                                    'von', ''], history, empty='Noch kein Import.'), title='Bisherige Importe')
+                                    'von', ''], history, empty='Noch kein Import.', sorting=order), title='Bisherige Importe')
     right = layout.box(upload if layout.need_write(req) else layout.hint(t('Nur Lesezugriff.')),
                        layout.hint(t('Mit gewähltem Konto, wenn der Auszug seine IBAN nicht nennt. Schon importierte '
                                      'Umsätze werden erkannt und nicht doppelt angelegt.')),
@@ -638,10 +704,13 @@ def _rule_fields(db) -> list:
 
 def _rules_page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     db = req.db
+    order = layout.Sorting(req, {
+        'Bezeichnung': lambda r: r['Name'], 'Kostenart': lambda r: r['CostTypeName'], 'Objekt': lambda r: r['Abbreviation'],
+        'Treffer': (lambda r: r['HitCount'], True), 'Herkunft': lambda r: r['IsLearned']}, '-Treffer')
     rows = []
-    for rule in db.q('SELECT r.*, c.Name AS CostTypeName, p.Abbreviation FROM BookingRules r '
-                     'JOIN CostTypes c ON c.ID = r.CostTypeID LEFT JOIN Properties p ON p.ID = r.PropertyID '
-                     'ORDER BY r.HitCount DESC, r.ID'):
+    for rule in order.apply(db.q(
+            'SELECT r.*, c.Name AS CostTypeName, p.Abbreviation FROM BookingRules r JOIN CostTypes c ON c.ID = r.CostTypeID '
+            'LEFT JOIN Properties p ON p.ID = r.PropertyID ORDER BY r.HitCount DESC, r.ID')):
         match = ' · '.join(x for x in (fmt_iban(rule['MatchIBAN']), rule['MatchName'], rule['MatchPurpose']) if x)
         rows.append(layout.row([rule['Name'], match, rule['CostTypeName'], rule['Abbreviation'] or '',
                                 (rule['HitCount'], 'num'), t('gelernt') if rule['IsLearned'] else t('von Hand'),
@@ -666,7 +735,7 @@ def _rules_page(req: Request, selected=None, values=None, errors=None, status: i
     menu2 = _menu2(req, 'rules', join([tag('span', cls='spacer'),
                                        layout.link_button('Neue Regel', '/transactions/rules?new=1', small=True)]))
     left = layout.table(['Bezeichnung', 'Merkmale', 'Kostenart', 'Objekt', ('Treffer', 'num'), 'Herkunft', ''], rows,
-                        empty='Noch keine Regeln. Sie entstehen beim Buchen.')
+                        empty='Noch keine Regeln. Sie entstehen beim Buchen.', sorting=order)
     return layout.page(req, 'transactions', layout.two_columns(left, [layout.box(form)]), 'Regeln', menu2, status=status)
 
 

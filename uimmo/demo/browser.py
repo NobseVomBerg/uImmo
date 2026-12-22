@@ -52,6 +52,7 @@ class Form:
     def __init__(self, action='', method='get', form_id=None, card=None):
         self.action, self.method, self.id = action, method.lower(), form_id
         self.card = card                        # inside a suggestion card: 'safe' or 'open', else None
+        self.splits = self.adds_lines = False   # a booking editor; with a button for another line inside it
         self.fields, self.buttons = [], []      # buttons: (label, name, value, formaction)
 
     def named(self, name: str) -> list:
@@ -113,7 +114,10 @@ class Form:
         return out
 
     def repeat_last(self, names: list) -> None:
-        """Add a copy of the last field of each of these names, as "Zeile hinzufügen" does."""
+        """Add a copy of the last field of each of these names, as "Zeile hinzufügen" does - if that
+        button is where the script of the page looks for it, inside the editor."""
+        if not self.adds_lines:
+            raise FormError(f'Im Formular {self.action} wirkt kein Knopf „Zeile hinzufügen“.')
         for name in names:
             last = self.named(name)[-1]
             copy = Field(last.name, last.kind, last.value, last.checked)
@@ -164,6 +168,7 @@ class Page(HTMLParser):
         if tag == 'form':
             self._form = Form(attrs.get('action', ''), attrs.get('method', 'get'), attrs.get('id'), self._card)
             self._card = None
+            self._form.splits = 'data-split-editor' in attrs
             self.forms.append(self._form)
         elif tag == 'input' and attrs.get('name'):
             self._add(attrs, Field(attrs['name'], attrs.get('type', 'text'), attrs.get('value', ''), 'checked' in attrs))
@@ -177,6 +182,8 @@ class Page(HTMLParser):
             self._add(attrs, self._area)
         elif tag == 'button':
             self._button = [attrs, '']
+            if 'data-add-line' in attrs and self._form is not None and self._form.splits:
+                self._form.adds_lines = True
         elif tag == 'a' and attrs.get('href'):
             self._link = [attrs['href'], '']
 
