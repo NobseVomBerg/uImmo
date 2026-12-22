@@ -3,7 +3,8 @@
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """The frame every page shares: header with three rows, main area, message of the last action.
 
-Row 1 is the main menu, row 2 the submenu and the filters of the page, row 3 the time filter.
+Row 1 is the main menu, row 2 the submenu and the filters of the page, row 3 the time filter
+and, at its right end, the name and the version of the app.
 The header has a fixed height on every page, whatever the rows contain.
 """
 import datetime
@@ -42,7 +43,7 @@ def _head(title: str, csrf: str) -> Safe:
 
 
 def _menu(req: Request, active: str) -> Safe:
-    links = [tag('span', 'uImmo', cls='brand')]
+    links = []
     for key, href, label in MENU:
         links.append(tag('span', t(label), cls='activePage') if key == active else tag('a', t(label), href=href))
     # the row does not wrap: the links give way in a narrow window, the right part never does
@@ -131,9 +132,10 @@ def page(req: Request, active: str, body, title: str = '', menu2=None, period: b
     """A complete page as a response."""
     flash = req.take_flash()
     header = tag('header',
-                 _menu(req, active) if req.user else tag('div', tag('span', 'uImmo', cls='brand'), cls='menu1'),
+                 _menu(req, active) if req.user else tag('div', NBSP, cls='menu1'),
                  tag('div', menu2 if menu2 is not None else NBSP, cls='menu2'),
-                 tag('div', period_row(req) if period else NBSP, cls='menu3'),
+                 tag('div', tag('div', period_row(req), cls='periodRow') if period else None,
+                     tag('div', tag('strong', 'uImmo'), f' {APP_VERSION}', cls='appName'), cls='menu3'),
                  cls='appHeader')
     document = tag('html',
                    _head(title, req.session['CsrfToken'] if req.session else ''),

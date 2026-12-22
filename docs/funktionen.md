@@ -1,13 +1,14 @@
 # Funktionen je Seite
 
 Alle Seiten haben denselben Kopf: Hauptmenü, darunter Untermenü und Filter der Seite, darunter der Zeitraum
-(aktuelles Jahr und die drei davor, „Alle“, Von–Bis). Zeitraum, Objektfilter und Listenansicht gelten für die
-ganze Sitzung. Ein gewähltes Objekt ist an der blau umrandeten Auswahl zu erkennen; gesetzt wird der Filter nur
-durch diese Auswahl oder einen Filter-Link, nicht durch den Weg zu einem leeren Formular („Neuer Mietvertrag“
-an einer Wohnung). Die Belege-Liste sagt, wie viele Dokumente der Objektfilter ausblendet, und zeigt bei einer
-Wohnung auch die Papiere ihres Hauses. Rechts oben stehen der Bestand (bei mehreren als Auswahl), der Benutzer und „Abmelden“; dieser
-Teil bleibt auch im schmalen Fenster ganz sichtbar, die Links des Hauptmenüs lassen sich dann seitlich schieben.
-Wer nur Leserecht hat, sieht die Seiten ohne Knöpfe zum Ändern.
+(aktuelles Jahr und die drei davor, „Alle“, Von–Bis) und ganz rechts der Name der App mit ihrer Version.
+Zeitraum, Objektfilter und Listenansicht gelten für die ganze Sitzung. Ein gewähltes Objekt ist an der blau
+umrandeten Auswahl zu erkennen; gesetzt wird der Filter nur durch diese Auswahl oder einen Filter-Link, nicht
+durch den Weg zu einem leeren Formular („Neuer Mietvertrag“ an einer Wohnung). Die Belege-Liste sagt, wie viele
+Dokumente der Objektfilter ausblendet, und zeigt bei einer Wohnung auch die Papiere ihres Hauses. Rechts oben
+stehen der Bestand (bei mehreren als Auswahl), der Benutzer und „Abmelden“; dieser Teil bleibt auch im schmalen
+Fenster ganz sichtbar, die Links des Hauptmenüs lassen sich dann seitlich schieben. Wer nur Leserecht hat, sieht
+die Seiten ohne Knöpfe zum Ändern.
 
 Das Grundmuster: links die Liste, ein Klick auf eine Zeile lädt den Eintrag rechts ins Formular. Rechts oben
 Überschrift und Knöpfe, darunter die Felder, darunter verknüpfte Daten.

@@ -355,13 +355,41 @@ def test_the_switch_of_stocks_and_the_sign_out_stand_apart_from_the_links(site):
     assert 'action="/switch-client"' in right and 'action="/logout"' in right and 'Zwei Bestände' in right
     css = Path('uimmo/web/static/immo.css').read_text(encoding='utf-8')
     assert re.search(r'\.menuRight\s*\{[^}]*flex:\s*none', css)
-    assert re.search(r'\.menuLinks\s*\{[^}]*min-width:\s*0[^}]*overflow-x:\s*auto', css)
+    assert re.search(r'\.menuLinks[^{]*\{[^}]*min-width:\s*0[^}]*overflow-x:\s*auto', css)
 
 
 def test_with_one_stock_its_name_stands_in_the_fixed_part(writer):
     import re
     right = re.search(r'<div class="menuRight">(.*?)</div>', writer.get('/properties').text, re.S).group(1)
     assert '<span class="muted">A</span>' in right and 'switch-client' not in right
+
+
+# ── name and version of the app in the third row ─────────────────────────────
+
+def test_the_third_row_ends_with_the_name_and_the_version_on_every_page(writer):
+    """With the time filter and without, before signing in, and on the page of an error - once, and not
+    in the menu row any more."""
+    import re
+    from tests.web_client import Client
+    from uimmo.version import APP_VERSION
+    name = f'<div class="appName"><strong>uImmo</strong> {APP_VERSION}</div></div></header>'
+    for browser, address, has_period in ((writer, '/properties', True), (writer, '/masterdata', False),
+                                         (writer, f"/transactions/import?token={'a' * 32}", False),
+                                         (Client(), '/login', False)):
+        page = browser.get(address).text
+        assert page.count(name) == 1 and page.count('class="appName"') == 1, address
+        row = re.search(r'<div class="menu3">(.*?)</header>', page, re.S).group(1)
+        assert ('Zeitraum:' in row) is has_period, address
+        assert 'uImmo' not in re.search(r'<div class="menu1">(.*?)<div class="menu2">', page, re.S).group(1), address
+
+
+def test_the_name_stays_in_sight_when_the_window_is_narrow():
+    """Like the right part of the menu row: the time filter gives way, the name does not."""
+    import re
+    from pathlib import Path
+    css = Path('uimmo/web/static/immo.css').read_text(encoding='utf-8')
+    assert re.search(r'\.appName\s*\{[^}]*margin-left:\s*auto[^}]*flex:\s*none', css)
+    assert re.search(r'\.menuLinks, \.periodRow\s*\{[^}]*min-width:\s*0[^}]*overflow-x:\s*auto', css)
 
 
 # ── forms that send themselves ───────────────────────────────────────────────
