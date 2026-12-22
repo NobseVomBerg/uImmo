@@ -212,6 +212,10 @@ Knopf überhaupt wirken kann: „Zeile hinzufügen“ stand lange außerhalb des
 während der Durchlauf seine Zeilen selbst ergänzte. Einen Fehler im Skript
 selbst findet der Durchlauf deshalb nicht: Was `app.js` neu tut, wird einmal im echten Browser angesehen.
 
+Im Image liest Tesseract auch Fotos, auf den meisten Rechnern mit den Tests nicht. Ein Fall mit einem Foto muss
+beides vertragen; der Probestart des Images spielt deshalb alle Fälle und bricht den Release ab, wenn einer dort
+anders ausgeht.
+
 Ein POST-Formular bekommt sein Token im Skript an genau einer Stelle (`addToken`). Schickt das Skript ein
 Formular selbst ab, dann über `sendForm` und nie über `form.submit()`: Das löst kein „submit“-Ereignis aus, und
 das Formular ginge ohne Token hinaus.

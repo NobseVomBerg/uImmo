@@ -18,6 +18,7 @@ from uimmo import config, leases, system
 from uimmo.db import open_client
 from uimmo.demo import oddities
 from uimmo.demo.browser import Browser, Page
+from uimmo.receipts import isolated
 from uimmo.util import natural
 
 PASSWORD = 'odd-cases-2025'
@@ -82,6 +83,15 @@ def test_a_case_stands_on_its_own(done, tmp_path, name):
     new_stock(tmp_path / 'alone', 'Allein')
     run = oddities.run('walker', PASSWORD, 'Allein', only=[name])
     assert run.played == [name]
+
+
+def test_the_heap_of_files_works_out_where_photos_are_read(done, tmp_path, monkeypatch):
+    """The image has Tesseract, most computers that run these tests do not."""
+    real = isolated.extract
+    monkeypatch.setattr(isolated, 'extract', lambda data, mime, *more, **named: isolated.Extract(
+        'Quittung Baumarkt 23,80 EUR', 1, isolated.text.NOTE_OCR, True) if mime.startswith('image/') else real(data, mime, *more, **named))
+    new_stock(tmp_path / 'read', 'Gelesen')
+    assert oddities.run('walker', PASSWORD, 'Gelesen', only=['a_heap_of_files']).played == ['a_heap_of_files']
 
 
 def test_the_cases_can_be_listed_and_unknown_ones_are_refused(capsys):

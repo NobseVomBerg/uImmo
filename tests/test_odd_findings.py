@@ -9,9 +9,10 @@ from urllib.parse import urlencode
 import pytest
 
 from tests.web_client import clean_state, flash, reader, rows, site, value, writer  # noqa: F401
-from uimmo import banking, contacts, files, leases, meters, properties, suggest
+from uimmo import banking, contacts, files, leases, meters, properties, receipts, suggest
 from uimmo.db import open_client
 from uimmo.demo.browser import FormError, Page
+from uimmo.receipts import isolated
 from uimmo.util import keyword_count, make_iban, matching, natural
 
 OWN, FIRST, SECOND, UNKNOWN = (make_iban('DE', f'66666666{number:010d}') for number in (1, 2, 3, 4))
@@ -440,3 +441,20 @@ def test_a_reader_sees_no_hint_about_marking_owners(reader, site):
                                           'LivingArea': 1.0, 'IsActive': 1})
     page = reader.get(f'/properties?id={top}').text
     assert 'als Eigentümer markiert' not in page and 'Kein Eigentümer eingetragen' in page
+
+
+# ── a photo that is read ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('name, said, description', [
+    ('Quittung Baumarkt.png', 'Quittung Baumarkt 23,80 EUR', 'Quittung Baumarkt'),
+    ('Dachrinne Hinterhaus.png', 'Rechnung ueber 180,00 EUR', 'Dachrinne Hinterhaus'),
+    ('IMG_20250314.png', 'Quittung Baumarkt 23,80 EUR', 'Rechnung allgemein'),       # a camera's name says nothing
+    ('Dachrinne.png', 'Rechnung Nr. 4711 vom 14.03.2025 180,00 EUR', 'Rechnung allgemein 4711'),
+])
+def test_a_type_alone_does_not_replace_the_name_the_user_gave(db, monkeypatch, name, said, description):
+    """Where Tesseract is installed, "Quittung Baumarkt.png" became "Rechnung allgemein"."""
+    monkeypatch.setattr(isolated, 'extract', lambda *_, **__: isolated.Extract(said, 1, isolated.text.NOTE_OCR, True))
+    row_id, _ = files.store(db, 'Documents', name, b'\x89PNG\r\n\x1a\n' + name.encode())
+    receipts.read_document(db, row_id)
+    row = db.get('Documents', row_id)
+    assert (row['Description'], row['DocumentTypes']) == (description, 'invoice')

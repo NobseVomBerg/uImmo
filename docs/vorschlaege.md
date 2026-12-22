@@ -123,7 +123,7 @@ einziges gehört, sonst das einzige Objekt des Bestands.
 | Nummer | Hinter Rechnungsnummer, Belegnummer, Kassenzeichen, Buchungszeichen, Vertragskonto, Kundennummer … Die erste dieser Reihenfolge wird die Belegnummer, alle zusammen stehen als „weitere Nummern“ |
 | Zeitraum | „Abrechnungszeitraum 01.01.2025 – 31.12.2025“ oder „Kalenderjahr 2025“ |
 | Aussteller | Kontakt über eine IBAN im Beleg, sonst über seinen Namen im Kopf oder Fuß, sonst eine Kopfzeile mit Rechtsform („EG“ in Großbuchstaben ist das Erdgeschoss, keine Genossenschaft). Eigene IBANs und Namen zählen nicht |
-| Beschreibung | Typ, Aussteller und Nummer – oder das, was der Name der hochgeladenen Datei sagte, wenn das mehr ist („Mietvertrag Maier, Schulz“ statt „Mietvertrag“) |
+| Beschreibung | Typ, Aussteller und Nummer – oder das, was der Name der hochgeladenen Datei sagte, wenn das mehr ist („Mietvertrag Maier, Schulz“ statt „Mietvertrag“); ein erkannter Typ allein ersetzt ihn nie |
 | Objekt | wie bei den Buchungsvorschlägen (`find_mentioned`) |
 | Kostenart | Bisherige Buchungen des Kontakts: eine Kostenart → diese; mehrere → die, auf die die Stichwörter zeigen. Sonst die Stichwörter allein |
 | Lohnanteil | Zeilen mit „Lohnanteil“, „Lohnkosten“, „Arbeitskosten“ |

@@ -172,12 +172,12 @@ def read_document(db, document_id: int, use_model: bool = False, ctx=None, trust
             values['CostBearer'] = 'tenant' if cost_type['IsAllocatable'] else 'owner'
         if not doc['Description']:
             label = DOCUMENT_TYPES.get(values.get('DocumentTypes', doc['DocumentTypes']), '')
-            parts = [label if type_code else '', values.get('CounterpartyName') or '',
-                     values.get('InvoiceNumber') or '']
-            made = ' '.join(p for p in parts if p)[:200]
-            # the name the user gave his file says more than "Mietvertrag" - unless the reading knows more
+            who = [part for part in (values.get('CounterpartyName'), values.get('InvoiceNumber')) if part]
+            made = ' '.join(([label] if type_code else []) + who)[:200]
+            # the name the user gave his file says more than "Mietvertrag" - unless the reading knows
+            # more than the type: "Rechnung allgemein" alone replaces no "Quittung Baumarkt"
             named = files.upload_words(db, 'Documents', doc)
-            values['Description'] = named if named and tokens(made) <= tokens(named) else made
+            values['Description'] = named if named and (not who or tokens(made) <= tokens(named)) else made
         values['Status'] = 'read'
     with db.tx():
         db.update('Documents', document_id, values)

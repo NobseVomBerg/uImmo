@@ -371,9 +371,10 @@ class Oddities(Steps):
         told = page.flash[0]
         self.expect(told.startswith('2 Dokumente') and '1 waren schon vorhanden' in told and 'Virus.exe' in told
                     and 'Kaputt.pdf' in told, f'Meldung nach dem Ablegen: {told}')
-        self.expect('Quittung Baumarkt' in page.plain() and 'Hausordnung' in page.plain(), 'Die guten Dateien fehlen am Objekt.')
-        listing = self.search(self.open('/documents?year=all&property=&status=&type='), 'Hausordnung')
-        self.expect(len(self.rows(listing)) == 1, 'Die Hausordnung ist nicht zu finden.')
+        # by the names of the files: what the photo is called in the end depends on whether Tesseract could read it
+        for words in ('Quittung Baumarkt', 'Hausordnung'):
+            listing = self.open(f"/documents?year=all&property={self.ids['property']['Mühle']}&status=&type=")
+            self.expect(len(self.rows(self.search(listing, words))) == 1, f'„{words}“ ist unter den Belegen des Objekts nicht zu finden.')
 
     @case('Zählertausch mitten im Jahr, danach zieht der Mieter aus')
     def meter_exchange(self) -> None:
