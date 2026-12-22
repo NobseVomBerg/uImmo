@@ -102,6 +102,32 @@ def address(db, prop) -> dict:
     return {k: parent[k] for k in ('Street', 'PostalCode', 'City', 'Country')}
 
 
+def same_address(one, other) -> bool:
+    """Whether ``one`` says nothing else than the address of ``other``. What ``one`` leaves empty does
+    not differ, and "Hauptstr. 1" is "Hauptstraße 1"."""
+    return street_key(one['Street']) in ('', street_key(other['Street'])) and all(
+        not one[name] or fold(one[name]) == fold(other[name]) for name in ('PostalCode', 'City'))
+
+
+def _settle_address(values: dict, parent) -> None:
+    """Decide whether a unit has an address of its own - another number, or another street round the
+    corner. An address that only repeats its object's is not stored: the unit then follows the
+    object, and a text that names the house does not seem to mean this unit."""
+    for name in BUILDING_ADDRESS:
+        values[name] = ' '.join((values.get(name) or '').split())
+    if same_address(values, parent):
+        for name in BUILDING_ADDRESS:
+            values[name] = ''
+    elif not values['Street']:
+        raise ValidationError('Für eine eigene Anschrift der Einheit fehlen Straße und Hausnummer.', 'Street')
+
+
+def followers(db, top_id) -> list:
+    """Abbreviations of the units that take their address from this object."""
+    return [r['Abbreviation'] for r in db.q("SELECT Abbreviation FROM Properties WHERE ParentID = ? AND Street = '' "
+                                            'ORDER BY Abbreviation COLLATE NOCASE', (top_id,))]
+
+
 # the words papers and bank transfers use for one and the same flat
 _UNIT_WORDS = ('we', 'whg', 'wohnung', 'wohneinheit', 'einheit', 'top', 'app', 'apartment', 'apt')
 
@@ -125,35 +151,27 @@ def _word_pattern(mark: str):
     return re.compile(r'(?<![a-z0-9])' + r' ?'.join(pieces) + r'(?![a-z0-9])')
 
 
-def find_mentioned(props: list, text: str):
-    """The property a text (purpose of a transfer, text of a receipt) talks about.
+@functools.lru_cache(maxsize=4096)
+def _street_pattern(street: str):
+    """Pattern for a street in folded text. Banks break a purpose anywhere, so a space may stand between
+    any two letters; "Str." stands for "Straße". A house number is a whole number: "Hauptstr. 1" is
+    not named by "Hauptstr. 11", and "1-5" is not 15."""
+    pieces, before = [], ''
+    for part in re.findall(r'[a-z]+|[0-9]+', fold(street).replace('strasse', 'str')):
+        if pieces:
+            pieces.append(' ' if part.isdigit() and before.isdigit() else ' ?')
+        if part.isdigit():
+            pieces.append(f'(?<![0-9]){part}(?![0-9])')
+        else:
+            pieces.append(' ?'.join('s ?t ?r(?: ?a ?s ?s ?e)?' if piece == 'str' else piece
+                                    for piece in re.findall('str|.', part)))
+        before = part
+    return re.compile(''.join(pieces))
 
-    ``props`` is the result of :func:`tree`. An object is recognised by its abbreviation or its
-    street ("Lindenstr. 12" finds "Lindenstraße 12"); a unit also by what sets it apart inside
-    its object - the end of its abbreviation ("WE3"), its name ("Wohnung 3") - when the object
-    itself is named. Returns ``(property, what was found)`` or ``(None, '')``; the most
-    specific match wins.
-    """
-    flat, streets, folded = squeeze(text), street_key(text), fold(text)
-    best = None
-    for prop in props:
-        score, why = 0, ''
-        street = street_key(prop['Street'])
-        if len(street) >= 6 and street in streets:
-            score, why = 3, prop['Street']
-        abbreviation = squeeze(prop['Abbreviation'])
-        if len(abbreviation) >= 5 and abbreviation in flat:
-            score, why = 4, prop['Abbreviation']
-        if score and prop['Depth']:
-            score += 2
-        if score and (best is None or score > best[0]):
-            best = (score, prop, why)
-    if best is None or best[1]['Depth']:
-        return (best[1], best[2]) if best else (None, '')
-    top = best[1]
-    for unit in props:
-        if unit.get('ParentID') != top['ID']:
-            continue
+
+def _marked_unit(units: list, top: dict, folded: str):
+    """The unit a text names by what sets it apart inside its object: ``(unit, mark)`` or ``(None, '')``."""
+    for unit in units:
         suffix = unit['Abbreviation'][len(top['Abbreviation']):] if unit['Abbreviation'].startswith(top['Abbreviation']) else ''
         # "Wohnung 1. OG" is also meant by "die Wohnung im 1. OG": what follows the word for a flat
         # counts alone, if it is more than a number
@@ -162,8 +180,50 @@ def find_mentioned(props: list, text: str):
         for mark in (suffix, unit['Name'], rest if re.search('[a-z]', rest) else ''):
             pattern = _word_pattern(mark) if len(squeeze(mark)) >= 2 else None
             if pattern is not None and pattern.search(folded):
-                return unit, f"{best[2]}, {mark.strip(' -')}"
-    return top, best[2]
+                return unit, mark.strip(' -')
+    return None, ''
+
+
+def find_mentioned(props: list, text: str):
+    """The property a text (purpose of a transfer, text of a receipt) talks about.
+
+    ``props`` is the result of :func:`tree`. An object is recognised by its abbreviation or its
+    street ("Lindenstr. 12" finds "Lindenstraße 12"); a unit also by what sets it apart inside
+    its object - the end of its abbreviation ("WE3"), its name ("Wohnung 3") - when the object
+    itself is named. A unit with an address of its own is recognised by that, if it is the only
+    one there; of several with the same number the text must name one. Returns ``(property, what
+    was found)`` or ``(None, '')``; the most specific match wins.
+    """
+    flat, streets, folded = squeeze(text), street_key(text), fold(text)
+    street_of = {prop['ID']: street_key(prop['Street']) for prop in props}
+    best = None
+    for prop in props:
+        score, why = 0, ''
+        street = street_of[prop['ID']]
+        if len(street) >= 6 and street in streets and street != street_of.get(prop['ParentID']) \
+                and _street_pattern(prop['Street']).search(folded):
+            score, why = 3, prop['Street']
+        abbreviation = squeeze(prop['Abbreviation'])
+        if len(abbreviation) >= 5 and abbreviation in flat:
+            score, why = 4, prop['Abbreviation']
+        if score and prop['Depth']:
+            score += 2
+        if score and (best is None or score > best[0]):
+            best = (score, prop, why)
+    if best is None:
+        return None, ''
+    _, named, why = best
+    top = named
+    if named['Depth']:
+        # found by its own street: do others of the house have the same number?
+        units = [u for u in props if u['ParentID'] == named['ParentID'] and street_of[u['ID']] == street_of[named['ID']]]
+        if why != named['Street'] or len(units) == 1:
+            return named, why
+        top = next(p for p in props if p['ID'] == named['ParentID'])
+    else:
+        units = [u for u in props if u['ParentID'] == top['ID']]
+    unit, mark = _marked_unit(units, top, folded)
+    return (unit, f'{why}, {mark}') if unit else (top, why)
 
 
 def land_area_of_unit(unit, parent):
@@ -288,6 +348,8 @@ def save(db, property_id, values: dict) -> int:
             guess = Decimal(str(parent['LivingArea'])) * values['Share'] / parent['ShareTotal']
             values['LivingArea'] = float(guess.quantize(Decimal('0.01')))
         values['LandArea'] = None
+        if building is None:
+            _settle_address(values, parent)
         if not values.get('ShareTotal') or values['ShareTotal'] <= 0:
             values['ShareTotal'] = parent['ShareTotal']        # the column of a unit only repeats its object's
     else:

@@ -37,6 +37,11 @@ Flächen, Miteigentumsanteil, Summe der Anteile, Zimmer, Baujahr, Zusatzinfos, a
   („Garten5-WE3“ ergibt „Garten5“), sonst wie die Straße. Gibt es ein Objekt dieses Namens schon, wird nichts
   angelegt und auf „Gehört zu“ verwiesen. Die Flächen des Gebäudes bleiben leer; am Gebäude und an der Einheit
   steht, was noch fehlt, und beim nächsten Speichern des Gebäudes wird es verlangt.
+- **Anschrift einer Einheit:** Das Formular zeigt die des Gebäudes. Bleibt sie unverändert, gilt sie als die des
+  Gebäudes und folgt ihm, wenn sie dort geändert wird (die Meldung nennt dann die betroffenen Einheiten). Hat die
+  Einheit eine andere Hausnummer oder liegt ihr Eingang in einer anderen Straße, wird sie einfach überschrieben;
+  unter dem Feld steht, welcher Fall gilt. Wieder wie das Gebäude: dessen Anschrift eintragen oder die Felder
+  leeren.
 - Ergeben die Einheiten nicht die Wohnfläche oder die Anteile des Objekts, steht ein Hinweis da.
 - „?“ oben rechts im Formular zeigt eine kurze Hilfe, was für ein eigenes Haus und was für eine Wohnung in
   einer WEG anzulegen ist; bei leerem Bestand ist sie von Anfang an offen. Der Baustein (`layout.help_button`,

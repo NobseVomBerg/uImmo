@@ -175,6 +175,8 @@ class Walk:
                         raise WalkError(f'Das Gebäude {weg_key} wurde nicht mit angelegt: {page.flash[0]}')
                     unit = self.ids['property'][abbreviation] = self.id_in(page)
                     house_form = self.open(f'/properties?id={unit}').form('/properties/save')
+                    if house_form.value('Street') != weg['street']:
+                        raise WalkError(f'{abbreviation}: Das Formular der Wohnung zeigt die Anschrift des Gebäudes nicht.')
                     house = self.ids['property'][weg_key] = int(house_form.value('ParentID'))
                     house_page = self.open(f'/properties?id={house}')
                     if 'Es fehlen noch' not in house_page.plain():

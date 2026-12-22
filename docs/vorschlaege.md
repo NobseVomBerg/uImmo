@@ -83,7 +83,10 @@ Eine einmal bestätigte Zuordnung über die IBAN ist beim nächsten Mal mit 86 P
 Ein Objekt wird an seinem Kürzel oder seiner Straße erkannt („Lindenstr. 12“ findet „Lindenstraße 12“). Eine
 Einheit zusätzlich an dem, was sie im Objekt unterscheidet: dem Ende ihres Kürzels („WE3“, auch „WE 3“) oder
 ihrem Namen („Wohnung 3“). Die Wörter für eine Wohnung stehen füreinander, und „Nr.“ darf dazwischen stehen:
-„WE3“ ist auch „Whg 3“, „Wohnung Nr. 3“ und „Einheit 3“. Ohne Nennung gilt das Objekt, zu dem das Konto als
+„WE3“ ist auch „Whg 3“, „Wohnung Nr. 3“ und „Einheit 3“. Eine Hausnummer zählt nur als ganze Zahl: „Hauptstr. 1“
+ist weder „Hauptstr. 11“ noch „Hauptstr. 1-5“. Hat eine Einheit eine eigene Anschrift, wird sie auch daran
+erkannt, aber nur, wenn sie dort die einzige ist; haben mehrere dieselbe Hausnummer, muss der Text eine von
+ihnen nennen, sonst bleibt es beim Haus. Ohne Nennung gilt das Objekt, zu dem das Konto als
 einziges gehört, sonst das einzige Objekt des Bestands.
 
 ## Belegerkennung (`uimmo/receipts/`)

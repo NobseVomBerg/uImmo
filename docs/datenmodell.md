@@ -42,7 +42,7 @@ Settlements ─┬─< SettlementItems >── CostTypes
 
 | Tabelle | Zweck und wichtige Spalten |
 |---|---|
-| `Properties` | Ganze Objekte und Einheiten. `OwnershipType`: `Sole` (Alleineigentum), `Condominium` (WEG), `Unit` (Einheit, braucht `ParentID`). `ObjectType` (Gebäude, Wohnung, Garage …), `Abbreviation` (eindeutig, steht in Dateinamen), Anschrift, `Location` (Lage im Haus), `LandArea`, `LivingArea`, `UsableArea`, `Share` (Miteigentumsanteil der Einheit) und `ShareTotal` (Summe am Objekt). Genau zwei Ebenen. Die Grundstücksfläche einer Einheit wird berechnet, nicht gespeichert |
+| `Properties` | Ganze Objekte und Einheiten. `OwnershipType`: `Sole` (Alleineigentum), `Condominium` (WEG), `Unit` (Einheit, braucht `ParentID`). `ObjectType` (Gebäude, Wohnung, Garage …), `Abbreviation` (eindeutig, steht in Dateinamen), Anschrift (bei einer Einheit nur, wenn sie von der des Objekts abweicht; leer = wie das Objekt, `properties.address`), `Location` (Lage im Haus), `LandArea`, `LivingArea`, `UsableArea`, `Share` (Miteigentumsanteil der Einheit) und `ShareTotal` (Summe am Objekt). Genau zwei Ebenen. Die Grundstücksfläche einer Einheit wird berechnet, nicht gespeichert |
 | `Contacts` | Personen und Firmen mit Rollen `IsOwner`, `IsTenant`, `IsSupplier`; `MatchText` sind Suchbegriffe für Kontoauszug und Beleg |
 | `ContactBankAccounts` | IBANs eines Kontakts. Darüber findet eine Kontobewegung ihren Mieter oder Dienstleister |
 | `Ownerships` | Eigentümer eines Objekts oder einer Einheit mit Bruchteil (`ShareNumerator`/`ShareDenominator`), `FromDate` (Kauf) und `ToDate` (Verkauf) |

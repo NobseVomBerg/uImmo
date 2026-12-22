@@ -40,6 +40,26 @@ def _fields(db, property_id=None) -> list:
     ]
 
 
+def _fields_for(db, prop, shown_from) -> list:
+    """The fields of the form. At the street of a unit stands whose address it is; ``shown_from``: the
+    object whose address fills an empty form."""
+    fields = _fields(db, prop['ID'] if prop else None)
+    street = next(f for f in fields if f.name == 'Street')
+    if prop and prop['ParentID']:
+        building = properties.get(db, prop['ParentID'])
+        if prop['Street']:
+            place = f"{building['Street']}, {building['PostalCode']} {building['City']}".strip(', ')
+            street.help = t('Eigene Anschrift. Das Gebäude {name}: {place}.').format(
+                name=building['Abbreviation'], place=place or t('ohne Anschrift'))
+        else:
+            street.help = t('Wie das Gebäude {name}. Ändern, wenn die Einheit eine andere Hausnummer oder Straße hat.').format(
+                name=building['Abbreviation'])
+    elif shown_from:
+        street.help = t('Vom Gebäude {name}. Ändern, wenn die Einheit eine andere Hausnummer oder Straße hat.').format(
+            name=shown_from['Abbreviation'])
+    return fields
+
+
 HELP_ID = 'propertyHelp'
 
 
@@ -149,11 +169,17 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
     db = req.db
     req.period()
     prop = properties.get(db, selected) if selected else None
+    # the object whose address stands in the form of a unit; saving must know it (see ``_save_address``)
+    building = db.get('Properties', prop['ParentID'] if prop else req.q_id('parent') or req.f_id('address_of'))
     if values is None:
         values = dict(prop) if prop else {'OwnershipType': 'Sole', 'ObjectType': 'Building', 'Country': 'Deutschland',
                                          'ShareTotal': 10000, 'IsActive': 1, 'ParentID': req.q_id('parent')}
         if not prop and (values.get('ParentID') or req.q('as') == 'unit'):
             values.update(OwnershipType='Unit', ObjectType='Apartment')
+        if prop:
+            values.update(properties.address(db, prop))
+        elif building is not None:
+            values.update(properties.address(db, building))
     title = properties.label(prop) if prop else t('Neues Objekt')
     buttons = []
     if layout.need_write(req):
@@ -176,9 +202,6 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
         land = properties.land_area_of_unit(prop, parent)
         if land is not None:
             notes.append(layout.hint(t('Grundstücksanteil nach Miteigentumsanteil: ') + forms.decimal_text(land) + ' m²'))
-        if not prop['Street'] and parent['Street']:
-            notes.append(layout.hint(t('Anschrift vom Objekt: ') + f"{parent['Street']}, {parent['PostalCode']} "
-                                                                 f"{parent['City']}".strip(', ')))
         if properties.missing(parent):
             notes.append(tag('p', tag('a', parent['Abbreviation'], href=f"/properties?id={parent['ID']}"), ': ',
                              t(properties.missing(parent)), cls='warnColor'))
@@ -186,11 +209,11 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
         for hint in (properties.missing(prop), properties.area_hint(db, prop)):
             if hint:
                 notes.append(tag('p', hint, cls='warnColor'))
-    form = tag('form', forms.hidden(id=prop['ID'] if prop else None),
+    form = tag('form', forms.hidden(id=prop['ID'] if prop else None, address_of=building['ID'] if building else None),
                tag('div', tag('h2', title), layout.help_button(HELP_ID), cls='boxHead'),
                _help(req, is_open=not prop and db.val('SELECT 1 FROM Properties LIMIT 1') is None),
                tag('div', buttons, cls='rowWithObjects'), tag('div', second, cls='rowWithObjects'),
-               forms.render(_fields(db, selected), values, errors), notes,
+               forms.render(_fields_for(db, prop, building), values, errors), notes,
                method='post', action='/properties/save')
     right = [layout.box(form)]
     if prop:
@@ -209,6 +232,19 @@ def page(req: Request):
     return _page(req, selected)
 
 
+def _drop_shown_address(req: Request, values: dict) -> None:
+    """The form of a unit shows the address of its object. When the unit is moved to another object in
+    the same form, that address is still in it - it is no address of the unit's own and must not
+    become one."""
+    shown = req.f_id('address_of')
+    if values.get('OwnershipType') != 'Unit' or not values.get('ParentID') or shown in (None, values['ParentID']):
+        return
+    building = req.db.get('Properties', shown)
+    if building is not None and values['Street'] and properties.same_address(values, building):
+        for name in properties.BUILDING_ADDRESS:
+            values[name] = ''
+
+
 @route('POST', '/properties/save')
 def save(req: Request):
     property_id = None if req.f('action') == 'copy' else req.f_id()
@@ -216,13 +252,23 @@ def save(req: Request):
     values, errors = forms.parse(fields, req)
     if not errors:
         brings_building = property_id is None and values.get('OwnershipType') == 'Unit' and not values.get('ParentID')
+        before = req.db.get('Properties', property_id) if property_id else None
+        typed = dict(values)                        # a refused form shows what was typed
+        _drop_shown_address(req, values)
         try:
             saved = properties.save(req.db, property_id, values)
         except ValidationError as error:
             errors[error.field or '_'] = error.message
+            values.update({name: typed[name] for name in properties.BUILDING_ADDRESS})
         else:
             files.refresh_names_of(req.db, 'Property', saved)
             message = t('Gespeichert.')
+            if before is not None and not before['ParentID'] and any(
+                    before[name] != values[name] for name in properties.BUILDING_ADDRESS):
+                units = properties.followers(req.db, saved)
+                if units:
+                    message += ' ' + t('Die neue Anschrift gilt auch für: {names}.').format(
+                        names=', '.join(units[:8]) + (' …' if len(units) > 8 else ''))
             if brings_building:
                 building = properties.top_of(req.db, saved)
                 message += ' ' + t('Das Gebäude „{name}“ wurde mit angelegt.').format(name=building['Abbreviation'])
