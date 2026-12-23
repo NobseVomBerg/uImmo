@@ -129,7 +129,9 @@ damit er sich prüfen lässt. Zwei Zähler nebeneinander (Küche und Bad) werden
   in ihnen fällig war, auf sie verteilt (`leases.paid_by_month`), auch über den Jahreswechsel.
 - **vereinbart**: was laut Miethöhe für die Monate des Nutzungszeitraums fällig war; ein angebrochener Monat
   zählt nach Tagen. Geteilt wird die ganze Miete, so wie der Mieter sie ausrechnet und überweist, und erst das
-  Ergebnis auf ihre Bestandteile verteilt.
+  Ergebnis auf ihre Bestandteile verteilt. Ziehen Mieter im Haus um und endet der alte Vertrag an dem Tag, an dem der
+  neue beginnt, ist die Miete dieses Tages einmal fällig, bei der neuen Wohnung. Bei den Kosten zählt er in beiden: So
+  lange laufen die Verträge.
 
 Saldo = Kostenanteil − Vorauszahlungen. Positiv ist eine Nachzahlung, negativ ein Guthaben.
 

@@ -29,7 +29,8 @@ LISTS = ['/properties', '/contacts', '/leases', '/accounts', '/transactions', '/
 PICKERS = ['/documents/movements?show=all&document={bill}', '/documents/movements?show=linked&document={bill}',
            '/documents/choose?transaction={payment}']
 # columns that show a sign, are sorted by meaning and not by the text they show, or show more than they are sorted by
-BY_MEANING = {'Status', 'Zuordnung', 'Admin', 'Aktiv', 'umlagef.', 'Herkunft', 'Passt', 'Kontobewegung', 'Dokument'}
+BY_MEANING = {'Status', 'Zuordnung', 'Admin', 'Aktiv', 'umlagef.', 'Herkunft', 'Passt', 'Kontobewegung', 'Dokument', 'Wird gebucht als',
+              'Sicherheit'}
 
 
 def new_stock(root, name: str) -> int:
@@ -169,6 +170,11 @@ def test_every_heading_sorts_a_list_to_choose_from(done, user, address):
     already = count if 'linked' in address else 12 if 'movements' in address else 0             # what is put there has no box
     assert count > 5 and boxes == count - already
     turn_every_heading(user, page, address)
+
+
+def test_every_heading_sorts_the_open_payments_of_tenants(done, user):
+    address = f"/leases/payments?id={done.ids['lease']['nord']}"
+    turn_every_heading(user, user.open(address), address)
 
 
 def turn_every_heading(user, page: Page, address: str) -> None:

@@ -108,12 +108,13 @@ def test_the_garage_lease_gets_only_the_garage_rent(demo):
 
 
 def test_the_short_payment_shows_in_the_tenant_account(demo):
-    """April is 60 euros short, May 60 euros over, the year is even."""
+    """April is 60 euros short, and the 60 that come on top of the rent in May are for April: the year is even."""
     db, stats = demo
-    account = {row['Month']: row['DiffCents'] for row in leases.account(db, leases.get(db, stats['ids']['L-nowak']), 2025)}
-    assert account['2025-04-01'] == -6000
-    assert account['2025-05-01'] == 6000
-    assert sum(account.values()) == 0
+    lease = stats['ids']['L-nowak']
+    account = {row['Month']: row['DiffCents'] for row in leases.account(db, leases.get(db, lease), 2025)}
+    assert set(account.values()) == {0} and len(account) == 12
+    april = db.q("SELECT BookingDate, AmountCents FROM Bookings WHERE LeaseID = ? AND PeriodFrom = '2025-04-01' ORDER BY ID", (lease,))
+    assert [(row['BookingDate'][:7], row['AmountCents']) for row in april] == [('2025-04', 80000), ('2025-05', 6000)]
 
 
 def test_a_payer_with_another_name_is_learned_as_a_rule(demo):

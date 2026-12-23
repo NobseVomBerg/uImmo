@@ -33,6 +33,8 @@ WHOLE_RENT = 'MIETE'
 ADVANCE_CODES = ('BK_VORAUSZAHLUNG', 'HK_VORAUSZAHLUNG')
 MAX_MONTHS = 120                # months one payment is spread over at most
 RENT_CODES = (WHOLE_RENT,) + tuple(code for _, code in COMPONENTS)
+#: who leaves a flat and rents a garage has not moved there; everything else is a place to live in
+_KINDS = {'Garage': 'parking', 'ParkingSpace': 'parking', 'Commercial': 'business'}
 
 
 def get(db, lease_id) -> dict:
@@ -77,7 +79,7 @@ def total_of(term) -> int:
 def list_all(db, property_ids=None, period=None, active_on=None) -> list:
     """Leases with unit and tenant texts. ``period`` = (from, to) keeps leases touching it."""
     rows = [dict(r) for r in db.q(
-        'SELECT l.*, p.Abbreviation, p.Name AS PropertyName, p.ParentID FROM Leases l '
+        'SELECT l.*, p.Abbreviation, p.Name AS PropertyName, p.ParentID, p.ObjectType FROM Leases l '
         'JOIN Properties p ON p.ID = l.PropertyID ORDER BY p.Abbreviation COLLATE NOCASE, l.StartDate')]
     out = []
     for row in rows:
@@ -136,9 +138,12 @@ def save(db, lease_id, values: dict, tenant_ids: list) -> int:
             lease_id = db.insert('Leases', values)
             db.log('insert', 'Leases', lease_id)
         else:
-            if db.get('Leases', lease_id) is None:
+            before = db.get('Leases', lease_id)
+            if before is None:
                 raise NotFound('lease')
             db.update('Leases', lease_id, values)
+            _first_term_follows(db, lease_id, before['StartDate'], values['StartDate'])
+            _contract_follows(db, lease_id, before, values)
             db.log('update', 'Leases', lease_id)
         db.execute('DELETE FROM LeaseTenants WHERE LeaseID = ?', (lease_id,))
         for position, contact_id in enumerate(tenant_ids):
@@ -148,6 +153,29 @@ def save(db, lease_id, values: dict, tenant_ids: list) -> int:
             if not values['IsOwnUse']:
                 db.update('Contacts', contact_id, {'IsTenant': 1})
     return lease_id
+
+
+def put_right(db, lease_id, column: str, day: str) -> None:
+    """Correct the start or the end of a lease and nothing else."""
+    lease = get(db, lease_id)
+    save(db, lease_id, {**{name: lease[name] for name in ('PropertyID', 'StartDate', 'EndDate', 'PaymentDay', 'IsOwnUse')}, column: day},
+         [tenant['ID'] for tenant in tenants(db, lease_id)])
+
+
+def _first_term_follows(db, lease_id, before: str, start: str) -> None:
+    """The rent agreed from the first day on is agreed from the first day on when that day is corrected."""
+    dates = [term['ValidFrom'] for term in terms(db, lease_id)]
+    if start != before and dates[:1] == [before] and all(start < later for later in dates[1:]):
+        db.execute('UPDATE LeaseTerms SET ValidFrom = ? WHERE LeaseID = ? AND ValidFrom = ?', (start, lease_id, before))
+
+
+def _contract_follows(db, lease_id, before, values: dict) -> None:
+    """The contract among the documents was filed with the dates of its lease; one that is corrected here was wrong there too."""
+    for column, name in (('PeriodFrom', 'StartDate'), ('PeriodTo', 'EndDate')):
+        if before[name] and values.get(name) not in (None, before[name]):
+            db.execute(f"UPDATE Documents SET {column} = ? WHERE {column} = ? AND ',' || DocumentTypes || ',' LIKE '%,lease,%' AND ID IN "
+                       "(SELECT DocumentID FROM DocumentLinks WHERE EntityType = 'Lease' AND EntityID = ?)",
+                       (values[name], before[name], lease_id))
 
 
 def delete(db, lease_id) -> None:
@@ -191,10 +219,28 @@ def delete_term(db, term_id) -> None:
 
 # ── what is due ──────────────────────────────────────────────────────────────
 
+def same_kind(one: str, other: str) -> bool:
+    """May a lease for one type of object follow one for the other when somebody moves?"""
+    return _KINDS.get(one) == _KINDS.get(other)
+
+
+def moves_on_last_day(db, lease) -> bool:
+    """Does the next lease of the same people start on the very day this one ends? That day belongs to the new unit
+    then: nobody pays two rents for the day of a move."""
+    if not lease['EndDate'] or lease['StartDate'] == lease['EndDate']:
+        return False
+    here = db.val('SELECT ObjectType FROM Properties WHERE ID = ?', (lease['PropertyID'],))
+    return any(same_kind(here, row['ObjectType']) for row in db.q(
+        'SELECT p.ObjectType FROM Leases n JOIN Properties p ON p.ID = n.PropertyID WHERE n.StartDate = ? AND n.ID <> ? AND n.IsOwnUse = 0 '
+        'AND EXISTS (SELECT 1 FROM LeaseTenants a JOIN LeaseTenants b ON b.ContactID = a.ContactID WHERE a.LeaseID = n.ID AND b.LeaseID = ?)',
+        (lease['EndDate'], lease['ID'], lease['ID'])))
+
+
 def due_in_month(db, lease, month_start_iso: str) -> dict:
     """What a lease owes for one calendar month: ``{cost type code: cents}``, empty when the
     lease does not touch the month. A month the lease covers only partly is charged by days: the
-    whole rent is, as the tenant works it out and transfers it, and its parts add up to that."""
+    whole rent is, as the tenant works it out and transfers it, and its parts add up to that. The day of a move
+    counts once (:func:`moves_on_last_day`)."""
     first = to_date(month_start_iso)
     last = to_date(month_end(month_start_iso))
     shared = overlap(lease['StartDate'], lease['EndDate'], first, last)
@@ -204,6 +250,8 @@ def due_in_month(db, lease, month_start_iso: str) -> dict:
     if term is None:
         return {}
     days = (shared[1] - shared[0]).days + 1
+    if lease['EndDate'] and to_date(lease['EndDate']) <= last and moves_on_last_day(db, lease):
+        days -= 1
     month_days = calendar.monthrange(first.year, first.month)[1]
     amounts = [term[column] for column, _ in COMPONENTS]
     if days != month_days and sum(amounts):

@@ -371,8 +371,9 @@ def delete_import(db, import_id) -> int:
 def _learn(db, tx: dict, rows: list) -> None:
     """Remember who a payment came from or went to, so the next one is suggested.
 
-    * A bank account that paid rent for a lease is stored with the tenant when the names
-      agree, otherwise as a rule for that lease (an authority paying for a tenant).
+    * A bank account that paid rent for a lease is stored with the tenant whose name - or whose
+      former name, a "Suchbegriff" - agrees best with the payer's. If none does, it becomes a rule for
+      that lease (an authority or a mother paying for a tenant).
     * A bank account of a supplier is stored with the supplier.
     * A transaction booked in one line becomes a learned rule: this account (or, without an
       IBAN, this name) means this cost type and property.
@@ -382,19 +383,19 @@ def _learn(db, tx: dict, rows: list) -> None:
         iban = ''
     direction = 'in' if tx['AmountCents'] > 0 else 'out'
     lease_ids = {r['LeaseID'] for r in rows if r['LeaseID']}
-    if len(lease_ids) == 1 and iban:
-        lease_id = lease_ids.pop()
-        tenant = db.one('SELECT c.* FROM LeaseTenants t JOIN Contacts c ON c.ID = t.ContactID WHERE t.LeaseID = ? '
-                        'ORDER BY t.IsPrimary DESC LIMIT 1', (lease_id,))
+    tenants = _tenants_of_all(db, lease_ids)
+    if tenants and iban:
         known = contacts.by_iban(db, iban)
-        if known is None and tenant is not None:
-            same_name = tokens(contacts.display_name(tenant)) & tokens(tx['CounterpartyName'])
-            if same_name:
-                contacts.add_iban(db, tenant['ID'], iban, tx['CounterpartyName'])
-            else:
+        payer = tokens(tx['CounterpartyName'])
+        shared = [len(payer & (tokens(contacts.display_name(tenant)) | tokens(tenant['MatchText']))) for tenant in tenants]
+        if known is None and max(shared):
+            contacts.add_iban(db, tenants[shared.index(max(shared))]['ID'], iban, tx['CounterpartyName'])
+        elif known is None or known['ID'] not in {tenant['ID'] for tenant in tenants}:
+            for lease_id in sorted(lease_ids):
+                row = next(row for row in rows if row['LeaseID'] == lease_id)
                 _upsert_rule(db, {'MatchIBAN': iban, 'Direction': direction, 'LeaseID': lease_id}, {
-                    'Name': tx['CounterpartyName'][:80], 'CostTypeID': rows[0]['CostTypeID'],
-                    'PropertyID': rows[0]['PropertyID'], 'ContactID': None})
+                    'Name': tx['CounterpartyName'][:80], 'CostTypeID': row['CostTypeID'],
+                    'PropertyID': row['PropertyID'], 'ContactID': None})
         return
     contact_ids = {r['ContactID'] for r in rows if r['ContactID']}
     if len(contact_ids) == 1 and iban and contacts.by_iban(db, iban) is None:
@@ -420,6 +421,16 @@ def _learn(db, tx: dict, rows: list) -> None:
         match = {'MatchPurpose': keyword, 'MatchIBAN': '', 'MatchName': '', 'Direction': direction, **target}
     _upsert_rule(db, match, {'Name': (tx['CounterpartyName'] or tx['Purpose'])[:80], 'LeaseID': None,
                              'ContactID': row['ContactID']})
+
+
+def _tenants_of_all(db, lease_ids: set) -> list:
+    """The contacts who are tenants in all of these leases (a move, a flat and its garage), the first tenant first."""
+    out = None
+    for lease_id in sorted(lease_ids):
+        people = db.q('SELECT c.* FROM LeaseTenants t JOIN Contacts c ON c.ID = t.ContactID WHERE t.LeaseID = ? '
+                      'ORDER BY t.IsPrimary DESC, c.ID', (lease_id,))
+        out = [person for person in (people if out is None else out) if person['ID'] in {row['ID'] for row in people}]
+    return out or []
 
 
 def _keyword_in(db, cost_type_id, purpose: str) -> str:

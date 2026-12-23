@@ -15,7 +15,7 @@ gesammelt gebucht werden.
 
 | Quelle | Wann | Punkte |
 |---|---|---|
-| **Mietvertrag** | Geld von oder an einen Mieter | Bankverbindung des Mieters 55, Konto, von dem schon für den Vertrag gezahlt wurde 50, Name des Mieters als Gegenseite 40 (im Verwendungszweck 20), Vertragskennung im Zweck 20, Kürzel der Einheit 10, Betrag gleich Sollmiete 40, Wort „Miete“ 5 |
+| **Mietvertrag** | Geld von oder an einen Mieter | *Wessen Zahlung:* mit einem Dokument des Vertrags verknüpft 60, Bankverbindung eines Mieters 55, Konto, von dem schon für ihn gezahlt wurde 50, nur das Konto anderer offener Zahlungen, die ihn nennen, 45 (nie sicher), Name eines der Mieter als Gegenseite 40 (im Verwendungszweck 20, mit Vorname 30; dazu 10, wenn der Zahler so mit Vornamen heißt), Vertragskennung im Zweck 20, Kürzel der Einheit 10. *Wofür:* Betrag gleich Sollmiete 40, Sollmiete und eine bekannte Rate 40 bis 44, Wort „Miete“ 5 |
 | **Beleg** | Eine Rechnung (Gruppe „Rechnungen und Zahlungsbelege“) mit gleichem Betrag, die noch keine Zahlung hat und nicht „nur abgelegt“ ist | Betrag 40, Belegnummer im Verwendungszweck 35, IBAN des Belegs 25, Name des Ausstellers 15, Zahlung bis 60 Tage nach dem Beleg 10. Der Betrag allein reicht nie |
 | **Umbuchung** | Gegenkonto ist ein eigenes Konto | 92 |
 | **Regel** | Von Hand angelegte oder gelernte Regel | IBAN 85, Name 70, Verwendungszweck 70; dazu bis 10 für die Zahl der Bestätigungen, 10 für eine Regel von Hand |
@@ -23,10 +23,12 @@ gesammelt gebucht werden.
 
 ### Schutz vor falscher Sicherheit
 
-- **Abweichender Betrag:** Ein Mietvorschlag, dessen Betrag nicht der Sollmiete entspricht, ist nie sicher
-  (Teilzahlung, geänderte Miete, eine Rate der Kaution oder eine Nachzahlung, die mitkommt, anderer Vertrag
-  desselben Mieters). Gebucht wird er trotzdem als Miete, nur eben nach einem Blick. Wer dauerhaft anders zahlt
-  als vereinbart, bekommt mit einer neuen Miethöhe im Vertrag wieder sichere Vorschläge.
+- **Jeder Cent muss erklärt sein:** Ein Mietvorschlag ist nur sicher, wenn der Betrag die Sollmiete ist oder sie
+  und ein Rest, der so schon einmal gebucht wurde (die Rate der Kaution, die Rate eines Rückstands), den der Zweck
+  mit seinem Betrag nennt oder der die Kaution genau vollständig macht. Alles andere – eine Teilzahlung, eine
+  geänderte Miete, die erste Rate, eine ganze Miete im Monat eines Umzugs – wird vorgeschlagen und wartet auf einen
+  Blick. Wer dauerhaft anders zahlt als vereinbart, bekommt mit einer neuen Miethöhe im Vertrag wieder sichere
+  Vorschläge.
 - **Mehrere Verträge:** Passen zwei Mietverträge ähnlich gut, ist keiner sicher. Verglichen wird vor der
   Kappung bei 99, damit der passende Betrag Wohnung und Garage derselben Mieterin trennt.
 - **Mieter gleichen Namens:** Nennt die Gegenseite einen von ihnen mit Vor- und Nachnamen, ist nur er gemeint, auch
@@ -70,21 +72,59 @@ Garagen zum selben Preis), entscheidet der Nutzer.
 **Rücklastschrift:** Kommt eine Lastschrift zurück („Rücklastschrift“, „Lastschriftrückgabe“, „mangels Deckung“ …),
 wird die Miete ihres Monats mit umgekehrtem Vorzeichen vorgeschlagen. Der Monat ist danach wieder offen.
 
-**Kaution:** Steht „Kaution“ im Zweck, wird als Kaution vorgeschlagen; steht „Miete“ dabei, nie als sicher und zuerst
-aufgeteilt in Sollmiete und Rest. Zahlt ein Mieter mehr als die Sollmiete
-und ist von der Kaution des Vertrags noch etwas nicht gebucht, steht unter dem Vorschlag „Miete“ ein zweiter:
-Sollmiete als Miete, der Rest als Rate der Kaution. Er steht an zweiter Stelle, weil ein Mehrbetrag ebenso oft
-ein nachgeholter Monat ist und die Kaution eines Vertrags, der älter ist als der Bestand, hier nie gebucht wurde.
-
 Bei „Nachzahlung“, „Abrechnung“ oder „Guthaben“ im Zweck wird das Ergebnis der Nebenkostenabrechnung
-vorgeschlagen.
+vorgeschlagen; „Mietnachzahlung“, „Rückstand“ und „Mietschuld“ meinen eine alte Miete.
+
+### Die Zahlungen eines Mieters hängen zusammen (`tenancies.py`, `tenant_payments.py`)
+
+Wofür eine Zahlung ist, sagt oft erst, was davor kam. Zuerst wird gefragt, wessen Zahlung es ist – einer von mehreren
+Mietern genügt, und ein früherer Name unter „Suchbegriffe“ zählt wie der heutige –, dann, wofür:
+
+- **Verträge, die aufeinander folgen** (`tenancies.moves`): Endet ein Vertrag ungefähr dann, wenn der nächste derselben
+  Mieter beginnt (höchstens 92 Tage Lücke, 62 Tage Überschneidung), ist das ein Umzug oder ein neuer Vertrag für
+  dieselbe Wohnung. Rückstand und Kaution laufen dann weiter. Was auf die Kaution der alten Wohnung gezahlt ist, zählt
+  für die neue, ohne dass jemand umbucht; auch richtig ist, sie zurückzuzahlen und neu zu verlangen. Eine Garage folgt
+  keiner Wohnung, und trennen sich Mitbewohner, folgt auf ihren Vertrag keiner.
+- **Der Monat eines Umzugs** gehört nach Tagen beiden Wohnungen, der Umzugstag nur der neuen. Kaum jemand rechnet das
+  aus: Auch die ganze alte oder die ganze neue Miete wird erkannt und verteilt, aber nie als sicher.
+- **Was über die Miete hinausgeht**, ist eine Rate der Kaution, ein Stück eines Rückstands, das Ergebnis einer
+  Abrechnung oder die nächste Miete. Es zählt, was der Zweck nennt, soweit das Konto der Mieter es hergibt: Eine Rate
+  ist nie höher als der Teil der Kaution, der noch offen ist, und ein Rückstand gehört zum ältesten Monat, in dem so
+  viel fehlt. Schreibt jemand aus Gewohnheit „Kaution“, obwohl sie vollständig ist, bleibt ein Rückstand, wenn der
+  Betrag zu ihm passt. Nennt der Zweck nichts, zählt, als was derselbe Betrag schon einmal gebucht wurde.
+- **„Kaution“ allein im Zweck** meint den ganzen Betrag, aber nicht als sicher, wenn so viel nicht mehr offen ist oder
+  wenn er auch eine Miete mit einer Rate sein kann. „Letzte Rate“, obwohl danach noch etwas fehlt, wird gemeldet: Dann
+  ist eine Zahlung ausgeblieben oder nicht importiert.
+
+**Mehrere offene Zahlungen** (`suggest.plan`) werden durchgerechnet, als wären die übrigen so gebucht wie vorgeschlagen:
+zuerst alle, die genau die Miete ihres Monats sind, dann der Rest nach dem Tag. Darum sagen die Liste, die einzelne
+Kontobewegung, der Mietvertrag und sein Dokument dasselbe. Was auf einem unsicheren Vorschlag beruht, ist selbst nicht
+sicher; ist der eine gebucht, werden es auch die anderen. Gerechnet wird mit den ältesten 200 Zahlungen derselben
+Mieter und rund 600 je Seite; darüber hinaus gilt nur noch die einfache Miete eines Monats als sicher.
+
+`suggest.book_planned` bucht genau, was gezeigt wurde: Das Formular trägt je Zahlung ein Zeichen der gezeigten
+Aufteilung (`Suggestion.mark`). Passt eines nicht mehr, wird nichts gebucht.
+
+### Daten, die kaum stimmen können (`lease_dates.py`)
+
+Ein falsches Jahr im Mietbeginn ist schnell getippt und verschiebt alles: Sollmieten, Umzug und Kaution passen zu keiner
+Zahlung mehr. Die App fragt nach, wenn
+
+- der Mietbeginn mehr als einen Monat vor dem Datum des Mietvertrags liegt oder nur mit einem anderen Jahr dazu passt,
+- zwei Verträge derselben Mieter nur mit einem anderen Jahr aneinander anschließen und nicht für beide Miete kommt.
+
+Als Datum des Vertrags zählt, was über den Unterschriften gelesen oder von Hand eingetragen wurde. Ein Datum aus dem
+Dateinamen kann das des Scans sein: Dann fällt nur ein Unterschied von genau einem Jahr auf (sieben Tage Spielraum). Der
+Tag des Uploads sagt nichts. Geändert wird nichts von selbst: Ein Knopf übernimmt das vorgeschlagene Datum, der andere
+sagt „stimmt so“; danach wird erst wieder gefragt, wenn sich eines der Daten ändert.
 
 ### Lernen (`banking._learn`)
 
 Beim Buchen mit „Zuordnung merken“:
 
-- Zahlt ein Konto Miete für einen Vertrag und passt der Name zum Mieter, wird die IBAN beim Mieter gespeichert.
-  Passt er nicht (ein Amt zahlt für den Mieter), entsteht eine Regel für diesen Vertrag.
+- Zahlt ein Konto Miete, wird die IBAN bei dem Mieter gespeichert, dessen Name am besten passt; ein Vorname oder ein
+  Suchbegriff genügt. Passt keiner (ein Amt zahlt), entsteht eine Regel für diesen Vertrag, die auch nach einem Umzug
+  gilt.
 - Trägt die Buchung einen Kontakt, wird die IBAN beim Kontakt gespeichert.
 - Eine Buchung in einer Zeile wird zur gelernten Regel: dieses Konto (ohne IBAN: dieser Name, ohne beides: das
   Stichwort im Verwendungszweck) bedeutet diese Kostenart und dieses Objekt. Jede weitere Bestätigung erhöht
@@ -209,8 +249,9 @@ wird das Modell unter *Einstellungen* (Endpunkt und Modellname); gelesen wird es
   und buchen“ bucht eine offene Bewegung mit Kostenart, Objekt, Zeitraum und Lohnanteil der Rechnung. Umgekehrt
   erscheint die Rechnung an der Kontobewegung als Vorschlag.
 - *Gleicher Empfänger* bei anderem Betrag (`movements_for`, `documents_for`): Bankverbindung, Nummer im
-  Verwendungszweck oder Name, bei einem Mietvertrag die seiner Mieter. Das sind Abschläge und laufende Zahlungen; sie
-  stehen mit dem Grund da, ohne Bewertung.
+  Verwendungszweck oder Name. Das sind Abschläge und laufende Zahlungen; sie stehen mit dem Grund da, ohne Bewertung.
+  Zu einem Mietvertrag passt, was auf ihn gebucht ist oder dafür vorgeschlagen wird; solange er noch nicht angelegt
+  ist, was seine Mieter zahlen.
   - Der **Name** passt, wenn einer den anderen ganz enthält („Grünwerk GmbH“ und „Gartenbau Grünwerk“). Ein einzelnes
     gemeinsames Wort ist oft nur der Ort: Stadt, Stadtwerke und Jobcenter einer Stadt sind drei Empfänger. Haben zwei
     Kontakte denselben Nachnamen, muss auch der Vorname dastehen.
@@ -224,7 +265,9 @@ Zeitraum und Lohnanteil der Rechnung bekommt die eine Zahlung mit ihrem Betrag. 
 teilen sie sich den Lohnanteil, und den Zeitraum, wenn er in einem Jahr liegt. Abschläge bekommen keines von beiden:
 Nichts sagt, für welchen Teil des Zeitraums sie sind, und ohne Zeitraum zählt eine Buchung am Tag der Zahlung.
 
-Ein Mietvertrag bucht nie: Mieten brauchen ihren Monat und werden an der Kontobewegung gebucht.
+Ein Mietvertrag bucht nie: Mieten brauchen ihren Monat und werden unter „Zahlungen der Mieter“ oder an der Kontobewegung
+gebucht. Was auf ein Mietverhältnis gebucht ist, gehört auch ohne Verknüpfung zu seinem Papier (`rents_of`,
+`contracts_of`).
 
 ## Messlatte
 
@@ -243,7 +286,12 @@ ihrem hochgeladenen Vertrag, jeder anders geschrieben (Tabelle, Sätze ohne Cent
 vorbelegte Formular zeigt, muss stimmen.
 
 `tests/test_oddities.py` spielt die Sonderfälle durch (`uimmo/demo/oddities.py`): gleiche Namen, fremde Zahler,
-Raten, Rückgaben, Abschläge mit einer Rechnung über zwei Jahre. Jeder Fall sagt, welcher Vorschlag richtig ist und ob er sicher sein darf.
+Raten, Rückgaben, Abschläge mit einer Rechnung über zwei Jahre, einen Umzug im Haus. Jeder Fall sagt, welcher Vorschlag
+richtig ist und ob er sicher sein darf.
+
+`tests/test_moving_house.py` rechnet die Geschichte eines Mietverhältnisses durch: Umzug in eine billigere Wohnung,
+Kaution in Raten, eine ausgefallene Miete, die in kleinen Beträgen nachkommt, ein Konto auf einen früheren Namen. Jede
+Zahlung muss so aufgeteilt sein, wie sie gemeint ist, einzeln gebucht wie alle auf einmal.
 
 Die Demodaten sind sauberer als echte Auszüge. Die Zahlen zeigen, dass die Mechanik trägt, nicht, wie hoch die
 Quote im eigenen Bestand sein wird.

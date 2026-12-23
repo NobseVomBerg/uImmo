@@ -94,6 +94,11 @@ def documents(req, entity_type: str, entity_id: int, back: str) -> Safe:
                               'Dokumente hierher ziehen oder klicken'))
     parts.append(layout.table(['Datum', 'Typ', 'Beschreibung', ''], lines, cls='plainTable',
                               empty='Noch keine Dokumente.'))
+    through = receipts.contracts_of(req.db, entity_type, entity_id) if entity_type in ('Transaction', 'Booking') else []
+    if through:
+        links = [[', '] * bool(place) + [tag('a', doc['Description'] or doc['OriginalName'], href=f"/documents?id={doc['ID']}&year=all")]
+                 for place, doc in enumerate(through)]
+        parts.append(tag('p', t('Über den Mietvertrag gehört dazu'), ': ', links, cls='hint'))
     return layout.box(parts, title='Dokumente', id='documents')
 
 

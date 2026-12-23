@@ -24,7 +24,7 @@ from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..receipts.contract import WAITING
 from ..util import clean_iban, fmt_date, fmt_iban, matching, valid_iban
-from . import blocks, forms, layout
+from . import blocks, forms, layout, pages_tenancies
 from .html import Safe, join, tag
 from .http import MAX_UPLOAD_BYTES, Request, download, json, redirect, route
 
@@ -361,8 +361,8 @@ def _payments_box(req: Request, doc, paid: list) -> Safe:
     is_rest = any(abs(p['AmountCents']) == amount for p in paid)
     settled = bool(paid) and (is_rest or abs(total) == amount)
     parts, buttons = [], []
-    of_lease = [entry for entry in receipts.rents_of(db, doc) if entry[1]]
-    for lease_id, count, rents in of_lease:
+    stories = pages_tenancies.stories_of(db, doc)
+    for lease_id, count, rents in [entry for entry in receipts.rents_of(db, doc) if entry[1]]:
         said = t('1 Buchung') if count == 1 else t('{count} Buchungen').format(count=count)
         parts.append(tag('p', t('Über den Mietvertrag gehören schon dazu: '),
                          tag('a', f'{said}, {t("zusammen")} {money.fmt(rents)}',
@@ -378,14 +378,16 @@ def _payments_box(req: Request, doc, paid: list) -> Safe:
         if group == 'bill' and doc['AmountCents'] is not None and abs(total) != amount:
             parts.append(layout.hint(f"{t('Laut Dokument zu zahlen')}: {money.fmt(doc['AmountCents'])}"
                                      + (f". {t('Diese Zahlung ist dabei.')}" if len(paid) > 1 and is_rest else '')))
-    elif not parts:
+    waiting = [story for story in stories if story.rows]
+    parts += [tag('p', t('Von diesen Mietern'), ': ', tag('strong', story.said)) for story in waiting]
+    if not parts:
         parts.append(layout.hint(t('Noch keine Kontobewegung zugeordnet.')))
     if doc['IsFiledOnly'] and group == 'bill':
         parts.append(tag('p', t('Nur abgelegt: Diese Rechnung wartet auf keine Kontobewegung.')))
         if write:
             buttons.append(layout.post_button('Wieder erwarten', '/documents/file-only',
                                               {'document': doc['ID'], 'on': '0', 'back': back}))
-    elif group != 'file':
+    elif group != 'file' and not stories:
         matches = receipts.matching_transactions(db, doc) if group == 'bill' and not settled else []
         others = len(set(receipts.movements_for(db, doc)) - {m['tx']['ID'] for m in matches})
         if matches:
@@ -393,15 +395,16 @@ def _payments_box(req: Request, doc, paid: list) -> Safe:
                       layout.table(['Datum', 'Kontobewegung', ('Betrag', 'num'), 'Übereinstimmung', ''],
                                    [_match_line(req, doc, m, back) for m in matches], cls='plainTable')]
         # a bill for a year may have its rest and still miss the instalments; one without a period is done with its payment
-        if others and not of_lease and (not settled or doc['PeriodTo']):
+        if others and (not settled or doc['PeriodTo']):
             said = (t('Eine Kontobewegung passt') if others == 1 else t('{count} Kontobewegungen passen')) if not paid and not matches \
                 else t('Eine weitere Kontobewegung passt') if others == 1 else t('{count} weitere Kontobewegungen passen')
             parts.append(layout.hint(f"{said.format(count=others)} {t('nach Bankverbindung, Nummer oder Name.')}"))
     if write:
-        buttons.insert(0, layout.link_button('Kontobewegungen zuordnen', address, small=True))
+        buttons.insert(0, layout.link_button('Kontobewegungen zuordnen', address, 'gray' if waiting else 'blue', small=True))
         if group == 'bill' and not paid and doc['AmountCents']:
             buttons.append(layout.post_button('Bar bezahlt: buchen', '/documents/cash', {'id': doc['ID'], 'back': back},
                                               title=t('Eine Buchung ohne Konto anlegen, mit den Angaben dieses Dokuments')))
+    buttons = [pages_tenancies.open_link(req, story) for story in waiting] + buttons
     return layout.box(parts, tag('div', buttons, cls='rowWithObjects') if buttons else None, title='Kontobewegungen', id='payments')
 
 

@@ -402,6 +402,12 @@ class Steps:
             raise WalkError(f'{page.url}: Keine Zeile zum Ankreuzen sagt „{missing[0]}“, sondern {[text for _, text in rows][:20]}.')
         return [value for value, text in rows if not words or any(word in text for word in words)]
 
+    @staticmethod
+    def ticked(page: Page, name: str) -> list:
+        """The boxes of a list that are ticked already."""
+        found = re.findall(rf'<input type="checkbox" name="{name}" value="(\d+)"([^>]*)>', page.text)
+        return [int(value) for value, more in found if ' checked' in more]
+
     def put_payments(self, key: str, *words, book: bool = False) -> Page:
         """Put payments to a document in one go: from its page to the list, tick, press one button. ``words``: which rows,
         otherwise all that fit. ``book``: book the open ones as well."""

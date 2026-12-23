@@ -17,7 +17,7 @@ from ..choices import TRANSACTION_STATUS, document_group
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..util import fmt_date
-from . import blocks, forms, layout
+from . import blocks, forms, layout, pages_tenancies
 from .html import Safe, join, tag
 from .http import Request, redirect, route
 from .pages_documents import listed_documents, status_pills, type_filter
@@ -115,16 +115,19 @@ def _movements_page(req: Request, doc: dict, ticked=(), book: dict = None, statu
             controls += _booking_controls(db, doc, book or receipts.booked_as(db, doc))
         form = tag('form', forms.hidden(document=doc['ID'], back=req.url()), tag('div', controls, cls='rowWithObjects pickBar'),
                    table, method='post', action='/documents/movements/link')
-    left = [_cut(shown, len(listed)), form]
+    left, stories = [_cut(shown, len(listed)), form], pages_tenancies.stories_of(db, doc)
     right = [layout.box(_facts([
         ('Dokument', _name(doc)), ('Typ', blocks.document_types_text(doc['DocumentTypes'])), ('Datum', fmt_date(doc['DocumentDate'])),
         ('Betrag', money.fmt(doc['AmountCents'])), ('Nummer', doc['InvoiceNumber']), ('Aussteller', doc['CounterpartyName']),
         ('Zeitraum', ' – '.join(fmt_date(day) for day in (doc['PeriodFrom'], doc['PeriodTo']) if day)),
         ('Schon zugeordnet', str(len(linked)) if linked else '')]),
-        layout.hint(t('Eine Rechnung kann mehrere Zahlungen haben: die Abschläge und den Rest am Ende. Zu einem Vertrag '
+        layout.hint(t('Was auf den Mietvertrag gebucht ist, gehört von selbst dazu. Verknüpfen ist nur für Zahlungen nötig, die anders '
+                      'gebucht sind.') if stories else
+                    t('Eine Rechnung kann mehrere Zahlungen haben: die Abschläge und den Rest am Ende. Zu einem Vertrag '
                       'gehören alle Zahlungen, die auf ihn geleistet werden.')),
         layout.link_button('Zum Dokument', f"/documents?id={doc['ID']}&year=all#payments", 'gray', small=True),
         title='Kontobewegungen zuordnen'), blocks.preview(doc)]
+    right[:0] = [pages_tenancies.open_box(req, story) for story in stories]
     account_form = tag('form', [tag('input', type='hidden', name=n, value=v[-1]) for n, v in req.query.items() if n != 'account'],
                        tag('select', [tag('option', t('alle Konten'), value='')] + [
                            tag('option', label, value=key, selected=key == account) for key, label in accounts],

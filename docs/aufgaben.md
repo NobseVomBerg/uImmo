@@ -31,6 +31,9 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Mahnwesen: Mahnstufen und Schreiben aus dem Mieterkonto.
 - Mieterhöhung: Staffel und Index, Schreiben, Fristen.
 - Kautionsabrechnung beim Auszug; Kautionskonto je Mieter mit Zinsen.
+- Dass ein Vertrag auf einen anderen folgt (Umzug im Haus), erkennt die App an Mietern und Daten. Von Hand verbinden
+  oder trennen lassen sich zwei Verträge nicht.
+- Eine Ratenzahlung (Kaution, Mietschuld) wird nicht vereinbart, nur erkannt: Bleibt eine Rate aus, sagt es niemand.
 - Übergabeprotokoll, Serienbriefe, Wiedervorlagen und Fristen (Abrechnungsfrist, Vertragsende).
 - Jahresübersicht je Objekt für die Anlage V (Einnahmen, Werbungskosten nach Gruppen). Die Summen je Kostenart
   im Journal sind der Anfang.
@@ -39,8 +42,8 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 
 - Eine Rechnung mit zwei Kostenarten (Wasser und Abwasser) wird als eine Kostenart vorgeschlagen; geteilt wird
   von Hand. Die Posten der Rechnung zu lesen, würde den Vorschlag fertig machen.
-- Die Liste der Kontobewegungen rechnet für jede offene Zeile einen Vorschlag. Bei einigen hundert offenen
-  Zeilen wird die Seite langsam; ein Zwischenspeicher oder Blättern fehlt.
+- Die Liste der Kontobewegungen rechnet für jede offene Zeile einen Vorschlag. Mit 60 Wohnungen und fünf ungebuchten
+  Jahren dauert das auf dem Entwicklungsrechner eine gute halbe Sekunde je Seite; ein Blättern fehlt.
 
 - Online-Banking über FinTS. Voraussetzung ist eine Registrierung des Produkts bei der Deutschen
   Kreditwirtschaft; die Zugangsdaten dürfen nicht im Klartext gespeichert werden.
@@ -107,13 +110,17 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 
 ## Bekannte Grenzen der Vorschläge
 
-- Die Punktwerte in `suggest.py` sind gesetzt, nicht gemessen. Die Demo zeigt, dass die Mechanik trägt; echte
-  Auszüge werden zeigen, wo nachzujustieren ist. Messlatte bleibt: kein sicherer Vorschlag darf falsch sein.
+- Die Punktwerte in `suggest.py` und `tenant_payments.py` sind gesetzt, nicht gemessen. Die Demo zeigt, dass die
+  Mechanik trägt; echte Auszüge werden zeigen, wo nachzujustieren ist. Messlatte bleibt: kein sicherer Vorschlag darf
+  falsch sein.
 - Ein Vermieter mit mehreren Objekten und einem Lieferanten, der im Verwendungszweck kein Objekt nennt,
   bekommt nach der ersten Buchung eine sichere Regel für das zuerst gebuchte Objekt. Erst die zweite, abweichende
   Buchung macht die Regeln mehrdeutig und damit unsicher.
 - Sammelüberweisungen (eine Zahlung für mehrere Rechnungen oder mehrere Mieter) werden nicht erkannt; nur mehrere
   Verträge desselben Mieters.
-- Zwei oder mehr Monatsmieten in einer Zahlung und eine Jahrespacht werden als abweichender Betrag vorgeschlagen;
+- Zahlt ein Mieter unter einem früheren Namen, der nicht unter „Suchbegriffe“ steht, sind die Vorschläge nicht sicher,
+  bis eine seiner Zahlungen gebucht ist; danach kennt die App das Konto.
+- Bei den Daten eines Mietvertrags fällt nur ein falsches Jahr auf, kein falscher Monat.
+- Drei oder mehr Monatsmieten in einer Zahlung und eine Jahrespacht werden als abweichender Betrag vorgeschlagen;
   den Zeitraum über mehrere Monate trägt der Nutzer ein. Eine Miethöhe, die jährlich fällig ist, gibt es nicht: Bis
   zur Zahlung zeigt die Übersicht einen Rückstand.

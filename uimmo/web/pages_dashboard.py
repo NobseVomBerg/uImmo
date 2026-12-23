@@ -4,7 +4,7 @@
 """Page *Übersicht*: what needs attention, and the figures of the chosen period."""
 import datetime
 
-from .. import banking, files, leases, money, properties, receipts
+from .. import banking, files, lease_dates, leases, money, properties, receipts
 from ..billing import settlement
 from ..choices import COST_GROUPS
 from ..i18n import t
@@ -27,6 +27,9 @@ def _todo_box(req: Request) -> object:
         (loose, 'Rechnungen ohne Kontobewegung', '/documents?status=unbooked&year=all'),
         (len(contracts), 'Mietverträge hochgeladen, aber noch nicht angelegt', '/leases'),
     ]
+    odd = len(lease_dates.questions(db))
+    if odd:
+        rows.append((odd, 'Mietverträge mit einem fraglichen Datum', '/leases?year=all'))
     lines = [layout.row([(tag('span', str(count), cls='kpi'), 'num'), tag('a', t(label), href=href)],
                         cls='row-open' if count else 'row-ok') for count, label, href in rows]
     return layout.box(layout.table(['', ''], lines, cls='plainTable'), title='Zu erledigen')

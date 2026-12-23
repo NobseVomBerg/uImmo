@@ -18,7 +18,7 @@ from ..choices import COST_KINDS, TRANSACTION_STATUS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..util import clean_iban, fmt_date, fmt_iban, to_date, valid_iban
-from . import blocks, forms, layout
+from . import blocks, forms, layout, pages_tenancies
 from .html import Safe, join, tag
 from .http import MAX_UPLOAD_BYTES, Request, redirect, route
 from .http import json as json_response
@@ -158,7 +158,16 @@ def _line_fields(line) -> Safe:
                         labor=money.form_value(line['LaborCents']) if line.get('LaborCents') else '')
 
 
-def _suggestions_box(req: Request, tx, found: list) -> Safe:
+def _others_of_these_tenants(req: Request, ctx: suggest.Context, found: list):
+    """What tenants pay is best looked at together with everything else they have paid: the way there."""
+    best = next((item for item in found if item.kind == 'lease'), None)
+    story = pages_tenancies.Story(req.db, best.lines[0]['LeaseID'], ctx) if best else None
+    if story is None or len(story.rows) < 2:
+        return None
+    return tag('div', tag('span', t('Von diesen Mietern'), ': ', story.said), pages_tenancies.open_link(req, story), cls='rowWithObjects')
+
+
+def _suggestions_box(req: Request, tx, found: list, ctx: suggest.Context) -> Safe:
     if not found:
         return layout.box(layout.hint(t('Zu dieser Kontobewegung gibt es keinen Vorschlag. Bitte unten von Hand buchen; '
                                         'die Zuordnung wird für das nächste Mal gemerkt.')), title='Vorschläge')
@@ -177,7 +186,7 @@ def _suggestions_box(req: Request, tx, found: list) -> Safe:
                          layout.table(['Kostenart', 'Objekt', 'Zeitraum', ('Betrag', 'num')], lines, cls='plainTable'),
                          tag('div', actions, cls='rowWithObjects'),
                          cls='suggestion safe' if item.safe else 'suggestion'))
-    return layout.box(cards, title='Vorschläge')
+    return layout.box(cards, _others_of_these_tenants(req, ctx, found), title='Vorschläge')
 
 
 def _editor_box(req: Request, tx, lines: list) -> Safe:
@@ -265,7 +274,8 @@ def _transactions_page(req: Request, selected=None, typed: list = None, http_sta
                             layout.link_button('Bisherige Importe', '/transactions/import', 'gray', small=True),
                             title='Kontobewegung')]
     else:
-        found = suggest.suggest(db, tx) if tx['Status'] == 'open' else []
+        ctx = suggest.Context(db) if tx['Status'] == 'open' else None
+        found = suggest.suggest(db, tx, ctx) if ctx else []
         lines = banking.bookings_of(db, tx['ID'])
         chosen = next((s for s in found if s.key == req.q('use')), None)
         if chosen:
@@ -276,7 +286,7 @@ def _transactions_page(req: Request, selected=None, typed: list = None, http_sta
         lines = typed or lines
         right = [_details_box(req, tx)]
         if tx['Status'] == 'open':
-            right.append(_suggestions_box(req, tx, found))
+            right.append(_suggestions_box(req, tx, found, ctx))
         if tx['Status'] != 'ignored':
             right.append(_editor_box(req, tx, lines))
         right += _documents_boxes(req, 'Transaction', tx['ID'])

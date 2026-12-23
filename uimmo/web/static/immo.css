@@ -123,6 +123,11 @@ a.pill					{ display: inline-block; padding: 1px 7px; border: 1px solid var(--bo
 /* Names come from outside (statements, file names): a long one breaks instead of pushing the columns after it out of sight. */
 .listTable:not(.compact) td a, .plainTable td a	{ overflow-wrap: anywhere; }
 .pickList td:last-child	{ min-width: 6.5em; }
+/* Three texts in a row: as wide as the window allows without pushing ✏️ out of sight. */
+.splitList td:nth-child(3)	{ min-width: clamp(9em, 22vw - 120px, 14em); }		/* who paid and for what */
+.splitList td:nth-child(5)	{ min-width: clamp(11em, 22vw - 90px, 16em); }		/* the lines it would be booked as */
+.splitList td:nth-child(6)	{ min-width: clamp(9em, 22vw - 120px, 13em); }		/* why */
+.splitList td:last-child	{ min-width: 0; }
 tr.selected, tr.selected:hover	{ background: var(--rowSel); }
 tr.clickable, tr[data-pick]	{ cursor: pointer; }
 a.rowLink:link, a.rowLink:visited	{ color: inherit; }

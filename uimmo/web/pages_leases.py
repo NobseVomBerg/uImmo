@@ -8,13 +8,13 @@ beside the form then, and under each field what it says.
 """
 import datetime
 
-from .. import contacts, files, leases, money, properties, receipts
+from .. import contacts, files, lease_dates, leases, money, properties, receipts
 from ..choices import SALUTATIONS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..receipts.contract import COLUMNS
 from ..util import MONTH_NAMES, fmt_date, to_date
-from . import blocks, forms, layout
+from . import blocks, forms, layout, pages_tenancies
 from .html import join, tag
 from .http import Request, redirect, route
 
@@ -73,7 +73,8 @@ def _status(lease, today: str):
     return layout.badge(t('aktiv'), 'green')
 
 
-def _list(req: Request, selected):
+def _list(req: Request, selected, odd: dict):
+    """``odd``: the leases with a date that can hardly be right (``lease_dates.questions``)."""
     today = datetime.date.today().isoformat()
     selected_property = req.property_filter()
     scope = properties.scope_ids(req.db, selected_property) if selected_property else None
@@ -90,7 +91,8 @@ def _list(req: Request, selected):
         rows.append(layout.row([
             lease['Abbreviation'], leases.who(lease), (fmt_date(lease['StartDate']), 'nowrap'),
             (fmt_date(lease['EndDate']) or t('laufend'), 'nowrap'),
-            (money.fmt(leases.total_of(term)) if term else '', 'num'), _status(lease, today),
+            (money.fmt(leases.total_of(term)) if term else '', 'num'),
+            [_status(lease, today), [' ', layout.badge(t('Datum prüfen'), 'orange')] if lease['ID'] in odd else None],
             layout.edit_icon(f"/leases?id={lease['ID']}")], f"/leases?id={lease['ID']}", lease['ID'] == selected))
     return layout.table(['Einheit', 'Mieter', 'Beginn', 'Ende', ('Miete gesamt', 'num'), 'Status', ''], rows,
                         empty='Keine Mietverträge im gewählten Zeitraum.', sorting=order)
@@ -122,7 +124,8 @@ def _terms_box(req: Request, lease):
 
 def _account_box(req: Request, lease):
     period = req.period()
-    year = int(period[0][:4]) if period else datetime.date.today().year
+    today, last = datetime.date.today().isoformat(), lease['EndDate'] or '9999'
+    year = int((period[0] if period else min(max(today, lease['StartDate']), last))[:4])     # of all years the latest of the lease
     lines, due, paid = [], 0, 0
     for row in leases.account(req.db, lease, year):
         month = to_date(row['Month'])
@@ -136,8 +139,10 @@ def _account_box(req: Request, lease):
     if lines:
         lines.append(layout.row([t('Summe'), (money.fmt(due), 'num'), (money.fmt(paid), 'num'),
                                  (money.fmt(paid - due), 'num')], cls='sum'))
+    moves = (lease['EndDate'] or '')[:4] == str(year) and leases.moves_on_last_day(req.db, lease)
     return layout.box(layout.table(['Monat', ('Soll', 'num'), ('Ist', 'num'), ('Differenz', 'num')], lines,
                                    cls='plainTable', empty='In diesem Jahr ist nichts fällig und nichts gebucht.'),
+                      layout.hint(f"{t('Der Umzugstag')} {fmt_date(lease['EndDate'])} {t('zählt schon für die neue Wohnung.')}") if moves else None,
                       layout.link_button('Buchungen zum Vertrag', f"/transactions/journal?lease={lease['ID']}", 'gray', small=True),
                       title=f"{t('Mieterkonto')} {year}")
 
@@ -241,10 +246,16 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
         else:
             values = {'PaymentDay': 3, 'Persons': 1, **(_drafted(draft) if draft else {'PropertyID': place})}
     head, below, buttons = [], {}, []
+    story = pages_tenancies.Story(db, lease['ID']) if lease else None
+    if story:
+        head = pages_tenancies.moves_line(story)
     if draft:
         linked = [leases.get(db, lease_id) for lease_id in receipts.leases_of(db, doc['ID'])]
         head = _head_from_document(doc, draft, linked, db)
         below = _read_below(db, draft.reading, values) if draft.reading else {}
+        doubt = pages_tenancies.start_hint(doc, values.get('StartDate')) if receipts.is_contract(doc) else None
+        if doubt:
+            below['StartDate'] = join([doubt, ' ', below.get('StartDate')])
         if linked:
             draft.leases = []
     if layout.need_write(req):
@@ -262,7 +273,8 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                tag('div', buttons, cls='rowWithObjects'),
                forms.render(_fields(db, lease is None), values, errors, below=below),
                method='post', action='/leases/save')
-    left = [blocks.waiting_contracts(req, without=doc['ID'] if doc else None), _list(req, selected)]
+    odd = lease_dates.questions(db)
+    left = [blocks.waiting_contracts(req, without=doc['ID'] if doc else None), _list(req, selected, odd)]
     right = [layout.box(form)]
     if doc:
         left.insert(0, blocks.preview(doc))
@@ -271,7 +283,9 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
         right.insert(0, _upload_box(req))
     if lease:
         back = f"/leases?id={lease['ID']}"
-        right += [_terms_box(req, lease), _account_box(req, lease),
+        right[:0] = [pages_tenancies.date_box(req, odd[lease['ID']], back) if lease['ID'] in odd else None,
+                     pages_tenancies.open_box(req, story)]
+        right += [_terms_box(req, lease), _account_box(req, lease), pages_tenancies.deposit_box(story, story.lease),
                   blocks.documents(req, 'Lease', lease['ID'], back), blocks.pictures(req, 'Lease', lease['ID'], back)]
     menu2 = join([layout.property_select(req), tag('span', cls='spacer'),
                   layout.link_button('Neuer Mietvertrag', '/leases?new=1', small=True)])
@@ -335,6 +349,8 @@ def save(req: Request):
                 said.append(t('Das Dokument ist mit dem Vertrag verknüpft.'))
             if added:
                 said.append(f"{t('Neu unter „Kontakte“')}: {' / '.join(added)}.")
+            if saved in lease_dates.questions(req.db):
+                said.append(t('Bitte noch ein Datum prüfen.'))
             req.flash(' '.join(said))
             return redirect(f'/leases?id={saved}')
     req.flash(forms.first_error(errors, fields), 'error')

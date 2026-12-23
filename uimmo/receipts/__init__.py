@@ -27,12 +27,12 @@ from ..util import fold, now, tokens
 from . import isolated, lease, model, rules, statement, text
 from .contract import (file_only, finish_lease, is_contract, lease_documents, lease_draft, lease_of, leases_of,
                        needs_lease)
-from .payments import (Payee, attach, booked_as, documents_for, matching_transactions, movements_for, pay_in_cash,
+from .payments import (Payee, attach, booked_as, contracts_of, documents_for, matching_transactions, movements_for, pay_in_cash,
                        payment, payments_of, rents_of)
 
 __all__ = ['read_document', 'read_new', 'model_settings', 'reading_of', 'statement_of',
            'is_contract', 'lease_of', 'lease_documents', 'lease_draft', 'leases_of', 'needs_lease', 'finish_lease',
-           'file_only', 'Payee', 'attach', 'booked_as', 'documents_for', 'matching_transactions', 'movements_for', 'pay_in_cash',
+           'file_only', 'Payee', 'attach', 'booked_as', 'contracts_of', 'documents_for', 'matching_transactions', 'movements_for', 'pay_in_cash',
            'payment', 'payments_of', 'rents_of']
 
 #: document types whose cost table is read (``statement.read``)

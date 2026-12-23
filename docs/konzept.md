@@ -54,7 +54,8 @@ in der ersten Ausbaustufe umgesetzt, soweit die Nebenkostenabrechnung sie brauch
     darüber werden Belege und Kontobewegungen zugeordnet. Der Kontakt hat darum Rollen (Eigentümer, Mieter,
     Dienstleister) statt eines einzigen Typs.
 11. **Mieterkonto.** Soll (aus dem Vertrag) gegen Ist (aus den Buchungen) je Monat, als Grundlage für
-    Rückstände und für die Zuordnungsvorschläge.
+    Rückstände und für die Zuordnungsvorschläge. Seit 0.5.1 geht es über einen Umzug im Haus hinweg: Ein neuer Vertrag
+    derselben Mieter übernimmt Rückstand und Kaution.
 12. **Benutzer und Kunden** (vom Owner nachgereicht): Anmeldung, Benutzerverwaltung, getrennte Bestände (bei
     einer Hausverwaltung einer je Kunde) mit Freigaben je Benutzer und Rolle (lesen oder schreiben).
 13. **Sicherung.** Neben dem Export als SQL und CSV gibt es die Sicherung eines Bestands als ZIP.

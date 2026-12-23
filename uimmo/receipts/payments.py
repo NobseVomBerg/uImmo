@@ -18,7 +18,7 @@ from ..errors import NotFound, ValidationError
 from ..util import clean_iban, fold, squeeze, to_date, tokens
 from .contract import is_contract, leases_of
 
-SAME_AMOUNT, NUMBER = 'gleicher Betrag', 'Verwendungszweck nennt '
+SAME_AMOUNT, NUMBER, ON_THIS_LEASE = 'gleicher Betrag', 'Verwendungszweck nennt ', 'für diesen Mietvertrag gebucht'
 #: how long after a bill its payment may come, and how far around a paper without a period its payments lie
 _LATE, _AROUND = datetime.timedelta(days=180), datetime.timedelta(days=366)
 #: the kind of cost of a paper that names none itself
@@ -49,6 +49,7 @@ class Payee:
             others = {row['ID'] for row in db.q("SELECT ID FROM Contacts WHERE LastName = ? COLLATE NOCASE AND LastName <> ''",
                                                 (person['LastName'],))} - {each['ID'] for each in known}
             self.names.append((_name(person['LastName'] or person['Company']), tokens(person['FirstName']) if others else set()))
+            self.names += [(_name(word), set()) for word in person['MatchText'].split(',')]          # a former name, say
         self.ibans.discard('')
         self.names = [(words, first) for words, first in self.names if words]
         self.numbers = {squeeze(number): number for number in numbers if len(squeeze(number)) >= 4}
@@ -130,6 +131,9 @@ def movements_for(db, doc) -> dict:
     contract - and are not put to it yet, with the reasons: ``{transaction ID: reasons}``. What names the bill or has its
     amount fits after its period too: the rest of a yearly bill. What is booked as another kind of cost does not: one
     supplier may send a bill for water and one for gas."""
+    of_lease = leases_of(db, doc['ID']) if is_contract(doc) else []
+    if of_lease:
+        return _movements_of_tenants(db, doc, of_lease)
     payee, (first, last) = Payee(db, doc), _days_of(doc)
     date, found = to_date(doc['DocumentDate']), {}
     other = _booked_otherwise(db, doc)
@@ -140,6 +144,18 @@ def movements_for(db, doc) -> dict:
         if fits(reasons) and (named or row['ID'] not in other) and (first <= day <= last or named and date <= day <= date + _LATE):
             found[row['ID']] = reasons
     return found
+
+
+def _movements_of_tenants(db, doc, lease_ids: list) -> dict:
+    """The same for a tenancy agreement: what is booked on its lease or, still open, proposed for it."""
+    found, ctx = {}, suggest.Context(db)
+    for lease_id in lease_ids:
+        found.update({row['TransactionID']: [ON_THIS_LEASE] for row in db.q(
+            'SELECT DISTINCT TransactionID FROM Bookings WHERE LeaseID = ? AND TransactionID IS NOT NULL', (lease_id,))})
+        found.update({tx['ID']: best.reasons for tx, best in suggest.plan(db, lease_id, ctx)[0]
+                      if any(line['LeaseID'] == lease_id for line in best.lines)})
+    linked = {paid['EntityID'] for paid in payments_of(db, doc['ID']) if paid['EntityType'] == 'Transaction'}
+    return {tx_id: reasons for tx_id, reasons in found.items() if tx_id not in linked}
 
 
 def _booked_otherwise(db, doc) -> set:
@@ -174,20 +190,40 @@ def documents_for(db, entity_type: str, entity_id, rows: list = None) -> list:
     linked = {doc['ID'] for doc in files.linked_to(db, 'Documents', entity_type, entity_id)}
     booked = {row['CostTypeID'] for row in db.q('SELECT CostTypeID FROM Bookings WHERE ' + (
         'TransactionID = ?' if entity_type == 'Transaction' else 'ID = ?'), (entity_id,))}
-    day, found = to_date(paid['BookingDate']), []
+    day, found, of_tenants = to_date(paid['BookingDate']), [], None
     for doc in rows if rows is not None else [dict(r) for r in db.q('SELECT * FROM Documents')]:
         group = document_group(doc['DocumentTypes'])
         if doc['ID'] in linked or group == 'file':
             continue
+        of_lease = leases_of(db, doc['ID']) if is_contract(doc) else []
         score, reasons = suggest.document_score(paid, doc) if group == 'bill' else (0, [])
-        if not score:
+        if of_lease:
+            # what is booked on a lease belongs to its contract without a link: see ``contracts_of``
+            of_tenants = _proposed_leases(db, paid) if of_tenants is None else of_tenants
+            reasons = next((of_tenants[lease_id] for lease_id in of_lease if lease_id in of_tenants), [])
+        elif not score:
             reasons = Payee(db, doc).reasons(paid)
             if booked and doc['CostTypeID'] and doc['CostTypeID'] not in booked and not any(r.startswith(NUMBER) for r in reasons):
                 continue                                    # paid for something else: see ``movements_for``
-        if score or fits(reasons):
+        if score or of_lease and reasons or fits(reasons):
             found.append(((-score, abs((to_date(doc['DocumentDate']) - day).days), -doc['ID']), doc, score, reasons))
     found.sort(key=lambda entry: entry[0])
     return [{'doc': doc, 'score': score, 'reasons': reasons} for _, doc, score, reasons in found]
+
+
+def _proposed_leases(db, paid: dict) -> dict:
+    """The leases an open bank transaction is proposed for, with the reasons."""
+    best = next((way for way in suggest.suggest(db, paid) if way.kind == 'lease'), None) if paid['Status'] == 'open' else None
+    return {line['LeaseID']: best.reasons for line in best.lines} if best else {}
+
+
+def contracts_of(db, entity_type: str, entity_id) -> list:
+    """The tenancy agreements a payment belongs to through the leases it is booked on, without those it is linked to."""
+    column = 'TransactionID' if entity_type == 'Transaction' else 'ID'
+    return [doc for doc in map(dict, db.q(
+        "SELECT * FROM Documents d WHERE d.ID IN (SELECT l.DocumentID FROM DocumentLinks l JOIN Bookings b ON b.LeaseID = l.EntityID "
+        f"WHERE l.EntityType = 'Lease' AND b.{column} = ?) AND NOT EXISTS (SELECT 1 FROM DocumentLinks k WHERE k.DocumentID = d.ID "
+        'AND k.EntityType = ? AND k.EntityID = ?) ORDER BY d.DocumentDate, d.ID', (entity_id, entity_type, entity_id))) if is_contract(doc)]
 
 
 # ── linking and booking ──────────────────────────────────────────────────────
@@ -245,7 +281,8 @@ def attach(db, document_id, tx_ids: list, book: dict = None) -> dict:
     paid = [dict(row) for row in rows.values()]
     waiting = [tx for tx in paid if tx['Status'] == 'open'] if book else []
     if waiting and is_contract(doc):
-        raise ValidationError('Mieten werden an der Kontobewegung gebucht, nicht am Vertrag. Bitte nur verknüpfen.')
+        raise ValidationError('Mieten werden unter „Zahlungen der Mieter“ oder an der Kontobewegung gebucht, nicht am Vertrag. '
+                              'Bitte hier nur verknüpfen.')
     common = _booking(db, doc, book) if waiting else {}
     shares = _shares(doc, paid)
     known = {p['EntityID'] for p in payments_of(db, document_id) if p['EntityType'] == 'Transaction'}

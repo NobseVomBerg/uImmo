@@ -23,7 +23,8 @@ findet das nichts, zählen Zeilen, in denen alle Wörter vorkommen („Jan Müll
 ## Übersicht `/`
 
 Kennzahlen des Bestands; „Zu erledigen“ (offene Kontobewegungen, unbestätigte Dokumente, Rechnungen ohne
-Kontobewegung, hochgeladene Mietverträge ohne angelegten Vertrag); Mietrückstände des laufenden Jahres (Soll gegen Ist);
+Kontobewegung, hochgeladene Mietverträge ohne angelegten Vertrag, Mietverträge mit einem fraglichen Datum);
+Mietrückstände des laufenden Jahres (Soll gegen Ist);
 Einnahmen und Ausgaben des gewählten Zeitraums nach Gruppen; Stand der Nebenkostenabrechnung des Vorjahres je
 Objekt. Bei leerem Bestand eine Liste der ersten Schritte.
 
@@ -66,8 +67,9 @@ Ein Objekt mit Mietverträgen, Buchungen oder Abrechnungen lässt sich nicht lö
 ## Kontakte `/contacts`
 
 Filter nach Rolle (Eigentümer, Mieter, Dienstleister) und Suche. Formular: Art, Anrede, Name, Firma, Anschrift,
-E-Mail, Telefon, Rollen, Bankverbindungen (eine IBAN je Zeile, geprüft), Suchbegriffe, Zusatzinfos. Blöcke:
-Objekte und Verträge des Kontakts, Bankkonten, Bilder, Dokumente.
+E-Mail, Telefon, Rollen, Bankverbindungen (eine IBAN je Zeile, geprüft), Suchbegriffe (Wörter, an denen der Kontakt
+im Kontoauszug zu erkennen ist, zum Beispiel ein früherer Name), Zusatzinfos. Blöcke: Objekte und Verträge des
+Kontakts, Bankkonten, Bilder, Dokumente.
 
 ## Mietverträge `/leases`
 
@@ -80,6 +82,14 @@ Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anred
 - **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (die für diesen Monat
   gebuchten Mieten) und Differenz. Eine Mietzahlung ist eine Buchung „Miete“, gleich wie hoch sie ist. Geht ihr
   Zeitraum über mehrere Monate (zwei Mieten auf einmal, eine Jahrespacht), zählt sie für jeden davon.
+- **Umzug im Haus:** Bekommen dieselben Mieter eine andere Wohnung, ist das ein neuer Vertrag, der ungefähr dann
+  beginnt, wenn der alte endet. Mehr ist nicht einzutragen: Die Verträge nennen einander („Umgezogen aus …“), Rückstand
+  und Kaution laufen weiter. Die Miete des Umzugstags zählt einmal, bei der neuen Wohnung.
+- **Kaution:** vereinbart, aus dem vorigen Vertrag mitgebracht, gezahlt (auch in Raten), zurückgezahlt und was offen
+  ist. Ist der Vertrag älter als die Kontobewegungen und nichts gebucht, steht das da und kein offener Betrag.
+- **Fragliches Datum:** Passt der Mietbeginn nicht zum Datum des Mietvertrags oder nur mit einem anderen Jahr zum
+  vorigen Vertrag derselben Mieter, fragt die Seite nach, schon beim Anlegen aus einem Dokument. Ein Knopf ändert das
+  Datum, der andere sagt „stimmt so“. In der Liste steht so lange „Datum prüfen“.
 - Je Einheit dürfen sich zwei Verträge nicht überschneiden.
 - **Aus einem hochgeladenen Mietvertrag:** Ein einzelner Mietvertrag, auf ein Objekt, einen Kontakt, unter „Dokumente“
   oder auf die Fläche über dem leeren Formular gezogen, führt gleich zum Formular des Vertrags. Links steht das
@@ -95,6 +105,18 @@ Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anred
 - **Eigennutzung:** Wohnt der Eigentümer selbst in einer Einheit, wird das wie ein Vertrag eingetragen, mit dem
   Eigentümer als Nutzer und dem Haken „Eigennutzung“. Seine Personen zählen bei der Umlage mit; sein Anteil
   bleibt bei ihm, es gibt kein Anschreiben und keinen Rückstand.
+
+### Zahlungen der Mieter `/leases/payments?id=ID`
+
+Alles, was die Mieter eines Vertrags gezahlt haben und noch nicht gebucht ist, auf einer Seite, über einen Umzug hinweg.
+„Ansehen und buchen“ führt vom Mietvertrag, von einer Kontobewegung dieser Mieter und vom Vertragsdokument dorthin.
+
+- Jede Zeile sagt, als was sie gebucht würde (Miete mit Monat und Wohnung, Rate der Kaution, Rückstand), wie sicher das
+  ist und warum. ✏️ öffnet die Zahlung mit dieser Aufteilung im Editor.
+- Angekreuzt ist, was sicher ist. „Auswahl buchen“ bucht alles Angekreuzte auf einmal, genau wie gezeigt. Hat sich
+  inzwischen etwas geändert, wird nichts gebucht, und die Liste steht neu da.
+- Rechts stehen die Verträge der Mieter, ihr Mieterkonto und die Kaution, so wie sie nach dem Buchen der Liste
+  aussähen. Ein Monat, für den dann noch Miete fehlt, fällt dort auf.
 
 ## Konten `/accounts`
 
@@ -113,7 +135,8 @@ Liste, deren bester Vorschlag sicher ist, die ältesten zuerst.
 Rechts zur gewählten Bewegung:
 
 - Angaben der Bank; „Ignorieren“ (nicht relevant) oder „Buchung aufheben“.
-- **Vorschläge** mit Gründen und Zeilen; „Übernehmen“ bucht, „Im Editor ändern“ lädt die Zeilen in den Editor.
+- **Vorschläge** mit Gründen und Zeilen; „Übernehmen“ bucht, „Im Editor ändern“ lädt die Zeilen in den Editor. Haben
+  dieselben Mieter noch mehr offene Zahlungen, führt „Ansehen und buchen“ zu allen auf einmal.
 - **Editor:** eine oder mehrere Zeilen mit Betrag, Kostenart, Objekt, Mietvertrag, Zeitraum, Text, Lohnanteil.
   Der Rest zum Betrag der Bewegung wird mitgerechnet; gebucht wird nur, wenn die Zeilen den Betrag ergeben.
   „Zuordnung merken“ lernt für das nächste Mal. „Zeile hinzufügen“ teilt die Bewegung auf. „Zum Jahreswechsel
@@ -179,7 +202,8 @@ Mietvertrag ohne Vertrag, eine alte oder privat bezahlte Rechnung. Darunter:
   Vertrag er gehört oder dass der noch fehlt (siehe Mietverträge).
 - **Kontobewegungen:** was auf das Dokument gezahlt wurde, mit Summe. Weicht sie vom Betrag des Dokuments ab, steht
   der daneben: Eine Jahresrechnung nennt meist nur den Rest, die Abschläge kommen dazu. Bei einem Mietvertrag
-  stehen die gebuchten Mieten seines Mietverhältnisses schon da. Eine Bewegung mit gleichem Betrag wird mit
+  stehen die gebuchten Mieten seines Mietverhältnisses schon da, und „Ansehen und buchen“ führt zu den offenen
+  Zahlungen seiner Mieter. Eine Bewegung mit gleichem Betrag wird mit
   Bewertung und „Verknüpfen und buchen“ angeboten, alles Übrige über „Kontobewegungen zuordnen“. „Bar bezahlt:
   buchen“ legt eine Buchung ohne Konto an. In der Liste steht 🏦, ab zwei Zahlungen mit der Zahl.
 - **Erkennung:** jedes gelesene Feld mit Fundstelle und Quelle (Regel, Modell, Bestand, Angabe), dazu Hinweise.
@@ -203,7 +227,8 @@ ankreuzen, einen Knopf drücken. Zuerst steht da, was passt, mit dem Grund; dane
 - **Zahlungen eines Dokuments** `/documents/movements?document=ID`, vom Dokument aus „Kontobewegungen zuordnen“.
   Filter: passende, alle, zugeordnete, nur offene, Konto, Suche, Zeitraum. „Auswahl verknüpfen“ verknüpft nur.
   „Verknüpfen und offene buchen“ bucht die offenen dazu, mit der Kostenart und dem Objekt neben dem Knopf; was schon
-  gebucht ist, bleibt, wie es ist. Mieten werden an der Kontobewegung gebucht, nicht am Mietvertrag.
+  gebucht ist, bleibt, wie es ist. Mieten werden unter „Zahlungen der Mieter“ oder an der Kontobewegung gebucht, nicht
+  am Mietvertrag; was auf ihn gebucht ist, gehört ohne Verknüpfung dazu.
 - **Dokumente einer Zahlung** `/documents/choose?transaction=ID`, bei einer Buchung ohne Konto `?booking=ID`, von
   dort aus „Andere Dokumente wählen“. Filter: Typ, alle oder nur ohne Kontobewegung, Suche, Zeitraum.
 
@@ -217,7 +242,8 @@ abweicht, zeigt die Nebenkostenabrechnung (`nebenkosten.md`, „Kosten über den
 Wer die Zuordnung einem Programm überlassen will, das den Browser bedient, braucht dafür keine eigene Schnittstelle:
 
 - Anfangen bei `/documents?status=unbooked&year=all` (Rechnungen ohne Kontobewegung) und
-  `/transactions?status=open&year=all` (offene Bewegungen).
+  `/transactions?status=open&year=all` (offene Bewegungen). Alles Offene der Mieter eines Vertrags steht unter
+  `/leases/payments?id=ID`.
 - Jedes Kästchen, jedes Feld und jeder Knopf dieser Seiten trägt einen Namen, das Kästchen den seiner Zeile
   („01.03.2026 Nordgas GmbH -180,00 € auswählen“). Ziehen mit der Maus ist nirgends nötig.
 - Filter und Suche stehen in der Adresse: `show=fit`, `all` oder `linked`, `state=open`, `search=`, `account=ID`,

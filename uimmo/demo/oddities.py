@@ -255,6 +255,53 @@ class Oddities(Steps):
                                 'LeaseID': self.ids['lease'][lease] if lease else '', 'Text': text, **more})
         return self.id_in(page)
 
+    @case('Umzug im Haus: Kaution in Raten, eine ausgefallene Miete, ein früherer Name und ein falsches Jahr')
+    def moving_in_the_house(self) -> None:
+        """A couple moves from one flat of the mill to a smaller one in the middle of August. Their deposit comes in
+        instalments and goes along, the rent of July never came and is paid off bit by bit, and until autumn the
+        account of one of them is still in the former name."""
+        for name, area in (('Mühle-West', '64'), ('Mühle-Nord', '58')):
+            self.unit(name, 'Mühle', Name=name.replace('-', ' '), LivingArea=area)
+        self.person('ole', 'Ole', 'Lindqvist', 'Herr', IsTenant='1', Iban=iban(371))
+        self.person('thea', 'Thea', 'Lindqvist', IsTenant='1')
+        both = ['ole', 'thea']
+        self.lease('west', 'Mühle-West', both, f'{YEAR}-03-10', f'{YEAR}-08-18', rent=43000, advance=13000, deposit=135000, persons=2)
+        # the new lease gets last year's date; the app asks, because the couple leaves the other flat a year later to the day
+        self.lease('nord', 'Mühle-Nord', both, f'{YEAR - 1}-08-18', rent=40000, advance=13000, deposit=110000, persons=2)
+        page = self.open(f"/leases?id={self.ids['lease']['nord']}&year=all")
+        self.expect(f'Ist der 18.08.{YEAR} gemeint?' in page.plain(), 'Das falsche Jahr im Mietbeginn fällt nicht auf.')
+        page = self.press(page, f'Mietbeginn auf 18.08.{YEAR} ändern')
+        self.expect('Umgezogen aus Mühle-West' in page.plain(), 'Der neue Vertrag schließt nicht an den alten an.')
+        before, now = 'Thea Marquardt', 'Thea Lindqvist'
+        with_deposit = 'Miete und Kautionsrate Lindqvist/Marquardt'
+        self.bank(movement(f'{YEAR}-03-10', 45000, 'Ole Lindqvist', iban(371), 'Kaution 1. Rate Lindqvist'),
+                  movement(f'{YEAR}-03-11', 39742, 'Ole Lindqvist', iban(371), 'Miete Maerz anteilig Lindqvist'),
+                  movement(f'{YEAR}-03-28', 71000, before, iban(372), with_deposit),                      # 560 and 150
+                  movement(f'{YEAR}-04-28', 71000, before, iban(372), with_deposit),
+                  movement(f'{YEAR}-05-28', 71000, before, iban(372), with_deposit),
+                  movement(f'{YEAR}-07-29', 71000, before, iban(372), with_deposit),                      # August; that of July is missing
+                  movement(f'{YEAR}-08-28', 58000, before, iban(372), 'Miete, Kaution letzter Teil'),     # 530 and 50
+                  movement(f'{YEAR}-09-29', 61000, before, iban(372), 'Miete Lindqvist + 80E Mietschuld'))        # 530 and 80
+        page = self.click(self.open(f"/leases?id={self.ids['lease']['nord']}&year={YEAR}"), 'Ansehen und buchen')
+        self.expect('8 offene Zahlungen' in page.plain(), 'Auch was unter dem früheren Namen kam, gehört in die Liste.')
+        page = self.send(page.form('/leases/payments/book'))                        # what is safe is ticked already
+        # who pays there is not certain yet, but one look shows that every line is split the way it was meant
+        page = self.send(page.form('/leases/payments/book'), {'tx': self.boxes(page, 'tx')})
+        self.expect('/leases/payments' not in page.url, 'Es bleiben Zahlungen übrig.')
+        account = {**self.tenant_account('west', YEAR), **{f'{month} neu': row for month, row in self.tenant_account('nord', YEAR).items()}}
+        self.expect(account[f'Juli {YEAR}'] == (56000, 8000, -48000), f'Juli: Die erste Rate von 80 € fehlt: {account}')
+        self.expect(account[f'August {YEAR}'][2] == 0 and account[f'August {YEAR} neu'][2] >= 0, f'Der Umzugsmonat geht nicht auf: {account}')
+        self.expect(all(account[f'{month} {YEAR}'][2] == 0 for month in ('März', 'April', 'Mai', 'Juni'))
+                    and all(account[f'{month} {YEAR} neu'][2] == 0 for month in ('September', 'Oktober')),
+                    f'Die übrigen Monate gehen nicht auf: {account}')
+        said = self.open(f"/leases?id={self.ids['lease']['nord']}&year={YEAR}").plain()
+        self.expect('Vereinbart 1.100,00 € Aus dem vorigen Vertrag 900,00 € Hier gezahlt 200,00 € Noch offen –' in said,
+                    f"Die Kaution ist nicht vollständig: {said[said.find('Vereinbart'):][:160]}")
+        # from now on the account is known, and so is what the 80 are for; these three are left to whoever tries the page
+        self.bank(*[movement(f'{YEAR}-{day}', 61000, now, iban(372), 'Miete Lindqvist + 80E Mietschuld') for day in ('10-29', '11-27', '12-29')])
+        page = self.click(self.open(f"/leases?id={self.ids['lease']['nord']}&year={YEAR}"), 'Ansehen und buchen')
+        self.expect('3 offene Zahlungen' in page.plain() and len(self.ticked(page, 'tx')) == 3, 'Die weiteren Raten müssten jetzt sicher sein.')
+
     @case('Ein Acker, verpachtet gegen eine Zahlung im Jahr')
     def field_by_the_year(self) -> None:
         self.whole('Acker', kind='Grundstück', Name='Acker am Bach', **PLACE, LandArea='12000')

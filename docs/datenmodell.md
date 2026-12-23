@@ -43,10 +43,10 @@ Settlements ─┬─< SettlementItems >── CostTypes
 | Tabelle | Zweck und wichtige Spalten |
 |---|---|
 | `Properties` | Ganze Objekte und Einheiten. `OwnershipType`: `Sole` (Alleineigentum), `Condominium` (WEG), `Unit` (Einheit, braucht `ParentID`). `ObjectType` (Gebäude, Wohnung, Garage …), `Abbreviation` (eindeutig, steht in Dateinamen), Anschrift (bei einer Einheit nur, wenn sie von der des Objekts abweicht; leer = wie das Objekt, `properties.address`), `Location` (Lage im Haus), `LandArea`, `LivingArea`, `UsableArea`, `Share` (Miteigentumsanteil der Einheit) und `ShareTotal` (Summe am Objekt). Genau zwei Ebenen. Die Grundstücksfläche einer Einheit wird berechnet, nicht gespeichert |
-| `Contacts` | Personen und Firmen mit Rollen `IsOwner`, `IsTenant`, `IsSupplier`; `MatchText` sind Suchbegriffe für Kontoauszug und Beleg |
+| `Contacts` | Personen und Firmen mit Rollen `IsOwner`, `IsTenant`, `IsSupplier`; `MatchText` sind Suchbegriffe für Kontoauszug und Beleg, etwa ein früherer Name |
 | `ContactBankAccounts` | IBANs eines Kontakts. Darüber findet eine Kontobewegung ihren Mieter oder Dienstleister |
 | `Ownerships` | Eigentümer eines Objekts oder einer Einheit mit Bruchteil (`ShareNumerator`/`ShareDenominator`), `FromDate` (Kauf) und `ToDate` (Verkauf) |
-| `Leases` | Mietvertrag über eine Einheit: `StartDate`, `EndDate`, `DepositCents`, `Reference` (Kennung für die Zuordnung), `PaymentDay`, `IsOwnUse` (der Eigentümer nutzt die Einheit selbst). Je Einheit überschneiden sich Verträge nicht |
+| `Leases` | Mietvertrag über eine Einheit: `StartDate`, `EndDate`, `DepositCents`, `Reference` (Kennung für die Zuordnung), `PaymentDay`, `IsOwnUse` (der Eigentümer nutzt die Einheit selbst). Je Einheit überschneiden sich Verträge nicht. Zieht jemand im Haus um, ist das ein zweiter Vertrag; dass er auf den ersten folgt, wird aus Mietern und Daten erkannt und nicht gespeichert (`tenancies.moves`) |
 | `LeaseTenants` | Mieter eines Vertrags, einer ist `IsPrimary` |
 | `LeaseTerms` | Miethöhe ab `ValidFrom`: `ColdRentCents`, `OperatingAdvanceCents`, `HeatingAdvanceCents`, `OtherCents`, `Persons`. Eine Mietanpassung ist eine neue Zeile |
 
@@ -90,5 +90,5 @@ Ein Bild oder Dokument am Objekt gilt ohne weitere Verknüpfung auch für dessen
 
 | Tabelle | Zweck |
 |---|---|
-| `Settings` | Einstellungen des Bestands als Schlüssel und Wert: Absender, Texte der Abrechnung, Modell-Endpunkt |
+| `Settings` | Einstellungen des Bestands als Schlüssel und Wert: Absender, Texte der Abrechnung, Modell-Endpunkt; `lease_dates_ok:<LeaseID>` sind Beginn und Ende eines Mietvertrags, die der Nutzer auf Nachfrage bestätigt hat |
 | `ChangeLog` | Wer wann was angelegt, geändert, gebucht oder gelöscht hat. Eine Spur, keine Kopie der Daten |

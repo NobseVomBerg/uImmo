@@ -31,10 +31,16 @@ def to_date(value):
         return value.date()
     if isinstance(value, datetime.date):
         return value
-    if not isinstance(value, str) or not _ISO.fullmatch(value):
+    return _iso_date(value) if isinstance(value, str) else None
+
+
+@functools.lru_cache(maxsize=16384)
+def _iso_date(text: str):
+    # a list of payments asks for the same few days and months again and again
+    if not _ISO.fullmatch(text):
         return None
     try:
-        return datetime.date.fromisoformat(value)
+        return datetime.date.fromisoformat(text)
     except ValueError:
         return None
 
