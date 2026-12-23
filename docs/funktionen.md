@@ -18,7 +18,10 @@ ihrer Größe („WE2“ vor „WE10“); Zeilen ohne Wert stehen am Ende. Bei d
 ihrem Haus. Die Wahl gilt je Seite für die ganze Sitzung, auch mit Suche und Filtern.
 
 **Suchen:** ohne Rücksicht auf Groß- und Kleinschreibung, Umlaute und Akzente. Gesucht wird, was eingetippt ist;
-findet das nichts, zählen Zeilen, in denen alle Wörter vorkommen („Jan Müller“ findet „Müller, Jan“).
+findet das nichts, zählen Zeilen, in denen alle Wörter vorkommen („Jan Müller“ findet „Müller, Jan“). Ein Klick ins
+Feld zeigt die letzten Suchen, neun auf einmal; Tippen engt sie ein. Ein Klick auf eine Zeile (oder Pfeiltasten und
+Enter) sucht gleich danach, 🗑️ (oder Umschalt+Entf) löscht sie aus der Liste. Die Liste gehört einem Benutzer und einem
+Bestand und steht nur in dem Browser, in dem gesucht wurde.
 
 ## Übersicht `/`
 

@@ -109,8 +109,11 @@ Fehlversuche ist begrenzt (`tests/test_login_throttle.py`).
   erzeugt, geht unverändert in die Seite. Seiten verketten kein HTML von Hand.
 - **Kein Inline-JavaScript, keine Inline-Styles.** Alle Seiten tragen eine Content-Security-Policy ohne
   `unsafe-inline`. Verhalten wird in `static/app.js` über `data-`Attribute angebunden (`data-post`,
-  `data-confirm`, `data-dropzone`, `data-lightbox`, `data-split-editor`, `data-autosubmit`, `data-href`, `data-pick`).
-  Werte vom Server schreibt das Skript nur mit `textContent`.
+  `data-confirm`, `data-dropzone`, `data-lightbox`, `data-split-editor`, `data-autosubmit`, `data-href`, `data-pick`,
+  `data-recent`). Werte vom Server schreibt das Skript nur mit `textContent`.
+- Die letzten Suchen (`data-recent`) hält nur der Browser (`localStorage`), je Benutzer und Bestand unter einem eigenen
+  Namen; der Server erfährt sie nicht. Sie überdauern das Abmelden, wie es auch die Liste des Browsers täte. Deren
+  Aussehen kann eine Seite nicht ändern, deshalb gibt es die eigene.
 - Hochgeladene Dateien: Endung auf der Positivliste, Kennbytes müssen passen, der Dateiname wird von der App
   vergeben. Im Browser angezeigt werden nur PDF und Bilder, alles andere wird als Download ausgeliefert. Pfade
   entstehen aus Verzeichnis und gespeichertem Namen und werden geprüft (`files.path_of`).

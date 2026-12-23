@@ -123,10 +123,12 @@ def is_compact(req: Request) -> bool:
 
 
 def search_box(req: Request, placeholder: str = 'Suche') -> Safe:
+    """The search field of a list. ``data-recent`` is the name under which the browser keeps the last searches the script
+    offers there: one for each user and stock, for the tenants of one stock have no business in another."""
     keep = [tag('input', type='hidden', name=name, value=values[-1])
             for name, values in req.query.items() if name not in ('search', 'id')]
     return tag('form', keep, tag('input', type='search', name='search', value=req.q('search'), placeholder=t(placeholder),
-                                 aria_label=t(placeholder)),
+                                 aria_label=t(placeholder), data_recent=f"{req.user['ID']}-{req.client['ID']}"),
                method='get', action=req.view)
 
 

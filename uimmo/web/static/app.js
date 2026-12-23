@@ -19,6 +19,7 @@
                                     values, or one of the boxes with this name and value is ticked
      data-pick="cents"              on a table row with a box to tick: a click on the row ticks it; the element
                                     with data-picked in the same form says how many are ticked and their sum
+     data-recent="name"             on a search field: offer the last searches, kept in the browser under this name
      #flash                         message of the last action, shown once
 
    Values from the server are only ever written with textContent, never as HTML. */
@@ -204,6 +205,147 @@
     }
     if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') showRowsFor(form);
     if (e.target.closest('tr[data-pick]')) showPicked(form);
+  });
+
+  /* ── the last searches ──────────────────────────────────────────────── */
+
+  /* A browser offers what was typed into a field before in a list of its own: in Firefox six tall lines, the same ones
+     for every user and every stock, and no page can change it. This one takes its place under the search fields. It is
+     kept in the browser alone; where a page may not keep anything, the list of the browser stays. */
+  var SEARCHES_KEPT = 40;
+
+  /* as the search of the app sees it: without regard to case and accents */
+  function plain(text) {
+    return text.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+
+  document.querySelectorAll('input[data-recent]').forEach(function (input) {
+    var key = 'uimmo.searches.' + input.getAttribute('data-recent');
+    var list = document.createElement('div');
+    var active = -1;                                    // the line chosen with the arrow keys
+
+    function load() {
+      try {
+        return JSON.parse(localStorage.getItem(key) || '[]').filter(function (term) { return typeof term === 'string'; });
+      } catch (e) { return []; }
+    }
+    function save(terms) {
+      try { localStorage.setItem(key, JSON.stringify(terms.slice(0, SEARCHES_KEPT))); return true; } catch (e) { return false; }
+    }
+    function without(term) {
+      return load().filter(function (other) { return plain(other) !== plain(term); });
+    }
+    function remember() {
+      var term = input.value.trim().slice(0, 100);
+      if (term) save([term].concat(without(term)));
+    }
+    if (!save(load())) return;
+
+    function close() {
+      list.remove();
+      active = -1;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    }
+    function place() {
+      if (!list.parentNode) return;
+      var field = input.getBoundingClientRect();
+      list.style.minWidth = field.width + 'px';
+      list.style.top = field.bottom + 3 + 'px';
+      list.style.left = Math.max(6, Math.min(field.left, window.innerWidth - list.offsetWidth - 6)) + 'px';
+    }
+    function cell(row) {
+      var el = document.createElement('span');
+      el.setAttribute('role', 'gridcell');
+      return row.appendChild(el);
+    }
+    function line(term, index) {
+      var row = document.createElement('div');
+      row.setAttribute('role', 'row');
+      var text = cell(row);
+      text.id = 'search' + index;
+      text.textContent = text.title = term;
+      var bin = document.createElement('button');
+      bin.type = 'button'; bin.tabIndex = -1; bin.className = 'action-icon';
+      bin.textContent = '🗑️';
+      bin.title = 'Aus der Liste löschen';
+      bin.setAttribute('aria-label', 'Suche „' + term + '“ aus der Liste löschen');
+      cell(row).appendChild(bin);
+      return row;
+    }
+    /* Show the searches that contain a text; the one in the field needs no line. */
+    function show(part) {
+      var terms = without(input.value).filter(function (term) { return plain(term).indexOf(plain(part)) >= 0; });
+      close();
+      if (!terms.length) return;
+      list.textContent = '';
+      terms.forEach(function (term, index) { list.appendChild(line(term, index)); });
+      document.body.appendChild(list);
+      list.scrollTop = 0;
+      input.setAttribute('aria-expanded', 'true');
+      place();
+    }
+    function mark(index) {
+      if (list.children[active]) list.children[active].classList.remove('active');
+      active = index;
+      var row = list.children[active];
+      if (!row) { input.removeAttribute('aria-activedescendant'); return; }
+      row.classList.add('active');
+      row.scrollIntoView({block: 'nearest'});
+      input.setAttribute('aria-activedescendant', row.firstChild.id);
+    }
+    function choose(row) {
+      input.value = row.firstChild.textContent;
+      remember();
+      close();
+      sendForm(input.form);
+    }
+    function forget(row) {
+      var next = active;
+      save(without(row.firstChild.textContent));
+      mark(-1);
+      row.remove();
+      if (!list.children.length) close();
+      else if (next >= 0) mark(Math.min(next, list.children.length - 1));
+    }
+
+    list.className = 'searchList';
+    list.id = 'searchList';
+    list.setAttribute('role', 'grid');
+    list.setAttribute('aria-label', 'Letzte Suchen');
+    input.autocomplete = 'off';
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-haspopup', 'grid');
+    input.setAttribute('aria-controls', list.id);
+    close();
+
+    list.addEventListener('mousedown', function (e) { e.preventDefault(); });         // the field keeps the focus
+    list.addEventListener('click', function (e) {
+      var row = e.target.closest('[role="row"]');
+      if (row) (e.target.closest('button') ? forget : choose)(row);
+    });
+    input.addEventListener('click', function () { if (!list.parentNode) show(''); });
+    input.addEventListener('input', function () { show(input.value); });
+    input.addEventListener('blur', close);
+    input.addEventListener('keydown', function (e) {
+      var isOpen = Boolean(list.parentNode), count = list.children.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!isOpen) { show(''); if (list.parentNode) mark(0); return; }
+        /* one more than there are lines: from the last line on to the field, and from there to the first */
+        mark((active + (e.key === 'ArrowDown' ? 2 : count + 1)) % (count + 1) - 1);
+      } else if (isOpen && e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      } else if (isOpen && active >= 0 && (e.key === 'Enter' || (e.key === 'Delete' && e.shiftKey))) {
+        e.preventDefault();
+        (e.key === 'Enter' ? choose : forget)(list.children[active]);
+      }
+    });
+    input.form.addEventListener('submit', function () { remember(); close(); });
+    window.addEventListener('resize', place);
+    document.addEventListener('scroll', function (e) { if (e.target !== list) place(); }, true);
   });
 
   /* ── upload areas ───────────────────────────────────────────────────── */

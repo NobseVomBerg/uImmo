@@ -83,6 +83,17 @@ button.active, a.pill.active	{ background: #4facfe; color: #fff; border-color: #
 select.filterActive		{ border-color: #4facfe; box-shadow: 0 0 0 1px #4facfe; }
 a.pill					{ display: inline-block; padding: 1px 7px; border: 1px solid var(--border); border-radius: 3px; color: var(--fg); background: var(--panel); }
 
+/* The last searches under a search field: nine lines, the older ones by scrolling. It lies on the page, not in the header. */
+.searchList				{ position: fixed; z-index: 60; box-sizing: border-box; max-width: min(24em, calc(100vw - 12px)); max-height: min(280px, calc(100vh - 110px)); overflow-y: auto; scrollbar-width: thin; padding: 4px 0; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); box-shadow: 0 4px 14px var(--shadow); }
+.searchList div			{ display: flex; align-items: center; height: 30px; padding: 0 6px 0 10px; cursor: pointer; }
+.searchList div:hover, .searchList .active	{ background: var(--rowHover); }
+.searchList span:first-child	{ flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.searchList .action-icon	{ visibility: hidden; }
+.searchList div:hover .action-icon, .searchList .active .action-icon	{ visibility: visible; }
+@media (hover: none) {
+	.searchList .action-icon	{ visibility: visible; }
+}
+
 /* Main layout: list on the left, form on the right */
 .gridMain				{ margin-top: 10px; gap: 10px; }
 .grid2Cols				{ display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
