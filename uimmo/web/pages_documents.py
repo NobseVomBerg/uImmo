@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 unsix IT Engineering
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
-"""Page *Belege*: documents with their recognition, the bank transactions they fit, and the files themselves.
+"""Page *Dokumente*: documents with their recognition, the payments on them, and the files themselves.
 
 Also home of the routes both documents and pictures share: serving a stored file and linking
-or unlinking it.
+or unlinking it. Choosing payments for a document, or documents for a payment, has pages of its
+own: ``pages_payments``.
+
+The type of a document says what its form asks for and what is expected of it (``choices.DOCUMENT_GROUPS``):
+a bill waits for its payment, anything else may have some.
 
 A tenancy agreement is more than a paper: uploading or saving one leads on to the form of its lease, and until
 that is there the document counts as unfinished here, however carefully its own form was filled in.
@@ -14,15 +18,17 @@ import os
 
 from .. import banking, contacts, files, leases, money, properties, receipts
 from ..billing import settlement
-from ..choices import BASE_TYPES, COST_BEARERS, DOCUMENT_STATUS, DOCUMENT_TYPES
+from ..choices import (BILL_TYPES, COST_BEARERS, DOCUMENT_GROUPS, DOCUMENT_STATUS, DOCUMENT_TYPES, PRICED_TYPES,
+                       TRANSACTION_STATUS, document_group)
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..receipts.contract import WAITING
-from ..util import fmt_date, fmt_iban, matching
+from ..util import clean_iban, fmt_date, fmt_iban, matching, valid_iban
 from . import blocks, forms, layout
 from .html import Safe, join, tag
 from .http import MAX_UPLOAD_BYTES, Request, download, json, redirect, route
 
+TYPE_FILTER = {'', *DOCUMENT_GROUPS, *DOCUMENT_TYPES}         # a whole group or one type
 STATUS_FILTER = {'': 'alle', 'new': 'neu', 'read': 'gelesen', 'waiting': 'Vertrag fehlt', 'confirmed': 'bestätigt',
                  'unbooked': 'ohne Kontobewegung'}
 ICONS = {'.pdf': '📄', '.png': '🖼', '.jpg': '🖼', '.jpeg': '🖼', '.gif': '🖼', '.webp': '🖼', '.xls': '📊',
@@ -33,24 +39,24 @@ READING_LABELS = {'document_type': 'Art', 'date': 'Datum', 'amount': 'Betrag', '
                   'period_to': 'Zeitraum bis', 'labor': 'Lohnanteil'}
 SOURCES = {'rule': 'Regel', 'model': 'Modell', 'context': 'Bestand', 'user': 'Angabe'}
 
-FILED = 'Nur abgelegt, ohne Mietvertrag. Unter „Belege“ lässt er sich später noch anlegen.'
+FILED_LEASE = 'Nur abgelegt, ohne Mietvertrag. Unter „Dokumente“ lässt er sich später noch anlegen.'
+FILED_BILL = 'Nur abgelegt. Eine Kontobewegung lässt sich später noch zuordnen.'
+SHOWN_PAYMENTS = 13             # of a document on its own page: a year of monthly payments and the rest at its end
 
-#: what only a bill has. On a contract, a plan or a letter these rows are hidden and their columns stay as they are.
-VOUCHER_FIELDS = ('AmountCents', 'InvoiceNumber', 'CounterpartyName', 'CounterpartyIBAN', 'CostTypeID', 'CostBearer',
-                  'LaborCents')
+#: what only a paper with a price has. On a tenancy agreement, a plan or a letter these rows are hidden and their
+#: columns stay as they are; so does the labour share on everything but a bill.
+PRICE_FIELDS = ('AmountCents', 'InvoiceNumber', 'CounterpartyName', 'CounterpartyIBAN', 'CostTypeID', 'CostBearer')
 
 
 def _fields(db) -> list:
     cost_types = [(r['ID'], r['Name']) for r in db.q('SELECT ID, Name FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
     fields = [
-        forms.Field('DocumentTypes', 'Dokumenttyp', 'checks', choices=list(DOCUMENT_TYPES.items())),
-        forms.Field('BaseType', 'Grundtyp', 'select', True, list(BASE_TYPES.items()), empty_label=None,
-                    help='Belege sind buchungsrelevant und werden Kontobewegungen zugeordnet. Nur sie haben Betrag, '
-                         'Aussteller und Kostenart.'),
+        forms.Field('DocumentTypes', 'Dokumenttyp', 'checks', choices=list(DOCUMENT_TYPES.items()),
+                    groups=[(heading, meaning, list(types.items())) for heading, meaning, types in DOCUMENT_GROUPS.values()]),
         forms.Field('DocumentDate', 'Datum', 'date', True),
         forms.Field('Description', 'Beschreibung', max_length=200),
-        forms.Field('AmountCents', 'Betrag', 'money', help='Gesamtbetrag des Belegs (brutto).'),
-        forms.Field('InvoiceNumber', 'Rechnungs- / Belegnummer', max_length=60),
+        forms.Field('AmountCents', 'Betrag', 'money', help='Was zu zahlen ist (brutto), bei einer Jahresrechnung der Rest nach den Abschlägen.'),
+        forms.Field('InvoiceNumber', 'Rechnungs- / Vertragsnummer', max_length=60),
         forms.Field('ContactID', 'Kontakt', 'select', choices=contacts.options(db)),
         forms.Field('CounterpartyName', 'Aussteller', max_length=140),
         forms.Field('CounterpartyIBAN', 'IBAN des Ausstellers', max_length=42),
@@ -62,33 +68,29 @@ def _fields(db) -> list:
         forms.Field('LaborCents', 'Lohnanteil', 'money', help='Darin enthaltene Arbeitskosten (§ 35a EStG).'),
     ]
     for field in fields:
-        if field.name in VOUCHER_FIELDS:
-            field.only_for = ('BaseType', 'voucher')
+        types = PRICED_TYPES if field.name in PRICE_FIELDS else BILL_TYPES if field.name == 'LaborCents' else None
+        if types:
+            field.only_for = ('DocumentTypes', [code for code in DOCUMENT_TYPES if code in types])
     return fields
 
 
-def _query(req: Request, any_property: bool = False) -> list:
+def listed_documents(req: Request, any_property: bool = False) -> list:
     """The documents the filters of the page leave. ``any_property``: without the filter by property."""
     db = req.db
-    doc_type = req.choice('type', {''} | set(DOCUMENT_TYPES))
-    base = req.choice('base', {''} | set(BASE_TYPES))
+    doc_type = req.choice('type', TYPE_FILTER)
     status = req.choice('status', STATUS_FILTER)
     where, params = [], []
     period = req.period()
     if period:
         where.append('d.DocumentDate BETWEEN ? AND ?')
         params.extend(period)
-    if base:
-        where.append('d.BaseType = ?')
-        params.append(base)
     if status in ('new', 'read', 'confirmed'):
         where.append(f'd.Status = ? AND NOT {WAITING}')         # a filter shows what its badge says, see ``_status_badges``
         params.append(status)
     elif status == 'waiting':
         where.append(WAITING)
     elif status == 'unbooked':
-        where.append("d.BaseType = 'voucher' AND NOT EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID "
-                     "AND l.EntityType = 'Transaction')")
+        where.append(files.UNPAID)
     selected = None if any_property else req.property_filter()
     if selected:
         scope = properties.scope_ids(db, selected)
@@ -100,11 +102,10 @@ def _query(req: Request, any_property: bool = False) -> list:
                      f"AND l.EntityType = 'Property' AND l.EntityID IN ({marks})))")
         params.extend(scope * 2)
     rows = [dict(r) for r in db.q(
-        'SELECT d.*, (SELECT COUNT(*) FROM DocumentLinks l WHERE l.DocumentID = d.ID AND l.EntityType = \'Transaction\') '
-        'AS TransactionCount FROM Documents d ' + ('WHERE ' + ' AND '.join(where) if where else '')
+        f'SELECT d.*, {files.PAYMENTS} AS PaymentCount FROM Documents d ' + ('WHERE ' + ' AND '.join(where) if where else '')
         + ' ORDER BY d.DocumentDate DESC, d.ID DESC', params)]
     if doc_type:
-        rows = [r for r in rows if doc_type in r['DocumentTypes'].split(',')]
+        rows = [r for r in rows if doc_type == document_group(r['DocumentTypes']) or doc_type in r['DocumentTypes'].split(',')]
     search = req.q('search')
     if search:
         # the text of a paper is searched by the database, for the words as they stand; it ignores case for
@@ -120,27 +121,41 @@ def _query(req: Request, any_property: bool = False) -> list:
     return rows
 
 
-def _menu2(req: Request) -> Safe:
-    doc_type = req.choice('type', {''} | set(DOCUMENT_TYPES))
-    status = req.choice('status', STATUS_FILTER)
+def type_filter(req: Request) -> Safe:
+    """One type, or all of a group."""
+    chosen = req.choice('type', TYPE_FILTER)
+    options = [tag('option', t('alle Typen'), value='')]
+    for group, (heading, _, types) in DOCUMENT_GROUPS.items():
+        entries = [(group, f"{t('Alle:')} {t(heading)}"), *types.items()]
+        options.append(tag('optgroup', [tag('option', t(label), value=key, selected=key == chosen) for key, label in entries],
+                           label=t(heading)))
     keep = [tag('input', type='hidden', name=n, value=v[-1]) for n, v in req.query.items() if n not in ('type', 'id')]
-    type_form = tag('form', keep, tag('select', [tag('option', t('alle Typen'), value='')] + [
-        tag('option', label, value=key, selected=key == doc_type) for key, label in DOCUMENT_TYPES.items()],
-        name='type', data_autosubmit=True), method='get', action=req.view)
-    shown = {key: label for key, label in STATUS_FILTER.items()
-             if key != 'waiting' or key == status or receipts.lease_documents(req.db)}
-    pills = [tag('a', t(label), href=req.url(status=key, id=None), cls='pill active' if key == status else 'pill')
-             for key, label in shown.items()]
-    return join([layout.view_toggle(req), type_form, pills, layout.property_select(req), layout.search_box(req)])
+    return tag('form', keep, tag('select', options, name='type', data_autosubmit=True, aria_label=t('Dokumenttyp')),
+               method='get', action=req.view)
+
+
+def status_pills(req: Request, shown) -> list:
+    status = req.choice('status', STATUS_FILTER)
+    return [tag('a', t(STATUS_FILTER[key]), href=req.url(status=key, id=None), cls='pill active' if key == status else 'pill')
+            for key in shown]
+
+
+def _menu2(req: Request) -> Safe:
+    shown = [key for key in STATUS_FILTER
+             if key != 'waiting' or key == req.choice('status', STATUS_FILTER) or receipts.lease_documents(req.db)]
+    return join([layout.view_toggle(req), type_filter(req), status_pills(req, shown), layout.property_select(req),
+                 layout.search_box(req)])
 
 
 STATUS_COLOURS = {'new': 'gray', 'read': 'orange', 'confirmed': 'green'}
 
 
 def _status_badges(db, doc) -> Safe:
-    parts = [blocks.contract_badge(db, doc) or layout.badge(t(DOCUMENT_STATUS[doc['Status']]), STATUS_COLOURS[doc['Status']])]
-    if doc.get('TransactionCount'):
-        parts.append(Safe('🏦'))
+    parts = [blocks.state_badge(db, doc) or layout.badge(t(DOCUMENT_STATUS[doc['Status']]), STATUS_COLOURS[doc['Status']])]
+    count = doc.get('PaymentCount')
+    if count:
+        said = t('1 Zahlung zugeordnet') if count == 1 else t('{count} Zahlungen zugeordnet').format(count=count)
+        parts.append(tag('span', '🏦' if count == 1 else f'🏦 {count}', title=said, cls='nowrap'))
     return join(parts)
 
 
@@ -156,14 +171,15 @@ def _list(req: Request, rows: list, selected) -> Safe:
     for doc in order.apply(rows):
         extension = os.path.splitext(doc['FileName'])[1].lower()
         cells = [ICONS.get(extension, '📎'), (fmt_date(doc['DocumentDate']), 'nowrap'),
-                 blocks.document_types_text(doc['DocumentTypes']), doc['Description'] or doc['OriginalName']]
+                 blocks.document_types_text(doc['DocumentTypes']),
+                 layout.row_link(doc['Description'] or doc['OriginalName'], req.url(id=doc['ID']))]
         if not compact:
             cells += [doc['CounterpartyName'], doc['FileName']]
         cells += [(money.fmt(doc['AmountCents']), 'num'), _status_badges(req.db, doc), layout.edit_icon(req.url(id=doc['ID']))]
         lines.append(layout.row(cells, req.url(id=doc['ID']), doc['ID'] == selected))
     headings = ['', 'Datum', 'Typ', 'Beschreibung'] + ([] if compact else ['Aussteller', 'Dateiname']) \
         + [('Betrag', 'num'), 'Status', '']
-    return layout.table(headings, lines, cls='listTable compact' if compact else 'listTable',
+    return layout.table(headings, lines, cls='listTable compact documentList' if compact else 'listTable',
                         empty='Keine Dokumente im gewählten Zeitraum.', sorting=order)
 
 
@@ -174,7 +190,7 @@ def _hidden_note(req: Request, shown: int):
     selected = req.property_filter()
     if not selected:
         return None
-    hidden = len(_query(req, any_property=True)) - shown
+    hidden = len(listed_documents(req, any_property=True)) - shown
     if hidden <= 0:
         return None
     name = req.db.get('Properties', selected)['Abbreviation']
@@ -216,7 +232,7 @@ def _reading_box(req: Request, doc) -> Safe:
     keys = reading.get('keys') or []
     return layout.box(layout.table(['Feld', 'Gelesen (mit Fundstelle)', 'Quelle'], lines, cls='plainTable',
                                    empty='Die Erkennung hat nichts gefunden.'),
-                      notes, layout.hint(t('Weitere Nummern im Beleg: ') + ', '.join(keys)) if keys else None,
+                      notes, layout.hint(t('Weitere Nummern im Dokument: ') + ', '.join(keys)) if keys else None,
                       layout.hint(f"{t('Gelesen')} {doc['ReadAt'] or ''} · {doc['ReadBy']}"),
                       title='Erkennung')
 
@@ -309,37 +325,92 @@ def _lease_box(req: Request, doc):
     return layout.box(blocks.lease_reading(req, reading), title='Mietvertrag: gelesene Angaben') if reading else None
 
 
-def _matches_box(req: Request, doc) -> Safe:
-    if doc['BaseType'] != 'voucher':
-        return Safe('')
-    back = req.url()
-    lines = []
-    for match in receipts.matching_transactions(req.db, doc):
-        tx = match['tx']
-        action = ''
-        if layout.need_write(req):
-            label = 'Verknüpfen und buchen' if tx['Status'] == 'open' else 'Verknüpfen'
-            action = layout.post_button(label, '/documents/book', {'id': doc['ID'], 'tx': tx['ID'], 'back': back}, 'green')
-        lines.append(layout.row([
-            (fmt_date(tx['BookingDate']), 'nowrap'),
-            [tag('a', tx['CounterpartyName'] or t('Kontobewegung'), href=f"/transactions?id={tx['ID']}&year=all"),
-             tag('span', tx['Purpose'], cls='quote')],
-            (money.fmt(tx['AmountCents']), 'num'),
-            [layout.badge(f"{match['score']} %", 'green' if match['score'] >= 85 else 'orange'),
-             tag('span', ' · '.join(match['reasons']), cls='quote')], action]))
-    hint = None
-    if doc['AmountCents'] is None:
-        hint = layout.hint(t('Ohne Betrag am Beleg lässt sich keine Kontobewegung vorschlagen.'))
-    return layout.box(layout.table(['Datum', 'Kontobewegung', ('Betrag', 'num'), 'Übereinstimmung', ''], lines,
-                                   cls='plainTable', empty='Keine passende Kontobewegung gefunden.'), hint,
-                      title='Passende Kontobewegungen')
+def _payment_line(req: Request, doc, paid: dict, back: str) -> Safe:
+    is_movement = paid['EntityType'] == 'Transaction'
+    href = f"/transactions?id={paid['EntityID']}&year=all" if is_movement else f"/transactions/journal?id={paid['EntityID']}&year=all"
+    cells = [(fmt_date(paid['BookingDate']), 'nowrap'),
+             [tag('a', paid['Name'] or t('Kontobewegung'), href=href), tag('span', paid['Purpose'], cls='quote')],
+             (money.fmt(paid['AmountCents']), 'num'),
+             t(TRANSACTION_STATUS[paid['Status']]) if is_movement else t('ohne Konto')]
+    if layout.need_write(req):
+        cells.append(layout.post_button('✖', '/files/unlink', {
+            'kind': 'Documents', 'id': doc['ID'], 'link_type': paid['EntityType'], 'link_id': paid['EntityID'], 'back': back},
+            icon=True, title=t('Verknüpfung lösen')))
+    return layout.row(cells)
+
+
+def _match_line(req: Request, doc, match: dict, back: str) -> Safe:
+    tx = match['tx']
+    action = layout.post_button('Verknüpfen und buchen' if tx['Status'] == 'open' else 'Verknüpfen', '/documents/book',
+                                {'id': doc['ID'], 'tx': tx['ID'], 'back': back}, 'green') if layout.need_write(req) else ''
+    return layout.row([
+        (fmt_date(tx['BookingDate']), 'nowrap'),
+        [tag('a', tx['CounterpartyName'] or t('Kontobewegung'), href=f"/transactions?id={tx['ID']}&year=all"),
+         tag('span', tx['Purpose'], cls='quote')],
+        (money.fmt(tx['AmountCents']), 'num'),
+        [layout.badge(f"{match['score']} %", 'green' if match['score'] >= 85 else 'orange'),
+         tag('span', ' · '.join(match['reasons']), cls='quote')], action])
+
+
+def _payments_box(req: Request, doc, paid: list) -> Safe:
+    """What was paid on a document, what may belong to it, and the way to choose from everything."""
+    db, back, write = req.db, req.url() + '#payments', layout.need_write(req)
+    group, address = document_group(doc['DocumentTypes']), f"/documents/movements?document={doc['ID']}&year=all"
+    total, amount = sum(p['AmountCents'] for p in paid), abs(doc['AmountCents'] or 0)
+    # a yearly bill names the rest: its payment is there, and the instalments of the year beside it
+    is_rest = any(abs(p['AmountCents']) == amount for p in paid)
+    settled = bool(paid) and (is_rest or abs(total) == amount)
+    parts, buttons = [], []
+    of_lease = [entry for entry in receipts.rents_of(db, doc) if entry[1]]
+    for lease_id, count, rents in of_lease:
+        said = t('1 Buchung') if count == 1 else t('{count} Buchungen').format(count=count)
+        parts.append(tag('p', t('Über den Mietvertrag gehören schon dazu: '),
+                         tag('a', f'{said}, {t("zusammen")} {money.fmt(rents)}',
+                             href=f'/transactions/journal?lease={lease_id}&year=all&property=')))
+    if paid:
+        lines = [_payment_line(req, doc, p, back) for p in paid[:SHOWN_PAYMENTS]]
+        if len(paid) > SHOWN_PAYMENTS:
+            lines.append(layout.row(['', tag('a', t('… und {count} weitere').format(count=len(paid) - SHOWN_PAYMENTS),
+                                              href=f'{address}&show=linked')]))
+        if len(paid) > 1:
+            lines.append(layout.row([t('Summe'), f"{len(paid)} {t('Zahlungen')}", (money.fmt(total), 'num'), '', ''], cls='sum'))
+        parts.append(layout.table(['Datum', 'Zahlung', ('Betrag', 'num'), '', ''], lines, cls='plainTable'))
+        if group == 'bill' and doc['AmountCents'] is not None and abs(total) != amount:
+            parts.append(layout.hint(f"{t('Laut Dokument zu zahlen')}: {money.fmt(doc['AmountCents'])}"
+                                     + (f". {t('Diese Zahlung ist dabei.')}" if len(paid) > 1 and is_rest else '')))
+    elif not parts:
+        parts.append(layout.hint(t('Noch keine Kontobewegung zugeordnet.')))
+    if doc['IsFiledOnly'] and group == 'bill':
+        parts.append(tag('p', t('Nur abgelegt: Diese Rechnung wartet auf keine Kontobewegung.')))
+        if write:
+            buttons.append(layout.post_button('Wieder erwarten', '/documents/file-only',
+                                              {'document': doc['ID'], 'on': '0', 'back': back}))
+    elif group != 'file':
+        matches = receipts.matching_transactions(db, doc) if group == 'bill' and not settled else []
+        others = len(set(receipts.movements_for(db, doc)) - {m['tx']['ID'] for m in matches})
+        if matches:
+            parts += [tag('h3', t('Gleicher Betrag')),
+                      layout.table(['Datum', 'Kontobewegung', ('Betrag', 'num'), 'Übereinstimmung', ''],
+                                   [_match_line(req, doc, m, back) for m in matches], cls='plainTable')]
+        # a bill for a year may have its rest and still miss the instalments; one without a period is done with its payment
+        if others and not of_lease and (not settled or doc['PeriodTo']):
+            said = (t('Eine Kontobewegung passt') if others == 1 else t('{count} Kontobewegungen passen')) if not paid and not matches \
+                else t('Eine weitere Kontobewegung passt') if others == 1 else t('{count} weitere Kontobewegungen passen')
+            parts.append(layout.hint(f"{said.format(count=others)} {t('nach Bankverbindung, Nummer oder Name.')}"))
+    if write:
+        buttons.insert(0, layout.link_button('Kontobewegungen zuordnen', address, small=True))
+        if group == 'bill' and not paid and doc['AmountCents']:
+            buttons.append(layout.post_button('Bar bezahlt: buchen', '/documents/cash', {'id': doc['ID'], 'back': back},
+                                              title=t('Eine Buchung ohne Konto anlegen, mit den Angaben dieses Dokuments')))
+    return layout.box(parts, tag('div', buttons, cls='rowWithObjects') if buttons else None, title='Kontobewegungen', id='payments')
 
 
 def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     db = req.db
-    rows = _query(req)
+    rows = listed_documents(req)
     doc = db.get('Documents', selected) if selected else None
-    doc = dict(doc) if doc else None
+    paid = receipts.payments_of(db, selected) if doc else []
+    doc = {**dict(doc), 'PaymentCount': len(paid)} if doc else None
     right = []
     if layout.need_write(req):
         right.append(layout.box(blocks.dropzone('/documents/upload', {'back': '/documents'},
@@ -366,6 +437,9 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                 first = [layout.button('Speichern und weiter zum Mietvertrag'),
                          layout.button('Nur ablegen', 'gray', name='next', value='file',
                                        title=t('Das Dokument behalten, ohne einen Mietvertrag anzulegen'))]
+            elif document_group(doc['DocumentTypes']) == 'bill' and not paid and not doc['IsFiledOnly']:
+                first.append(layout.button('Nur ablegen', 'gray', name='next', value='file', title=t(
+                    'Speichern, ohne auf eine Kontobewegung zu warten: weil sie alt ist oder privat bezahlt wurde')))
             buttons = first + [layout.button('Löschen', 'red', formaction='/documents/delete', formnovalidate=True,
                                              data_confirm=question)] + buttons
         second = []
@@ -380,15 +454,15 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                    tag('div', second, cls='rowWithObjects'),
                    layout.hint([f"{t('Status')}: ", _status_badges(db, doc), f" · {t('Original')}: {doc['OriginalName']}"]),
                    forms.render(_fields(db), values, errors), method='post', action='/documents/save')
-        right += [layout.box(form, attention=state == 'missing'), _statement_box(req, doc), _lease_box(req, doc), _matches_box(req, doc),
-                  _reading_box(req, doc),
+        right += [layout.box(form, attention=state == 'missing'), _payments_box(req, doc, paid), _statement_box(req, doc),
+                  _lease_box(req, doc), _reading_box(req, doc),
                   blocks.links(req, 'Documents', doc['ID'], back), blocks.preview(doc)]
     new_count = db.val("SELECT COUNT(*) FROM Documents WHERE Status = 'new'")
     extra = layout.post_button(f"{new_count} {t('neue Dokumente lesen')}", '/documents/read-new', {}, 'blue') \
         if new_count and layout.need_write(req) else None
     left = [tag('div', tag('p', f"{len(rows)} {t('Dokumente')}", cls='hint'), extra, cls='rowWithObjects'),
             _hidden_note(req, len(rows)), _list(req, rows, selected)]
-    return layout.page(req, 'documents', layout.two_columns(left, right, even=bool(doc)), 'Belege', _menu2(req),
+    return layout.page(req, 'documents', layout.two_columns(left, right, even=bool(doc)), 'Dokumente', _menu2(req),
                        period=True, status=status)
 
 
@@ -476,34 +550,36 @@ def save(req: Request):
         raise NotFound('document')
     fields = _fields(db)
     values, errors = forms.parse(fields, req)
-    is_voucher = values.get('BaseType') == 'voucher'
-    if not is_voucher:
-        # the rows of a bill are hidden: whatever they hold is neither checked nor stored
-        for name in VOUCHER_FIELDS:
-            errors.pop(name, None)
-            values[name] = doc[name]
+    is_priced = bool(PRICED_TYPES & set(values['DocumentTypes']))
+    for field in fields:
+        if not forms.applies(field, values):
+            # the row is hidden: whatever it holds is neither checked nor stored
+            errors.pop(field.name, None)
+            values[field.name] = doc[field.name]
     if not errors:
-        from ..util import clean_iban, valid_iban
         values['CounterpartyIBAN'] = clean_iban(values['CounterpartyIBAN'])
-        if is_voucher and values['CounterpartyIBAN'] and not valid_iban(values['CounterpartyIBAN']):
+        if is_priced and values['CounterpartyIBAN'] and not valid_iban(values['CounterpartyIBAN']):
             errors['CounterpartyIBAN'] = t('Das ist keine gültige IBAN.')
         if values['PeriodFrom'] and values['PeriodTo'] and values['PeriodTo'] < values['PeriodFrom']:
             errors['PeriodTo'] = t('Der Zeitraum endet vor seinem Beginn.')
     if errors:
         req.flash(forms.first_error(errors, fields), 'error')
         return _page(req, document_id, values, errors, 400)
+    is_lease = 'lease' in values['DocumentTypes']
     values['DocumentTypes'] = ','.join(values['DocumentTypes']) or 'other'
     values['CostBearer'] = values['CostBearer'] or ''
     values['LaborCents'] = values['LaborCents'] or 0
     values['Status'] = 'confirmed'
-    if req.f('next') == 'file' and 'lease' in values['DocumentTypes'].split(','):
+    if req.f('next') == 'file' and (is_lease or document_group(values['DocumentTypes']) == 'bill'):
         values['IsFiledOnly'] = 1
+    elif is_lease != receipts.is_contract(doc):
+        values['IsFiledOnly'] = 0           # kept without a lease says nothing about a payment, nor the other way round
     with db.tx():
         db.update('Documents', document_id, values)
         if values['PropertyID'] and not db.one("SELECT 1 FROM DocumentLinks WHERE DocumentID = ? AND EntityType = 'Property'",
                                                (document_id,)):
             files.add_link(db, 'Documents', document_id, 'Property', values['PropertyID'], rename=False)
-        if is_voucher and values['ContactID'] and values['CounterpartyIBAN']:
+        if is_priced and values['ContactID'] and values['CounterpartyIBAN']:
             contacts.add_iban(db, values['ContactID'], values['CounterpartyIBAN'])
         files.refresh_name(db, 'Documents', document_id)
         db.log('update', 'Documents', document_id)
@@ -511,15 +587,17 @@ def save(req: Request):
         # the paper is filled in, but nobody pays rent for a paper: on to the lease
         req.flash(t('Dokument gespeichert. Jetzt fehlt noch der Mietvertrag: bitte die Angaben prüfen und speichern.'), 'info')
         return redirect(f'/leases?new=1&document={document_id}')
-    req.flash(t(FILED if values.get('IsFiledOnly') else 'Gespeichert und bestätigt.'))
+    req.flash(t((FILED_LEASE if is_lease else FILED_BILL) if values.get('IsFiledOnly') else 'Gespeichert und bestätigt.'))
     return redirect(req.back(f'/documents?id={document_id}'))
 
 
 @route('POST', '/documents/file-only')
 def file_only(req: Request):
-    """Keep a tenancy agreement as a paper, without a lease."""
-    receipts.file_only(req.db, req.f_id('document'))
-    req.flash(t(FILED))
+    """Keep a tenancy agreement as a paper without a lease or a bill without a payment. ``on=0``: expect it again."""
+    document_id, on = req.f_id('document'), req.f('on') != '0'
+    receipts.file_only(req.db, document_id, on)
+    is_lease = receipts.is_contract(req.db.get('Documents', document_id))
+    req.flash(t((FILED_LEASE if is_lease else FILED_BILL) if on else 'Das Dokument wartet wieder.'))
     return redirect(req.back('/documents'))
 
 
@@ -545,31 +623,6 @@ def read_new(req: Request):
     return redirect('/documents')
 
 
-@route('POST', '/documents/book')
-def book(req: Request):
-    """Attach a receipt to a bank transaction and, if that is still open, book it by the receipt."""
-    db = req.db
-    doc = db.get('Documents', req.f_id())
-    if doc is None:
-        raise NotFound('document')
-    tx = banking.get_transaction(db, req.f_id('tx'))
-    if tx['Status'] == 'open':
-        if not doc['CostTypeID']:
-            raise ValidationError('Am Beleg fehlt die Kostenart. Bitte oben wählen und speichern.')
-        banking.book(db, tx['ID'], [{
-            'AmountCents': tx['AmountCents'], 'CostTypeID': doc['CostTypeID'], 'PropertyID': doc['PropertyID'],
-            'ContactID': doc['ContactID'], 'Text': (doc['Description'] or tx['Purpose'])[:300],
-            'PeriodFrom': doc['PeriodFrom'], 'PeriodTo': doc['PeriodTo'],
-            'LaborCents': min(doc['LaborCents'] or 0, abs(tx['AmountCents']))}], source='document',
-            document_id=doc['ID'])
-        req.flash(t('Verknüpft und gebucht.'))
-    else:
-        with db.tx():
-            files.add_link(db, 'Documents', doc['ID'], 'Transaction', tx['ID'])
-        req.flash(t('Verknüpft.'))
-    return redirect(req.back('/documents'))
-
-
 # ── routes shared with pictures ──────────────────────────────────────────────
 
 def _kind(req: Request) -> str:
@@ -581,9 +634,14 @@ def _kind(req: Request) -> str:
 
 @route('POST', '/files/link')
 def link(req: Request):
+    """Link a file, or all the ticked ones of a list, to a record."""
+    kind, chosen = _kind(req), req.f_ids()
+    if not chosen:
+        raise ValidationError('Bitte mindestens ein Dokument ankreuzen.' if kind == 'Documents' else 'Bitte ein Bild wählen.')
     with req.db.tx():
-        files.add_link(req.db, _kind(req), req.f_id(), req.f('link_type'), req.f_id('link_id'))
-    req.flash(t('Verknüpft.'))
+        for row_id in chosen:
+            files.add_link(req.db, kind, row_id, req.f('link_type'), req.f_id('link_id'))
+    req.flash(t('Verknüpft.') if len(chosen) == 1 else t('{count} Dokumente verknüpft.').format(count=len(chosen)))
     return redirect(req.back('/documents'))
 
 

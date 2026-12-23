@@ -4,9 +4,8 @@ Alle Seiten haben denselben Kopf: Hauptmenü, darunter Untermenü und Filter der
 (aktuelles Jahr und die drei davor, „Alle“, Von–Bis) und ganz rechts der Name der App mit ihrer Version.
 Zeitraum, Objektfilter und Listenansicht gelten für die ganze Sitzung. Ein gewähltes Objekt ist an der blau
 umrandeten Auswahl zu erkennen; gesetzt wird der Filter nur durch diese Auswahl oder einen Filter-Link, nicht
-durch den Weg zu einem leeren Formular („Neuer Mietvertrag“ an einer Wohnung). Die Belege-Liste sagt, wie viele
-Dokumente der Objektfilter ausblendet, und zeigt bei einer Wohnung auch die Papiere ihres Hauses. Rechts oben
-stehen der Bestand (bei mehreren als Auswahl), der Benutzer und „Abmelden“; dieser Teil bleibt auch im schmalen
+durch den Weg zu einem leeren Formular („Neuer Mietvertrag“ an einer Wohnung). Die Liste der Dokumente sagt, wie
+viele der Objektfilter ausblendet, und zeigt bei einer Wohnung auch die Papiere ihres Hauses. Rechts oben stehen der Bestand (bei mehreren als Auswahl), der Benutzer und „Abmelden“; dieser Teil bleibt auch im schmalen
 Fenster ganz sichtbar, die Links des Hauptmenüs lassen sich dann seitlich schieben. Wer nur Leserecht hat, sieht
 die Seiten ohne Knöpfe zum Ändern.
 
@@ -23,8 +22,8 @@ findet das nichts, zählen Zeilen, in denen alle Wörter vorkommen („Jan Müll
 
 ## Übersicht `/`
 
-Kennzahlen des Bestands; „Zu erledigen“ (offene Kontobewegungen, unbestätigte Belege, Belege ohne Kontobewegung,
-hochgeladene Mietverträge ohne angelegten Vertrag); Mietrückstände des laufenden Jahres (Soll gegen Ist);
+Kennzahlen des Bestands; „Zu erledigen“ (offene Kontobewegungen, unbestätigte Dokumente, Rechnungen ohne
+Kontobewegung, hochgeladene Mietverträge ohne angelegten Vertrag); Mietrückstände des laufenden Jahres (Soll gegen Ist);
 Einnahmen und Ausgaben des gewählten Zeitraums nach Gruppen; Stand der Nebenkostenabrechnung des Vorjahres je
 Objekt. Bei leerem Bestand eine Liste der ersten Schritte.
 
@@ -82,10 +81,10 @@ Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anred
   gebuchten Mieten) und Differenz. Eine Mietzahlung ist eine Buchung „Miete“, gleich wie hoch sie ist. Geht ihr
   Zeitraum über mehrere Monate (zwei Mieten auf einmal, eine Jahrespacht), zählt sie für jeden davon.
 - Je Einheit dürfen sich zwei Verträge nicht überschneiden.
-- **Aus einem hochgeladenen Mietvertrag:** Ein einzelner Mietvertrag, auf ein Objekt, einen Kontakt, unter „Belege“
+- **Aus einem hochgeladenen Mietvertrag:** Ein einzelner Mietvertrag, auf ein Objekt, einen Kontakt, unter „Dokumente“
   oder auf die Fläche über dem leeren Formular gezogen, führt gleich zum Formular des Vertrags. Links steht das
   Papier, rechts das Formular, vorbelegt mit dem, was bekannt ist: zuerst die Einheit, auf die es gezogen wurde, und
-  was am Beleg eingetragen ist (Kontakt, Objekt, Zeitraum), dann, was sich lesen ließ (Mieter, Einheit, Beginn,
+  was am Dokument eingetragen ist (Kontakt, Objekt, Zeitraum), dann, was sich lesen ließ (Mieter, Einheit, Beginn,
   Ende, Kaltmiete, Vorauszahlungen, Sonstiges, Kaution, Personen, Vertragsnummer). Unter jedem Feld steht die
   Fundstelle, und wo das Formular etwas anderes sagt als der Vertrag, auch das. Mieter ohne Kontakt stehen als
   „neuer Kontakt …“ da. Gespeichert wird nur, was im Formular steht; damit ist das Dokument verknüpft und bestätigt.
@@ -117,9 +116,15 @@ Rechts zur gewählten Bewegung:
 - **Vorschläge** mit Gründen und Zeilen; „Übernehmen“ bucht, „Im Editor ändern“ lädt die Zeilen in den Editor.
 - **Editor:** eine oder mehrere Zeilen mit Betrag, Kostenart, Objekt, Mietvertrag, Zeitraum, Text, Lohnanteil.
   Der Rest zum Betrag der Bewegung wird mitgerechnet; gebucht wird nur, wenn die Zeilen den Betrag ergeben.
-  „Zuordnung merken“ lernt für das nächste Mal. „Zeile hinzufügen“ teilt die Bewegung auf. Wird die Buchung
-  abgelehnt (falsche Summe, fehlende Kostenart), bleiben die eingegebenen Zeilen stehen.
-- **Belege:** verknüpfte Dokumente, Auswahl passender Belege (★), Ablagefläche für einen neuen Beleg.
+  „Zuordnung merken“ lernt für das nächste Mal. „Zeile hinzufügen“ teilt die Bewegung auf. „Zum Jahreswechsel
+  teilen“ verteilt eine Zeile, deren Zeitraum über den Jahreswechsel reicht, nach Tagen auf die Jahre; gebucht wird
+  erst mit „Buchen“, und nennt die Rechnung eigene Teilbeträge, gelten diese. Wird die Buchung abgelehnt (falsche
+  Summe, fehlende Kostenart), bleiben die eingegebenen Zeilen stehen.
+- **Dokumente:** was zu dieser Zahlung gehört, auch mehrere (Angebot, Rechnung, Quittung), und eine Ablagefläche.
+  In der Liste steht dafür 📎, ab zwei Dokumenten mit der Zahl.
+- **Passende Dokumente:** was nach Betrag, Bankverbindung, Nummer oder Name dazugehören kann. Beliebig viele
+  ankreuzen, einmal „Auswahl verknüpfen“. „Andere Dokumente wählen“ öffnet dafür die ganze Liste (siehe
+  „Dokumente und Zahlungen zuordnen“).
 - **Kontoauszüge hochladen:** die Ablagefläche des Imports, immer da, auch ohne gewählte Bewegung.
 
 Nach dem Buchen springt die Seite zur nächsten offenen Bewegung der Liste, in ihrer Sortierung und mit ihrer
@@ -129,7 +134,8 @@ Suche. Auch „Sichere Vorschläge buchen“ bucht genau das, was die Liste zeig
 
 Alle Buchungen mit Datum, Objekt, Kostenart, Text, Zeitraum und Betrag, wahlweise nach Leistungszeitraum oder
 nach Buchungsdatum, mit Summen für Einnahmen, Ausgaben und Überschuss. Rechts: Buchungen ohne Kontobewegung
-anlegen (Barzahlung, Korrektur) und die Summen je Kostenart.
+anlegen (Barzahlung, Korrektur) und die Summen je Kostenart. An einer solchen Buchung hängen ihre Dokumente wie an
+einer Kontobewegung.
 
 ### Import `/transactions/import`
 
@@ -146,22 +152,36 @@ schreibt. Ein Import lässt sich als Ganzes zurücknehmen.
 Gelernte und von Hand angelegte Regeln: Merkmale (IBAN, Name enthält, Verwendungszweck enthält, Richtung) und
 Ziel (Kostenart, Objekt, Kontakt). Alle angegebenen Merkmale müssen zutreffen.
 
-## Belege `/documents`
+## Dokumente `/documents`
 
-Filter: Typ, Status (neu, gelesen, Vertrag fehlt, bestätigt, ohne Kontobewegung), Objekt, Suche (auch im Text der
-Dokumente), Zeitraum. Neue Dokumente werden beim Hochladen sofort gelesen. Was auf ein Objekt gezogen wurde, gehört
-zu ihm, solange der Text kein anderes nennt.
+Filter: Typ oder ganze Gruppe, Status (neu, gelesen, Vertrag fehlt, bestätigt, ohne Kontobewegung), Objekt, Suche
+(auch im Text der Dokumente), Zeitraum. Neue Dokumente werden beim Hochladen sofort gelesen. Was auf ein Objekt
+gezogen wurde, gehört zu ihm, solange der Text kein anderes nennt.
 
-Rechts zum gewählten Dokument: Öffnen, Herunterladen, „Neu lesen“, „Mit Modell lesen“ (wenn eingerichtet);
-Felder (Typen, Grundtyp, Datum, Beschreibung, Kontakt, Objekt, Zeitraum); „Speichern und bestätigen“, bei einem
-Mietvertrag ohne Vertrag „Speichern und weiter zum Mietvertrag“ oder „Nur ablegen“. Nur beim Grundtyp „Beleg“
-kommen Betrag, Nummer, Aussteller, IBAN, Kostenart, Kostenträger und Lohnanteil dazu: Ein Mietvertrag, ein Plan
-oder ein Schreiben hat sie nicht, und die Erkennung liest sie dort auch nicht. Die Zeilen folgen der Auswahl
-sofort; beim Speichern als Basisdokument bleiben ihre Werte unangetastet. Darunter:
+Was mit einem Dokument geschieht, folgt aus seinem Typ. Die Typen stehen in drei Gruppen:
+
+| Gruppe | Typen | Zahlungen |
+|---|---|---|
+| **Rechnungen und Zahlungsbelege** | Rechnung, Quittung / Kassenbon, Bescheid, Versicherungsbeitrag, Wasser-, Strom- / Gas-, Heizkosten- und Hausgeldabrechnung | Daraus wird gebucht. Ohne Zahlung steht das Dokument unter „ohne Kontobewegung“ |
+| **Verträge und eigene Abrechnungen** | Mietvertrag, sonstiger Vertrag, Wirtschaftsplan, Nebenkostenabrechnung | Sie sagen, was gezahlt wird. Die Zahlungen lassen sich zuordnen, gewartet wird auf keine |
+| **Unterlagen** | Übergabeprotokoll, Baupläne, Teilungserklärung, Grundbuchauszug, Energieausweis, Kontoauszug, Schriftverkehr, Sonstiges | Nur zum Nachschlagen |
+
+Mehrere Typen je Dokument sind möglich; es zählt die erste Gruppe, aus der einer angekreuzt ist.
+
+Rechts zum gewählten Dokument: Öffnen, Herunterladen, „Neu lesen“, „Mit Modell lesen“ (wenn eingerichtet); die
+Felder; „Speichern und bestätigen“. Die Felder folgen dem Typ sofort: Betrag, Nummer, Aussteller, IBAN, Kostenart
+und Kostenträger haben alle Rechnungen und aus der zweiten Gruppe alles außer dem Mietvertrag, den Lohnanteil nur
+Rechnungen. Was ausgeblendet ist, bleibt beim Speichern unangetastet. Bei einem Mietvertrag ohne Vertrag heißt der
+Knopf „Speichern und weiter zum Mietvertrag“. **„Nur ablegen“** behält ein Papier, das auf nichts warten soll: einen
+Mietvertrag ohne Vertrag, eine alte oder privat bezahlte Rechnung. Darunter:
 
 - **Mietvertrag: gelesene Angaben** bei einem Mietvertrag, mit Fundstellen. Über den Feldern steht, zu welchem
   Vertrag er gehört oder dass der noch fehlt (siehe Mietverträge).
-- **Passende Kontobewegungen** mit Bewertung und „Verknüpfen und buchen“.
+- **Kontobewegungen:** was auf das Dokument gezahlt wurde, mit Summe. Weicht sie vom Betrag des Dokuments ab, steht
+  der daneben: Eine Jahresrechnung nennt meist nur den Rest, die Abschläge kommen dazu. Bei einem Mietvertrag
+  stehen die gebuchten Mieten seines Mietverhältnisses schon da. Eine Bewegung mit gleichem Betrag wird mit
+  Bewertung und „Verknüpfen und buchen“ angeboten, alles Übrige über „Kontobewegungen zuordnen“. „Bar bezahlt:
+  buchen“ legt eine Buchung ohne Konto an. In der Liste steht 🏦, ab zwei Zahlungen mit der Zahl.
 - **Erkennung:** jedes gelesene Feld mit Fundstelle und Quelle (Regel, Modell, Bestand, Angabe), dazu Hinweise.
 - **Kostentabelle** bei einer Hausgeldabrechnung oder einem Wirtschaftsplan: jede gelesene Zeile mit Fundstelle,
   Kosten des Hauses, Schlüssel, Anteil, was davon umlagefähig ist, und der Kostenart; ob die Summen des Papiers
@@ -173,6 +193,39 @@ sofort; beim Speichern als Basisdokument bleiben ihre Werte unangetastet. Darunt
 Dieselbe Datei wird nur einmal abgelegt; ein zweiter Upload ergänzt nur die Verknüpfung. Der Name der Datei im
 Ordner des Bestands sagt, was sie ist (Datum, Objekt, Betreff, Nummer) und folgt späteren Änderungen;
 `architektur.md`, „Dateien eines Bestands“.
+
+### Dokumente und Zahlungen zuordnen
+
+Ein Dokument kann viele Zahlungen haben (die Abschläge eines Jahres und der Rest, alles, was auf einen Vertrag
+gezahlt wird), eine Zahlung mehrere Dokumente. Gewählt wird von beiden Seiten, immer nach demselben Muster:
+ankreuzen, einen Knopf drücken. Zuerst steht da, was passt, mit dem Grund; daneben steht, wie viel gewählt ist.
+
+- **Zahlungen eines Dokuments** `/documents/movements?document=ID`, vom Dokument aus „Kontobewegungen zuordnen“.
+  Filter: passende, alle, zugeordnete, nur offene, Konto, Suche, Zeitraum. „Auswahl verknüpfen“ verknüpft nur.
+  „Verknüpfen und offene buchen“ bucht die offenen dazu, mit der Kostenart und dem Objekt neben dem Knopf; was schon
+  gebucht ist, bleibt, wie es ist. Mieten werden an der Kontobewegung gebucht, nicht am Mietvertrag.
+- **Dokumente einer Zahlung** `/documents/choose?transaction=ID`, bei einer Buchung ohne Konto `?booking=ID`, von
+  dort aus „Andere Dokumente wählen“. Filter: Typ, alle oder nur ohne Kontobewegung, Suche, Zeitraum.
+
+Ein Beispiel ist die Gasrechnung von Juli bis Juni: Rechnung öffnen, „Kontobewegungen zuordnen“, die zwölf passenden
+Zahlungen ankreuzen, „Verknüpfen und offene buchen“. Die Abschläge zählen in dem Jahr, in dem sie bezahlt wurden; der
+Rest trägt den Zeitraum der Rechnung und lässt sich an seiner Kontobewegung zum Jahreswechsel teilen. Was dann noch
+abweicht, zeigt die Nebenkostenabrechnung (`nebenkosten.md`, „Kosten über den Jahreswechsel“).
+
+### Bedienung durch eine KI
+
+Wer die Zuordnung einem Programm überlassen will, das den Browser bedient, braucht dafür keine eigene Schnittstelle:
+
+- Anfangen bei `/documents?status=unbooked&year=all` (Rechnungen ohne Kontobewegung) und
+  `/transactions?status=open&year=all` (offene Bewegungen).
+- Jedes Kästchen, jedes Feld und jeder Knopf dieser Seiten trägt einen Namen, das Kästchen den seiner Zeile
+  („01.03.2026 Nordgas GmbH -180,00 € auswählen“). Ziehen mit der Maus ist nirgends nötig.
+- Filter und Suche stehen in der Adresse: `show=fit`, `all` oder `linked`, `state=open`, `search=`, `account=ID`,
+  `year=2026` oder `all`.
+- Verknüpft und gebucht wird nur auf Knopfdruck; danach sagt eine Meldung, was geschehen ist. Rückgängig: ✖ an der
+  Verknüpfung, „Buchung aufheben“ an der Kontobewegung.
+- Am besten bekommt die KI einen eigenen Benutzer mit „lesen und schreiben“ für den einen Bestand und ohne
+  Administratorrechte. Er lässt sich jederzeit sperren.
 
 ## Bilder `/pictures`
 

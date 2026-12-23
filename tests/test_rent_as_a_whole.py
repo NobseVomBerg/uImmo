@@ -14,10 +14,12 @@ import pytest
 
 from uimmo import banking, contacts, leases, properties, suggest
 from uimmo.billing import settlement
-from uimmo.db import Database, schema
+from uimmo.db import Database
 from uimmo.db.seed import COST_TYPES
 from uimmo.util import make_iban
 from uimmo.version import SCHEMA_VERSION
+
+from tests.test_document_groups import schema_with_base_type
 
 OWN = make_iban('DE', '777777770000000001')
 TENANT = make_iban('DE', '777777770000000002')
@@ -80,7 +82,7 @@ def test_a_new_stock_knows_rent_as_one_cost_type(db):
 def old_stock(path, keywords: str = 'miete,kaltmiete,grundmiete'):
     """A database as version 0.2 left it: the tables and the cost types of then, one booking of cold rent."""
     con = sqlite3.connect(path)
-    con.executescript(schema.SCHEMA.replace("    UploadedBy TEXT NOT NULL DEFAULT '',\n    IsFiledOnly INTEGER NOT NULL DEFAULT 0\n",
+    con.executescript(schema_with_base_type().replace("    UploadedBy TEXT NOT NULL DEFAULT '',\n    IsFiledOnly INTEGER NOT NULL DEFAULT 0\n",
                                             "    UploadedBy TEXT NOT NULL DEFAULT ''\n"))                    # added by version 0.4
     for order, row in enumerate([r for r in COST_TYPES if r[0] != 'MIETE'], 1):
         con.execute('INSERT INTO CostTypes (Code, Name, Kind, CostGroup, IsAllocatable, AllocationKey, MeterType, BetrKVNo, '
@@ -97,7 +99,7 @@ def test_an_existing_stock_gets_the_cost_type_and_keeps_its_bookings(tmp_path):
     old_stock(tmp_path / 'old.db')
     database = Database(tmp_path / 'old.db')
     try:
-        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 4
+        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 5
         rent = database.one("SELECT * FROM CostTypes WHERE Code = 'MIETE'")
         assert (rent['Name'], rent['Kind'], rent['CostGroup'], rent['AllocationKey']) == ('Miete', 'income', 'rent', 'direct')
         assert rent['SortOrder'] < database.val("SELECT SortOrder FROM CostTypes WHERE Code = 'KALTMIETE'")

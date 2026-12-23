@@ -5,19 +5,19 @@
 
 Each block is the third part of a form column: an upload area, the files that are linked,
 and small buttons to open, download, edit and unlink them. They work the same for properties,
-contacts and leases - the record is named by its entity type and ID.
+contacts, leases and payments - the record is named by its entity type and ID.
 """
 from .. import banking, contacts, files, money, properties, receipts
-from ..choices import BASE_TYPES, DOCUMENT_TYPES, PICTURE_TYPES
+from ..choices import DOCUMENT_TYPES, PICTURE_TYPES, document_group
 from ..i18n import t
 from ..receipts.lease import FIELD_LABELS
 from ..util import fmt_date, fmt_iban
-from . import layout
+from . import forms, layout
 from .html import Safe, join, json_attr, tag
 
 
 def dropzone(url: str, fields: dict, label: str, accept: str = None) -> Safe:
-    return tag('div', t(label), tag('input', type='file', multiple=True, accept=accept),
+    return tag('div', t(label), tag('input', type='file', multiple=True, accept=accept, aria_label=t(label)),
                cls='dropZone', data_dropzone=url, data_fields=json_attr(fields))
 
 
@@ -55,8 +55,8 @@ def pictures(req, entity_type: str, entity_id: int, back: str) -> Safe:
     tiles = []
     for picture in rows:
         caption = picture['Description'] or PICTURE_TYPES.get(picture['PictureType'], '')
-        actions = [tag('a', '⬇', href=picture_url(picture['ID']) + '&dl=1', cls='action-icon', title=t('Herunterladen')),
-                   tag('a', '✏️', href=f"/pictures?id={picture['ID']}", cls='action-icon', title=t('Eigenschaften'))]
+        actions = [layout.icon_link('⬇', picture_url(picture['ID']) + '&dl=1', 'Herunterladen'),
+                   layout.icon_link('✏️', f"/pictures?id={picture['ID']}", 'Eigenschaften')]
         if layout.need_write(req) and not picture['Inherited']:
             actions.append(layout.post_button('✖', '/files/unlink', {
                 'kind': 'Pictures', 'id': picture['ID'], 'link_type': entity_type, 'link_id': entity_id, 'back': back},
@@ -77,15 +77,15 @@ def documents(req, entity_type: str, entity_id: int, back: str) -> Safe:
     rows = files.linked_to(req.db, 'Documents', entity_type, entity_id)
     lines = []
     for doc in rows:
-        actions = [tag('a', '⬇', href=f"/file/document?id={doc['ID']}&dl=1", cls='action-icon', title=t('Herunterladen')),
-                   tag('a', '✏️', href=f"/documents?id={doc['ID']}", cls='action-icon', title=t('Eigenschaften'))]
+        actions = [layout.icon_link('⬇', f"/file/document?id={doc['ID']}&dl=1", 'Herunterladen'),
+                   layout.icon_link('✏️', f"/documents?id={doc['ID']}", 'Eigenschaften')]
         if layout.need_write(req) and not doc['Inherited']:
             actions.append(layout.post_button('✖', '/files/unlink', {
                 'kind': 'Documents', 'id': doc['ID'], 'link_type': entity_type, 'link_id': entity_id, 'back': back},
                 icon=True, title=t('Verknüpfung lösen'), confirm=t('Die Verknüpfung zu diesem Dokument lösen?')))
         lines.append(layout.row([
             (fmt_date(doc['DocumentDate']), 'nowrap'),
-            [document_types_text(doc['DocumentTypes']) + (' ↑ ' if doc['Inherited'] else ' '), contract_badge(req.db, doc)],
+            [document_types_text(doc['DocumentTypes']) + (' ↑ ' if doc['Inherited'] else ' '), state_badge(req.db, doc)],
             tag('a', doc['Description'] or doc['OriginalName'], href=f"/file/document?id={doc['ID']}", target='_blank'),
             (join(actions), 'nowrap')]))
     parts = []
@@ -94,7 +94,38 @@ def documents(req, entity_type: str, entity_id: int, back: str) -> Safe:
                               'Dokumente hierher ziehen oder klicken'))
     parts.append(layout.table(['Datum', 'Typ', 'Beschreibung', ''], lines, cls='plainTable',
                               empty='Noch keine Dokumente.'))
-    return layout.box(parts, title='Dokumente')
+    return layout.box(parts, title='Dokumente', id='documents')
+
+
+MAX_PICKED = 8              # fitting documents a payment offers; all others are on the page to choose from
+
+
+def document_choice(match: dict, can_pick: bool = True) -> Safe:
+    """A row of a list of documents to tick as many as belong to a payment. ``match``: ``receipts.documents_for``."""
+    doc = match['doc']
+    name = doc['Description'] or doc['OriginalName']
+    return layout.row([
+        layout.tick('id', doc['ID'], f"{name} {t('auswählen')}") if can_pick else '', (fmt_date(doc['DocumentDate']), 'nowrap'),
+        document_types_text(doc['DocumentTypes']),
+        [tag('a', name, href=f"/file/document?id={doc['ID']}", target='_blank'), tag('span', doc['CounterpartyName'], cls='quote')],
+        (money.fmt(doc['AmountCents']), 'num'),
+        [layout.badge(f"{match['score']} %", 'green' if match['score'] >= 85 else 'orange') if match['score'] else None,
+         tag('span', ' · '.join(match['reasons']), cls='quote')]], pick=(doc['AmountCents'] or 0) if can_pick else None)
+
+
+def document_picker(req, entity_type: str, entity_id: int, back: str):
+    """The documents that fit a payment, to put as many to it as belong there, and the way to all the others."""
+    if not layout.need_write(req):
+        return None
+    found = receipts.documents_for(req.db, entity_type, entity_id)
+    address = f"/documents/choose?{'transaction' if entity_type == 'Transaction' else 'booking'}={entity_id}&year=all"
+    form = tag('form', forms.hidden(kind='Documents', link_type=entity_type, link_id=entity_id, back=back),
+               layout.table(['', 'Datum', 'Typ', 'Dokument', ('Betrag', 'num'), 'Passt'],
+                            [document_choice(match) for match in found[:MAX_PICKED]], cls='plainTable'),
+               tag('div', layout.button('Auswahl verknüpfen', small=True), tag('span', data_picked=True, cls='hint'),
+                   cls='rowWithObjects'), method='post', action='/files/link') if found else layout.hint(
+        t('Kein Dokument passt in Betrag, Bankverbindung, Nummer oder Name.'))
+    return layout.box(form, layout.link_button('Andere Dokumente wählen', address, 'gray', small=True), title='Passende Dokumente')
 
 
 # ── tenancy agreements ───────────────────────────────────────────────────────
@@ -110,8 +141,9 @@ def contract_state(db, doc) -> str:
 CONTRACT_BADGES = {'missing': ('Vertrag fehlt', 'orange'), 'filed': ('nur abgelegt', 'gray')}
 
 
-def contract_badge(db, doc):
-    state = contract_state(db, doc)
+def state_badge(db, doc):
+    """What a document still lacks, or that it is kept without it. None for one with nothing to say."""
+    state = contract_state(db, doc) or ('filed' if doc['IsFiledOnly'] and document_group(doc['DocumentTypes']) == 'bill' else '')
     return layout.badge(t(CONTRACT_BADGES[state][0]), CONTRACT_BADGES[state][1]) if state else None
 
 
@@ -138,7 +170,7 @@ def waiting_contracts(req, property_id: int = None, without: int = None):
             cells.append(([layout.link_button('Mietvertrag anlegen', f"/leases?new=1&document={doc['ID']}{place}",
                                               'green', small=True), file_only_button(doc['ID'], back)], 'nowrap'))
         lines.append(layout.row(cells))
-    more = layout.hint(t('… und {count} weitere unter „Belege“.').format(count=len(rows) - 8)) if len(rows) > 8 else None
+    more = layout.hint(t('… und {count} weitere unter „Dokumente“.').format(count=len(rows) - 8)) if len(rows) > 8 else None
     return layout.box(layout.hint(t('Zu diesen Dokumenten gibt es noch keinen Mietvertrag. Erst mit ihm stehen Mieter und '
                                     'Miete an der Einheit.')),
                       layout.table(['Datum', 'Dokument', ''], lines, cls='plainTable'), more,
@@ -202,10 +234,6 @@ def bank_accounts(req, entity_type: str, entity_id: int, back: str) -> Safe:
     return layout.box(parts, title='Bankkonten')
 
 
-def base_type_text(code: str) -> str:
-    return BASE_TYPES.get(code, code)
-
-
 def delete_entity(req, entity_type: str, entity_id: int, delete_fn) -> int:
     """Delete a record that files can be linked to. With the form field ``with_files`` the
     files that belong to it alone go too; the others get a name without it. Returns how many
@@ -234,13 +262,16 @@ def with_files_checkbox() -> Safe:
 
 
 def links(req, kind: str, row_id: int, back: str) -> Safe:
-    """What a document or picture is linked to, with forms to link it to something else."""
+    """What a document or picture is linked to, with forms to link it to something else. The payments of a document
+    are not repeated here, they have a box of their own."""
     from .. import contacts, leases, properties
     from ..choices import LINK_TARGETS
     pages = {'Property': 'properties', 'Contact': 'contacts', 'Lease': 'leases', 'Transaction': 'transactions',
-             'Settlement': 'settlements'}
+             'Booking': 'transactions/journal', 'Settlement': 'settlements'}
     lines = []
     for link in files.links_of(req.db, kind, row_id):
+        if kind == 'Documents' and link['EntityType'] in files.PAYMENT_LINKS:
+            continue
         cells = [t(LINK_TARGETS[link['EntityType']][1]),
                  tag('a', link['Label'], href=f"/{pages[link['EntityType']]}?id={link['EntityID']}")]
         if layout.need_write(req):
@@ -261,7 +292,8 @@ def links(req, kind: str, row_id: int, back: str) -> Safe:
                              tag('input', type='hidden', name='id', value=row_id),
                              tag('input', type='hidden', name='link_type', value=entity_type),
                              tag('input', type='hidden', name='back', value=back),
-                             tag('select', [tag('option', text, value=value) for value, text in options], name='link_id'),
+                             tag('select', [tag('option', text, value=value) for value, text in options], name='link_id',
+                                 aria_label=t(label)),
                              layout.button(f'Mit {label} verknüpfen', 'blue', small=True),
                              method='post', action='/files/link', cls='rowWithObjects'))
     return layout.box(parts, title='Verknüpfungen')

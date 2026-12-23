@@ -37,11 +37,11 @@ def _cost_options(db) -> list:
             db.q('SELECT * FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
 
 
-def _select(name: str, options: list, value, empty: str = '–') -> Safe:
+def _select(name: str, options: list, value, label: str, empty: str = '–') -> Safe:
     items = [tag('option', empty, value='')] if empty is not None else []
-    items += [tag('option', label, value=key, selected=value is not None and str(key) == str(value))
-              for key, label in options]
-    return tag('select', items, name=name)
+    items += [tag('option', text, value=key, selected=value is not None and str(key) == str(value))
+              for key, text in options]
+    return tag('select', items, name=name, aria_label=t(label))
 
 
 def _scope(req: Request):
@@ -67,7 +67,7 @@ def _list_filters(req: Request, account, status) -> Safe:
     keep = [tag('input', type='hidden', name=n, value=v[-1]) for n, v in req.query.items() if n not in ('account', 'id')]
     account_form = tag('form', keep, tag('select', [tag('option', t('alle Konten'), value='')] + [
         tag('option', label, value=key, selected=key == account) for key, label in accounts],
-        name='account', data_autosubmit=True), method='get', action=req.view)
+        name='account', data_autosubmit=True, aria_label=t('Konto')), method='get', action=req.view)
     pills = [tag('a', t(label), href=req.url(status=key, id=None), cls='pill active' if key == status else 'pill')
              for key, label in STATUS_FILTER.items()]
     return join([account_form, pills, layout.property_select(req), layout.search_box(req)])
@@ -87,6 +87,14 @@ def _listed(req: Request, search: str) -> list:
     return _order(req).apply(banking.transactions(req.db, account, status, req.period(), _scope(req), search))
 
 
+def _clip(count: int):
+    """The documents of a payment in a list: a paper clip and, when there are several, how many. Which ones, says its page."""
+    if not count:
+        return ''
+    said = t('1 Dokument') if count == 1 else t('{count} Dokumente').format(count=count)
+    return tag('span', '📎' if count == 1 else f'📎 {count}', title=said, cls='nowrap')
+
+
 def _transaction_rows(req: Request, rows: list, selected) -> list:
     ctx = suggest.Context(req.db) if any(r['Status'] == 'open' for r in rows) else None
     out, suggested = [], 0
@@ -104,9 +112,9 @@ def _transaction_rows(req: Request, rows: list, selected) -> list:
         else:
             state = tag('span', t('ignoriert'), cls='muted')
         out.append(layout.row([
-            (fmt_date(tx['BookingDate']), 'nowrap'), tx['CounterpartyName'], tx['Purpose'],
+            (layout.row_link(fmt_date(tx['BookingDate']), req.url(id=tx['ID'])), 'nowrap'), tx['CounterpartyName'], tx['Purpose'],
             (tag('span', money.fmt(tx['AmountCents']), cls='errorColor' if tx['AmountCents'] < 0 else None), 'num'),
-            state, '📎' if tx['DocumentCount'] else ''],
+            state, _clip(tx['DocumentCount'])],
             req.url(id=tx['ID']), tx['ID'] == selected,
             {'open': 'row-open', 'booked': 'row-ok'}.get(tx['Status'], 'inactive')))
     return out
@@ -182,58 +190,44 @@ def _editor_box(req: Request, tx, lines: list) -> Safe:
         rows.append(tag('tr',
                         tag('td', tag('input', name='amount',
                                       value=line['Typed'] if 'Typed' in line else money.form_value(line['AmountCents']),
-                                      inputmode='decimal', autocomplete='off'), cls='colAmount'),
-                        tag('td', _select('cost_type', cost_options, line.get('CostTypeID'))),
-                        tag('td', _select('property', property_options, line.get('PropertyID'))),
-                        tag('td', _select('lease', lease_options, line.get('LeaseID'))),
+                                      inputmode='decimal', autocomplete='off', aria_label=t('Betrag')), cls='colAmount'),
+                        tag('td', _select('cost_type', cost_options, line.get('CostTypeID'), 'Kostenart')),
+                        tag('td', _select('property', property_options, line.get('PropertyID'), 'Objekt')),
+                        tag('td', _select('lease', lease_options, line.get('LeaseID'), 'Mietvertrag')),
                         tag('td', tag('input', type='date', name='period_from', value=line.get('PeriodFrom') or '',
-                                      title=t('Zeitraum von')),
+                                      title=t('Zeitraum von'), aria_label=t('Zeitraum von')),
                             tag('input', type='date', name='period_to', value=line.get('PeriodTo') or '',
-                                title=t('Zeitraum bis')), cls='colDate'),
-                        tag('td', tag('input', name='text', value=line.get('Text') or '', maxlength=300),
+                                title=t('Zeitraum bis'), aria_label=t('Zeitraum bis')), cls='colDate'),
+                        tag('td', tag('input', name='text', value=line.get('Text') or '', maxlength=300, aria_label=t('Text')),
                             tag('input', name='labor', value=line['TypedLabor'] if 'TypedLabor' in line
                                 else money.form_value(line['LaborCents']) if line.get('LaborCents') else '', placeholder=t('Lohnanteil'), inputmode='decimal',
-                                title=t('Darin enthaltene Arbeitskosten (§ 35a EStG)')),
+                                title=t('Darin enthaltene Arbeitskosten (§ 35a EStG)'), aria_label=t('Lohnanteil')),
                             tag('input', type='hidden', name='contact', value=line.get('ContactID') or '')),
                         tag('td', tag('button', '✖', type='button', cls='action-icon', data_remove_line=True,
-                                      title=t('Zeile entfernen')))))
+                                      title=t('Zeile entfernen'), aria_label=t('Zeile entfernen')))))
     table = tag('table', tag('thead', tag('tr', [tag('th', t(h)) for h in (
         'Betrag', 'Kostenart', 'Objekt', 'Mietvertrag', 'Zeitraum', 'Text / Lohnanteil', '')])), tag('tbody', rows),
         cls='splitTable')
     controls = [tag('button', t('Zeile hinzufügen'), type='button', data_add_line=True), tag('span', data_rest=True)]
     if layout.need_write(req):
         controls += [tag('label', tag('input', type='checkbox', name='learn', value='1', checked=True), ' ',
-                         t('Zuordnung merken')), layout.button('Buchen')]
+                         t('Zuordnung merken')), layout.button('Buchen'),
+                     layout.button('Zum Jahreswechsel teilen', 'gray', small=True, formaction='/transactions/split-year')]
     # the script looks for the lines, the button and the rest inside the element it is told: the whole form
     return layout.box(tag('form', forms.hidden(id=tx['ID'], back=req.url(use=None)), table,
                           tag('div', controls, cls='rowWithObjects'),
                           layout.hint(t('Der Zeitraum sagt, wofür die Zahlung ist (etwa das Abrechnungsjahr). Ohne '
-                                        'Zeitraum zählt das Buchungsdatum.')),
+                                        'Zeitraum zählt das Buchungsdatum. Reicht er über den Jahreswechsel, verteilt '
+                                        '„Zum Jahreswechsel teilen“ die Zeile nach Tagen auf die Jahre.')),
                           method='post', action='/transactions/book', data_split_editor=True,
                           data_total=tx['AmountCents']),
                       title='Buchen' if tx['Status'] == 'open' else 'Buchung ändern')
 
 
-def _documents_box(req: Request, tx) -> Safe:
-    back = req.url()
-    box = blocks.documents(req, 'Transaction', tx['ID'], back)
-    linked = {d['ID'] for d in files.linked_to(req.db, 'Documents', 'Transaction', tx['ID'])}
-    candidates = []
-    for doc in req.db.q("SELECT * FROM Documents WHERE BaseType = 'voucher' ORDER BY DocumentDate DESC LIMIT 300"):
-        if doc['ID'] in linked:
-            continue
-        score, _ = suggest.document_score(tx, doc)
-        label = f"{fmt_date(doc['DocumentDate'])} · {money.fmt(doc['AmountCents']) or '–'} · " \
-                f"{doc['Description'] or doc['OriginalName']}"
-        candidates.append((score, doc['ID'], ('★ ' if score else '') + label[:90]))
-    candidates.sort(key=lambda c: -c[0])
-    if not candidates or not layout.need_write(req):
-        return box
-    picker = tag('form', forms.hidden(kind='Documents', link_type='Transaction', link_id=tx['ID'], back=back),
-                 tag('select', [tag('option', label, value=doc_id) for _, doc_id, label in candidates[:80]], name='id'),
-                 layout.button('Beleg verknüpfen', 'blue', small=True), method='post', action='/files/link',
-                 cls='rowWithObjects')
-    return tag('div', box, layout.box(picker, layout.hint(t('★ = Betrag und weitere Merkmale passen.'))))
+def _documents_boxes(req: Request, entity_type: str, entity_id: int) -> list:
+    """The documents of a payment, and those that could belong to it."""
+    back = req.url() + '#documents'
+    return [blocks.documents(req, entity_type, entity_id, back), blocks.document_picker(req, entity_type, entity_id, back)]
 
 
 @route('GET', '/transactions')
@@ -263,7 +257,7 @@ def _transactions_page(req: Request, selected=None, typed: list = None, http_sta
                                              f'mindestens {suggest.SAFE_SCORE} % erreicht?'))
     left = [tag('div', summary, bulk, cls='rowWithObjects'),
             layout.table(['Datum', 'Gegenseite', 'Verwendungszweck', ('Betrag', 'num'), 'Zuordnung', ''],
-                         _transaction_rows(req, rows, selected), cls='listTable compact',
+                         _transaction_rows(req, rows, selected), cls='listTable compact movementList',
                          empty='Keine Kontobewegungen im gewählten Zeitraum.', sorting=_order(req))]
     if tx is None:
         right = [layout.box(layout.hint(t('Wähle links eine Kontobewegung. Offene Bewegungen zeigen ihren besten '
@@ -285,7 +279,7 @@ def _transactions_page(req: Request, selected=None, typed: list = None, http_sta
             right.append(_suggestions_box(req, tx, found))
         if tx['Status'] != 'ignored':
             right.append(_editor_box(req, tx, lines))
-        right.append(_documents_box(req, tx))
+        right += _documents_boxes(req, 'Transaction', tx['ID'])
     right.append(statement_zone(req))                   # always there, below whatever the movement shows
     return layout.page(req, 'transactions', layout.two_columns(left, right, even=True), 'Buchungen',
                        _menu2(req, 'list', _list_filters(req, account, status)), period=True, status=http_status)
@@ -350,6 +344,28 @@ def book(req: Request):
         return _transactions_page(req, tx_id, typed, 400)
     req.flash(t('Gebucht.'))
     return redirect(_next_open(req, tx_id, listed))
+
+
+@route('POST', '/transactions/split-year')
+def split_year(req: Request):
+    """The lines of the editor again, those that cross the turn of a year split by days. Nothing is stored."""
+    tx_id = req.f_id()
+    try:
+        before = _form_lines(req)
+        lines = [part for line in before for part in banking.split_by_year(line)]
+    except ValidationError as error:
+        lines = _typed_lines(req)
+        if not lines:
+            raise
+        req.flash(error.message, 'error')
+    else:
+        if len(lines) > len(before):
+            req.flash(t('Nach Tagen geteilt. Nennt die Rechnung andere Beträge, bitte ändern. Gebucht wird erst mit „Buchen“.'), 'info')
+        else:
+            req.flash(t('Keine Zeile hat einen Zeitraum, der über den Jahreswechsel reicht. Bitte „Zeitraum von“ und '
+                        '„Zeitraum bis“ eintragen.'), 'warn')
+    req.query = parse_qs(urlsplit(req.back('/transactions')).query, keep_blank_values=True)
+    return _transactions_page(req, tx_id, lines)
 
 
 def _search_of(req: Request) -> str:
@@ -443,16 +459,16 @@ def _journal_page(req: Request, selected=None, values=None, errors=None, status:
             expense += b['AmountCents']
         span = fmt_date(b['PeriodFrom']) + (' – ' + fmt_date(b['PeriodTo']) if b['PeriodTo'] else '') if b['PeriodFrom'] else ''
         target = f"/transactions?id={b['TransactionID']}" if b['TransactionID'] else req.url(id=b['ID'])
-        lines.append(layout.row([(fmt_date(b['BookingDate']), 'nowrap'), b['Abbreviation'] or '', b['CostTypeName'],
-                                 b['Text'] or b['CounterpartyName'] or '', (span, 'nowrap'),
-                                 (tag('span', money.fmt(b['AmountCents']), cls='errorColor' if b['AmountCents'] < 0 else None),
-                                  'num'), '🏦' if b['TransactionID'] else '✍'], target, b['ID'] == selected))
+        lines.append(layout.row([(layout.row_link(fmt_date(b['BookingDate']), target), 'nowrap'), b['Abbreviation'] or '',
+                                 b['CostTypeName'], b['Text'] or b['CounterpartyName'] or '', (span, 'nowrap'),
+                                 (tag('span', money.fmt(b['AmountCents']), cls='errorColor' if b['AmountCents'] < 0 else None), 'num'),
+                                 ['🏦' if b['TransactionID'] else '✍', ' ', _clip(b['DocumentCount'])]], target, b['ID'] == selected))
     lines.append(layout.row([t('Einnahmen'), '', '', '', '', (money.fmt(income), 'num'), ''], cls='sum'))
     lines.append(layout.row([t('Ausgaben'), '', '', '', '', (money.fmt(expense), 'num'), ''], cls='sum'))
     lines.append(layout.row([t('Überschuss'), '', '', '', '', (money.fmt(income + expense), 'num'), ''], cls='sum'))
     left = [_lease_filter(req, lease_id),
             layout.table(['Datum', 'Objekt', 'Kostenart', 'Text', 'Zeitraum', ('Betrag', 'num'), ''], lines,
-                         cls='listTable compact', sorting=order)]
+                         cls='listTable compact journalList', sorting=order)]
 
     booking = db.get('Bookings', selected) if selected else None
     if booking is not None and booking['TransactionID'] is not None:
@@ -472,7 +488,7 @@ def _journal_page(req: Request, selected=None, values=None, errors=None, status:
                method='post', action='/transactions/journal/save')
     sums = [layout.row([c['Name'], COST_KINDS[c['Kind']], (c['Count'], 'num'), (money.fmt(c['TotalCents']), 'num')])
             for c in banking.totals_by_cost_type(db, period or ('0000-01-01', '9999-12-31'), _scope(req))]
-    right = [layout.box(form),
+    right = [layout.box(form), *(_documents_boxes(req, 'Booking', booking['ID']) if booking else []),
              layout.box(layout.table(['Kostenart', 'Art', ('Anzahl', 'num'), ('Summe', 'num')], sums, cls='plainTable'),
                         layout.hint(t('Nach Leistungszeitraum, für den oben gewählten Zeitraum und das gewählte Objekt.')),
                         title='Summen je Kostenart')]
@@ -480,7 +496,7 @@ def _journal_page(req: Request, selected=None, values=None, errors=None, status:
     filters = join([
         tag('form', keep, tag('select', [tag('option', t('alle Kostenarten'), value='')] + [
             tag('option', label, value=key, selected=str(key) == cost_type) for key, label in cost_options],
-            name='cost_type', data_autosubmit=True), method='get', action=req.view),
+            name='cost_type', data_autosubmit=True, aria_label=t('Kostenart')), method='get', action=req.view),
         layout.property_select(req),
         tag('a', t('nach Leistungszeitraum'), href=req.url(basis='period'), cls='pill active' if basis == 'period' else 'pill'),
         tag('a', t('nach Buchungsdatum'), href=req.url(basis='date'), cls='pill active' if basis == 'date' else 'pill')])
@@ -585,7 +601,7 @@ def import_page(req: Request):
     accounts = banking.account_options(db)
     upload = tag('form',
                  tag('table',
-                     tag('tr', tag('td', t('Konto')), tag('td', _select('account', accounts, req.q_id('account'),
+                     tag('tr', tag('td', t('Konto')), tag('td', _select('account', accounts, req.q_id('account'), 'Konto',
                                                                         t('automatisch über die IBAN des Auszugs')))),
                      tag('tr', tag('td', t('Datei')), tag('td', tag('input', type='file', name='file', required=True,
                                                                     multiple=True, accept=STATEMENT_FILES))),

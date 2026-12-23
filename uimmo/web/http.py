@@ -180,6 +180,10 @@ class Request:
     def f_id(self, name: str = 'id'):
         return self._as_id(self.f(name))
 
+    def f_ids(self, name: str = 'id') -> list:
+        """The record IDs of all fields of this name (ticked rows of a list), each once, in their order."""
+        return [found for found in dict.fromkeys(map(self._as_id, self.f_all(name))) if found is not None]
+
     def wants_json(self) -> bool:
         return 'application/json' in (self.headers.get('Accept') or '')
 

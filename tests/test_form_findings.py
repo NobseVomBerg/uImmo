@@ -321,7 +321,7 @@ def test_a_credit_from_the_property_manager_is_house_money_and_not_a_tenants_pay
     account = banking.save_account(db, None, {'Name': 'Konto', 'IBAN': make_iban('DE', '500000000000000001'),
                                                'AccountType': 'Giro', 'IsActive': 1})
     files.store(db, 'Documents', 'Abrechnung.pdf', b'%PDF-1.4 statement', values={
-        'DocumentTypes': 'weg_statement', 'BaseType': 'voucher', 'DocumentDate': '2026-03-18', 'AmountCents': 9246,
+        'DocumentTypes': 'weg_statement', 'DocumentDate': '2026-03-18', 'AmountCents': 9246,
         'PropertyID': ids[4], 'CounterpartyIBAN': manager, 'CounterpartyName': 'Hausverwaltung Kranich GmbH',
         'PeriodFrom': '2025-01-01', 'PeriodTo': '2025-12-31', 'Status': 'confirmed'})
     tx = db.insert('BankTransactions', {

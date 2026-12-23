@@ -220,7 +220,7 @@ def finish_lease(db, document_id, lease_id) -> None:
              'PeriodFrom': row['StartDate'], 'PeriodTo': row['EndDate']}
     values = {column: value for column, value in known.items() if not (typed and doc[column])}
     if doc['DocumentTypes'] in ('', 'other'):
-        values.update(DocumentTypes='lease', **files.document_defaults('lease'))
+        values['DocumentTypes'] = 'lease'
     with db.tx():
         files.add_link(db, 'Documents', document_id, 'Lease', lease_id, rename=False)
         if not _linked(db, document_id, 'Property'):
@@ -230,11 +230,12 @@ def finish_lease(db, document_id, lease_id) -> None:
         files.refresh_name(db, 'Documents', document_id)
 
 
-def file_only(db, document_id) -> None:
-    """Keep a contract as a paper without a lease."""
+def file_only(db, document_id, on: bool = True) -> None:
+    """Keep a document without what is expected of it: a contract without a lease, a bill without a payment. ``on``:
+    False to expect it again."""
     if db.get('Documents', document_id) is None:
         raise NotFound('document')
     with db.tx():
-        db.update('Documents', document_id, {'Status': 'confirmed', 'IsFiledOnly': 1})
-        db.log('update', 'Documents', document_id, 'nur abgelegt')
+        db.update('Documents', document_id, {'Status': 'confirmed', 'IsFiledOnly': 1} if on else {'IsFiledOnly': 0})
+        db.log('update', 'Documents', document_id, 'nur abgelegt' if on else 'wieder offen')
         files.refresh_name(db, 'Documents', document_id)

@@ -14,7 +14,7 @@ from .. import config, system
 from ..version import APP_VERSION
 from . import http
 from . import (api, pages_accounts, pages_auth, pages_contacts, pages_dashboard, pages_documents,  # noqa: F401
-               pages_leases, pages_masterdata, pages_pictures, pages_properties, pages_settings,
+               pages_leases, pages_masterdata, pages_payments, pages_pictures, pages_properties, pages_settings,
                pages_settlements, pages_transactions)
 
 DEFAULT_PORT = 8090

@@ -35,7 +35,8 @@ uimmo/
   suggest.py             Buchungsvorschläge
   importers/             Kontoauszüge: camt.py, csvbank.py -> base.Statement
   receipts/              Belegerkennung: text.py, rules.py, model.py; statement.py (Kostentabelle einer Hausverwaltung),
-                         lease.py (Mietvertrag lesen), contract.py (vom Dokument zum Mietvertrag);
+                         lease.py (Mietvertrag lesen), contract.py (vom Dokument zum Mietvertrag), payments.py
+                         (Dokumente und ihre Zahlungen);
                          isolated.py und worker.py lesen im Kindprozess
   childproc.py           Kindprozesse mit Zeit-, Speicher- und Ausgabegrenze
   billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py
@@ -105,7 +106,7 @@ Fehlversuche ist begrenzt (`tests/test_login_throttle.py`).
   erzeugt, geht unverändert in die Seite. Seiten verketten kein HTML von Hand.
 - **Kein Inline-JavaScript, keine Inline-Styles.** Alle Seiten tragen eine Content-Security-Policy ohne
   `unsafe-inline`. Verhalten wird in `static/app.js` über `data-`Attribute angebunden (`data-post`,
-  `data-confirm`, `data-dropzone`, `data-lightbox`, `data-split-editor`, `data-autosubmit`, `data-href`).
+  `data-confirm`, `data-dropzone`, `data-lightbox`, `data-split-editor`, `data-autosubmit`, `data-href`, `data-pick`).
   Werte vom Server schreibt das Skript nur mit `textContent`.
 - Hochgeladene Dateien: Endung auf der Positivliste, Kennbytes müssen passen, der Dateiname wird von der App
   vergeben. Im Browser angezeigt werden nur PDF und Bilder, alles andere wird als Download ausgeliefert. Pfade
@@ -127,6 +128,16 @@ Zeile, `apply` ordnet die Zeilen, `layout.table(..., sorting=…)` macht die Kö
 `util.matching`.
 Stylesheet und Skript werden lange gecacht; die Adresse trägt die Version (`?v=`). **Eine Änderung an CSS oder
 JS braucht einen Versionssprung** in `uimmo/version.py`.
+
+**Listen zum Ankreuzen** (`web/pages_payments.py`, `blocks.document_picker`): `layout.tick` je Zeile, `layout.tick_all`
+im Kopf, `layout.row(…, pick=Cent)`. Das Skript zählt mit und kreuzt auch bei einem Klick auf die Zeile an; ohne Skript
+bleibt es ein gewöhnliches Formular.
+
+**Jedes Bedienelement hat einen Namen**, der ohne das Drumherum verständlich ist: `forms` und die Filter setzen
+`aria-label`, ein Knopf mit erklärendem `title` heißt weiter wie seine Aufschrift, und eine anklickbare Zeile enthält
+einen echten Link (`layout.row_link`). So lassen sich die Seiten auch mit der Tastatur, einem Vorleseprogramm oder von
+einer KI bedienen. Geprüft ist das bisher für die Seiten, auf denen Dokumente und Zahlungen zusammenkommen
+(`tests/test_document_payments.py`).
 
 ### Eine Seite hinzufügen
 
@@ -193,9 +204,9 @@ gefunden hat, steht einzeln in `tests/test_form_findings.py`; `tests/test_walk.p
 
 **Die Sonderfälle** (`oddities.py`) sind einzelne Abläufe, jeder eine Methode mit `@case`: zimmerweise
 Vermietung, Mieter gleichen Namens, Rücklastschrift, Kaution in Raten, Zählertausch, eine Rechnung für zwei
-Häuser, Mieter, die nur im hochgeladenen Vertrag stehen, Listen umschalten und sortieren … Jeder gibt ein, was
-er braucht, und sagt mit `expect`, was ein Nutzer am Ende sieht. Er lässt sich deshalb allein und beliebig oft
-durchspielen:
+Häuser, eine Gasrechnung über zwei Jahre mit ihren Abschlägen, Mieter, die nur im hochgeladenen Vertrag stehen,
+Listen umschalten und sortieren … Jeder gibt ein, was er braucht, und sagt mit `expect`, was ein Nutzer am Ende
+sieht. Er lässt sich deshalb allein und beliebig oft durchspielen:
 
 ```
 python -m uimmo.demo.oddities --list              die Fälle mit ihren Namen

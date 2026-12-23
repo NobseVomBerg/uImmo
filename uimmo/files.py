@@ -5,7 +5,8 @@
 
 Both kinds work the same way: a row in ``Documents`` or ``Pictures``, a file in the client's
 ``documents/`` or ``pictures/`` directory, and any number of links to properties, contacts,
-leases and bank transactions. This module is the only place that touches these files.
+leases, bank transactions and bookings without one. This module is the only place that touches
+these files.
 
 **File names** are made by the app: date, what the file belongs to, a subject, the ID::
 
@@ -31,7 +32,7 @@ from pathlib import Path
 
 from . import contacts
 from .choices import DOCUMENT_TYPES as DOCUMENT_LABELS
-from .choices import LINK_TARGETS, PICTURE_TYPES, VOUCHER_TYPES
+from .choices import BILL_TYPES, LINK_TARGETS, PICTURE_TYPES
 from .errors import NotFound, ValidationError
 from .util import fold, now, parse_date, safe_name_part, sha256_bytes, squeeze, tokens
 
@@ -315,10 +316,17 @@ def add_link(db, kind: str, row_id: int, entity_type: str, entity_id, rename: bo
     spec = KINDS[kind]
     if entity_type not in LINK_TARGETS:
         raise ValidationError('Diese Art der Verknüpfung gibt es nicht.')
-    if db.get(LINK_TARGETS[entity_type][0], entity_id) is None:
+    row, target = db.get(kind, row_id), db.get(LINK_TARGETS[entity_type][0], entity_id)
+    if row is None:
+        raise NotFound(kind)
+    if target is None:
         raise ValidationError('Das Ziel der Verknüpfung gibt es nicht.')
+    if entity_type == 'Booking' and target['TransactionID'] is not None:
+        raise ValidationError('Diese Buchung gehört zu einer Kontobewegung. Bitte dort verknüpfen.')
     db.execute(f"INSERT OR IGNORE INTO {spec['links']} ({spec['key']}, EntityType, EntityID) VALUES (?, ?, ?)",
                (row_id, entity_type, int(entity_id)))
+    if kind == 'Documents' and entity_type in PAYMENT_LINKS and row['IsFiledOnly'] and 'lease' not in row['DocumentTypes'].split(','):
+        db.update(kind, row_id, {'IsFiledOnly': 0})         # kept without a payment, and here it is after all
     if rename:
         refresh_name(db, kind, row_id)
 
@@ -421,9 +429,12 @@ def make_thumbs(db, picture_id: int, data: bytes) -> bool:
 
 # ── documents ────────────────────────────────────────────────────────────────
 
-def document_defaults(type_code: str) -> dict:
-    """``BaseType`` for a freshly recognised document type."""
-    return {'BaseType': 'voucher' if type_code in VOUCHER_TYPES else 'basic'}
+PAYMENT_LINKS = ('Transaction', 'Booking')          # what a payment is: a movement of an account or a booking in cash
+#: SQL for a document ``d``; fixed codes, nothing from a request. A bill is unpaid until a payment is put to it or it is
+#: kept without one.
+BILL = '(' + ' OR '.join(f"instr(',' || d.DocumentTypes || ',', ',{code},') > 0" for code in sorted(BILL_TYPES)) + ')'
+PAYMENTS = "(SELECT COUNT(*) FROM DocumentLinks p WHERE p.DocumentID = d.ID AND p.EntityType IN ('Transaction', 'Booking'))"
+UNPAID = f'({BILL} AND d.IsFiledOnly = 0 AND {PAYMENTS} = 0)'
 
 
 def describe_links(db, kind: str, row_id: int) -> str:

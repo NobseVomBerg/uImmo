@@ -10,8 +10,8 @@ The steps, each in its own module:
 2. ``rules``  - read type, date, amount, number, sender, period, property and cost type with
                 fixed rules;
 3. ``model``  - optionally let a local language model fill what the rules left empty;
-4. here       - write the reading into the document (never over values the user confirmed)
-                and find the bank transactions the receipt fits.
+4. here       - write the reading into the document (never over values the user confirmed).
+5. ``payments`` - find the payments a document fits, and put it to those the user chooses.
 
 Reading never assigns anything for good. The document gets the status ``read``; it becomes
 ``confirmed`` when the user saves it. Two kinds of paper have more to read than a bill:
@@ -20,17 +20,20 @@ terms from a tenancy agreement, which ``contract`` leads on to the lease itself.
 """
 import json
 
-from .. import files, suggest
-from ..choices import DOCUMENT_TYPES, VOUCHER_TYPES
+from .. import files
+from ..choices import BILL_TYPES, DOCUMENT_TYPES, PRICED_TYPES
 from ..errors import NotFound
-from ..util import now, tokens
+from ..util import fold, now, tokens
 from . import isolated, lease, model, rules, statement, text
 from .contract import (file_only, finish_lease, is_contract, lease_documents, lease_draft, lease_of, leases_of,
                        needs_lease)
+from .payments import (Payee, attach, booked_as, documents_for, matching_transactions, movements_for, pay_in_cash,
+                       payment, payments_of, rents_of)
 
-__all__ = ['read_document', 'read_new', 'matching_transactions', 'model_settings', 'reading_of', 'statement_of',
+__all__ = ['read_document', 'read_new', 'model_settings', 'reading_of', 'statement_of',
            'is_contract', 'lease_of', 'lease_documents', 'lease_draft', 'leases_of', 'needs_lease', 'finish_lease',
-           'file_only']
+           'file_only', 'Payee', 'attach', 'booked_as', 'documents_for', 'matching_transactions', 'movements_for', 'pay_in_cash',
+           'payment', 'payments_of', 'rents_of']
 
 #: document types whose cost table is read (``statement.read``)
 STATEMENT_TYPES = frozenset({'weg_statement', 'budget'})
@@ -42,7 +45,7 @@ _COLUMNS = {'date': 'DocumentDate', 'amount': 'AmountCents', 'invoice_number': '
             'period_from': 'PeriodFrom', 'period_to': 'PeriodTo', 'labor': 'LaborCents'}
 DECLARED = 'beim Hochladen so angegeben'
 #: what only a bill has; read from any other kind of document it is a number that means something else
-_VOUCHER_ONLY = ('amount', 'cost_type_id', 'labor')
+_BILL_ONLY = ('amount', 'cost_type_id', 'labor')
 _EMPTY = {'AmountCents': None, 'InvoiceNumber': '', 'CounterpartyName': '', 'CounterpartyIBAN': '',
           'ContactID': None, 'PropertyID': None, 'CostTypeID': None, 'PeriodFrom': None, 'PeriodTo': None,
           'LaborCents': 0}
@@ -85,7 +88,7 @@ def _text_of(db, doc, trusted: bool = False):
     try:
         data = files.path_of(db, 'Documents', doc).read_bytes()
     except (NotFound, OSError):
-        return '', 'Die Datei zum Beleg fehlt.'
+        return '', 'Die Datei zum Dokument fehlt.'
     if trusted:
         result = isolated.Extract(*text.extract(data, doc['MimeType']), True)
     else:
@@ -135,13 +138,8 @@ def read_document(db, document_id: int, use_model: bool = False, ctx=None, trust
         _as_statement(db, reading, content, type_code)
     elif type_code == 'lease':
         who = _as_lease(reading, content, ctx)
-    elif type_code in DOCUMENT_TYPES and type_code not in VOUCHER_TYPES:
-        for name in _VOUCHER_ONLY:                      # a contract or a plan is no bill, whatever numbers it holds
-            reading.fields.pop(name, None)
-        for name in ('counterparty_name', 'counterparty_iban'):
-            if reading.fields.get(name, {}).get('source') == 'rule':
-                del reading.fields[name]                # and nobody issued it: only a known contact stays
-        reading.notes = [note for note in reading.notes if note not in rules.AMOUNT_NOTES]
+    elif type_code in DOCUMENT_TYPES and type_code not in BILL_TYPES:
+        _as_no_bill(reading, type_code)
     _where_put(db, reading, document_id)
     values = {'Reading': json.dumps(reading.as_dict(), ensure_ascii=False), 'ReadAt': now(), 'ReadBy': read_by}
     if doc['Status'] != 'confirmed':
@@ -155,20 +153,22 @@ def read_document(db, document_id: int, use_model: bool = False, ctx=None, trust
             values['DocumentDate'] = files.date_from_name(doc['OriginalName']) or doc['UploadedAt'][:10]
         if type_code in DOCUMENT_TYPES:
             values['DocumentTypes'] = type_code
-            values['BaseType'] = files.document_defaults(type_code)['BaseType']
         cost_type = db.get('CostTypes', values.get('CostTypeID')) if values.get('CostTypeID') else None
-        if cost_type is not None and values.get('BaseType', doc['BaseType']) == 'voucher':
+        if cost_type is not None and PRICED_TYPES & set(values.get('DocumentTypes', doc['DocumentTypes']).split(',')):
             values['CostBearer'] = 'tenant' if cost_type['IsAllocatable'] else 'owner'
         if not doc['Description']:
             label = DOCUMENT_TYPES.get(values.get('DocumentTypes', doc['DocumentTypes']), '')
+            if type_code in ('contract', 'receipt'):
+                label = rules.title_word(reading.fields['document_type']['quote'], type_code)
             is_lease = who is not None
             if not is_lease:
                 who = [part for part in (values.get('CounterpartyName'), values.get('InvoiceNumber')) if part]
             made = ' '.join(([label] if type_code else []) + who)[:200]
-            # the name the user gave his file says more than "Mietvertrag Brandt" - unless the reading knows
-            # more than the type: "Rechnung allgemein" alone replaces no "Quittung Baumarkt"
+            # the name the file was given by its user says more than "Mietvertrag Brandt" - unless the reading knows more than
+            # the type or the sender alone: neither replaces a "Dachrinne Hinterhaus" or an "Angebot Mühlentor"
             named = files.upload_words(db, 'Documents', doc)
-            values['Description'] = named if named and (is_lease or not who or tokens(made) <= tokens(named)) else made
+            values['Description'] = named if named and (
+                is_lease or not type_code or not who or tokens(made) <= tokens(named)) else made
         values['Status'] = 'read'
     with db.tx():
         db.update('Documents', document_id, values)
@@ -204,7 +204,7 @@ def _as_lease(reading, content: str, ctx) -> list:
     is the tenant, its period the time of the lease and its date the day it was signed - any other date without
     a word before it may be a birthday. Returns the last names of the tenants, for the description."""
     found = lease.read(content, ctx)
-    for name in _VOUCHER_ONLY:
+    for name in _BILL_ONLY:
         reading.fields.pop(name, None)
     for name in ('invoice_number', 'counterparty_name', 'counterparty_iban', 'contact_id', 'period_from', 'period_to'):
         if reading.fields.get(name, {}).get('source') != 'model':
@@ -222,6 +222,24 @@ def _as_lease(reading, content: str, ctx) -> list:
     if found.get('tenants'):
         reading.set('contact_id', found.get('tenants')[0], found.fields['tenants']['quote'], 'context')
     return [', '.join(person['LastName'] for person in found.people)] if found.people else []
+
+
+def _as_no_bill(reading, type_code: str) -> None:
+    """Correct what the rules for invoices make of a paper that asks for no payment, whatever numbers it holds. A
+    contract keeps who it is with, its kind of cost and an amount that is named as one; a statement for a tenant what
+    is left to pay on it. Everything else has none of it, and nobody issued it: only a known contact stays."""
+    amount, drop = reading.fields.get('amount'), ['labor']
+    if type_code == 'contract':
+        named = amount and not {rules.NOTE_LARGEST, rules.NOTE_WEAK} & set(reading.notes)
+    else:
+        named = amount and type_code == 'operating_statement' and any(
+            word in fold(amount['quote']) for word in ('nachzahlung', 'guthaben'))
+        drop += ['cost_type_id'] + [name for name in ('counterparty_name', 'counterparty_iban')
+                                    if reading.fields.get(name, {}).get('source') == 'rule']
+    for name in drop if named else drop + ['amount']:
+        reading.fields.pop(name, None)
+    if not named:
+        reading.notes = [note for note in reading.notes if note not in rules.AMOUNT_NOTES]
 
 
 def _as_statement(db, reading, content: str, type_code: str) -> None:
@@ -244,22 +262,3 @@ def read_new(db, use_model: bool = False) -> int:
     for document_id in ids:
         read_document(db, document_id, use_model, ctx)
     return len(ids)
-
-
-def matching_transactions(db, doc, limit: int = 5) -> list:
-    """Bank transactions a receipt fits, best first: ``[{'tx', 'score', 'reasons'}]``.
-    Transactions the receipt is already attached to are left out."""
-    if doc['AmountCents'] is None:
-        return []
-    out = []
-    rows = db.q(
-        "SELECT t.*, a.Name AS AccountName FROM BankTransactions t JOIN BankAccounts a ON a.ID = t.BankAccountID "
-        "WHERE ABS(t.AmountCents) = ? AND t.Status <> 'ignored' AND NOT EXISTS (SELECT 1 FROM DocumentLinks l "
-        "WHERE l.DocumentID = ? AND l.EntityType = 'Transaction' AND l.EntityID = t.ID)",
-        (abs(doc['AmountCents']), doc['ID']))
-    for row in rows:
-        score, reasons = suggest.document_score(dict(row), doc)
-        if score:
-            out.append({'tx': dict(row), 'score': score, 'reasons': reasons})
-    out.sort(key=lambda m: (-m['score'], m['tx']['BookingDate']))
-    return out[:limit]

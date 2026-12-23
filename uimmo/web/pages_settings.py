@@ -492,7 +492,7 @@ def about(req: Request):
              ('Texterkennung für Scans (Tesseract)', t('vorhanden') if text.ocr_available() else t('nicht installiert'))]
     body = tag('div', layout.box(
         tag('h1', 'uImmo'), tag('p', t('Selbst gehostete Immobilienverwaltung: Objekte, Mietverträge, Kontobewegungen, '
-                                       'Belege und Nebenkostenabrechnung.')),
+                                       'Dokumente und Nebenkostenabrechnung.')),
         tag('table', [tag('tr', tag('td', t(label)), tag('td', str(value))) for label, value in facts], cls='plainTable'),
         tag('h3', t('Lizenz und Quelltext')),
         # AGPL section 13: whoever uses the app over a network is told where its source is

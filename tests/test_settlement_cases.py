@@ -19,9 +19,11 @@ import pytest
 
 from uimmo import contacts, files, leases, properties, receipts
 from uimmo.billing import engine, settlement
-from uimmo.db import Database, schema
+from uimmo.db import Database
 from uimmo.errors import ValidationError
 from uimmo.version import SCHEMA_VERSION
+
+from tests.test_document_groups import schema_with_base_type
 
 FIRST, LAST = datetime.date(2025, 1, 1), datetime.date(2025, 12, 31)
 
@@ -217,7 +219,7 @@ def test_own_use_is_named_in_lists_and_owes_nothing(db, house, own_use):
 @pytest.fixture
 def paper(db, house):
     document, _ = files.store(db, 'Documents', 'Abrechnung.pdf', b'%PDF-1.4 made up', links=[('Property', house['A'])],
-                              values={'DocumentTypes': 'weg_statement', 'BaseType': 'voucher', 'DocumentDate': '2026-03-01',
+                              values={'DocumentTypes': 'weg_statement', 'DocumentDate': '2026-03-01',
                                       'PropertyID': house['A']})
     return document
 
@@ -303,7 +305,7 @@ def test_only_papers_of_the_house_and_the_year_are_offered(db, house, paper):
 
 def old_schema() -> str:
     """The schema of version 1: today's without what later versions added."""
-    text = schema.SCHEMA
+    text = schema_with_base_type()
     cuts = [
         ("    UploadedBy TEXT NOT NULL DEFAULT '',\n    IsFiledOnly INTEGER NOT NULL DEFAULT 0\n", "    UploadedBy TEXT NOT NULL DEFAULT ''\n"),
         ("    CreatedAt TEXT NOT NULL,\n    IsOwnUse INTEGER NOT NULL DEFAULT 0\n", "    CreatedAt TEXT NOT NULL\n"),
@@ -328,7 +330,7 @@ def test_a_database_of_the_schema_before_is_brought_up_to_date(tmp_path):
     con.close()
     database = Database(path)
     try:
-        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 4
+        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 5
         assert database.one('SELECT IsOwnUse, StartDate FROM Leases WHERE ID = 1')['IsOwnUse'] == 0
         assert database.val('SELECT COUNT(*) FROM PropertyCostExclusions') == 0
         columns = {row['name'] for row in database.q('PRAGMA table_info(SettlementItems)')}

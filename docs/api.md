@@ -1,7 +1,7 @@
 # JSON-Schnittstelle (`/api/v1`)
 
-Gedacht für eine spätere App: Daten kompakt anzeigen, Belege aufnehmen und ablegen. Die Schnittstelle ist klein
-und wächst mit dem Bedarf. Code: `uimmo/web/api.py`.
+Gedacht für eine spätere App: Daten kompakt anzeigen, Dokumente aufnehmen und ablegen. Die Schnittstelle ist klein
+und wächst mit dem Bedarf; verknüpfen und buchen kann sie noch nicht. Code: `uimmo/web/api.py`.
 
 ## Anmeldung
 
@@ -22,7 +22,7 @@ Fehler kommen als `{"error": "Satz für den Nutzer"}` mit passendem Status (400,
 | `GET /api/v1/contacts?search=` | Kontakte mit `DisplayName` und Rollen |
 | `GET /api/v1/leases` | Mietverträge mit Einheit, Mietern, Beginn, Ende |
 | `GET /api/v1/transactions?status=open&account=1` | Kontobewegungen des Zeitraums der Sitzung (höchstens 500) |
-| `GET /api/v1/documents?status=read` | Dokumente mit `FileUrl` |
+| `GET /api/v1/documents?status=read` | Dokumente mit `FileUrl` und `Group`: `bill` (Rechnung oder Zahlungsbeleg), `standing` (Vertrag, eigene Abrechnung) oder `file` (Unterlage). `Group` ersetzt seit 0.5 `BaseType` |
 | `POST /api/v1/documents` | Dokument hochladen (multipart, Feld `file`; optional `link_type` und `link_id`). Antwort: `ID`, `isNew`, `document`, `reading` (gelesene Felder mit Fundstellen). Status 201, bei schon vorhandener Datei 200 |
 | `GET /file/document?id=1` | Die Datei; `&dl=1` als Download |
 | `GET /file/picture?id=1&size=s` | Bild oder Vorschau (`s`, `m`) |

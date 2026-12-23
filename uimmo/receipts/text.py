@@ -24,7 +24,7 @@ OCR_TIMEOUT = 120             # seconds for one page at most
 OCR_LANGUAGE = 'deu'
 
 NOTE_OCR = 'Text per Texterkennung (OCR) gelesen.'
-NOTE_NO_PDF_READER = 'pdfplumber ist nicht installiert: PDF-Belege werden nicht gelesen.'
+NOTE_NO_PDF_READER = 'pdfplumber ist nicht installiert: PDF-Dateien werden nicht gelesen.'
 NOTE_UNREADABLE = 'Die PDF-Datei ließ sich nicht lesen.'
 NOTE_SCAN_UNREAD = 'Die PDF-Datei enthält keinen Text (Scan). Für die Erkennung fehlt das Programm Tesseract.'
 NOTE_IMAGE_UNREAD = 'Bilder werden nur mit dem Programm Tesseract gelesen (nicht installiert).'

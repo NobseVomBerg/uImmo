@@ -134,11 +134,16 @@ def test_one_supplier_two_cost_types_are_told_apart(demo):
 
 
 def test_receipts_are_read_and_attached(demo):
-    """Every receipt of 2025 whose amount was paid in one sum is attached to its bank movement."""
-    db, _ = demo
-    attached = db.q("SELECT d.InvoiceNumber FROM Documents d JOIN DocumentLinks l ON l.DocumentID = d.ID "
-                    "WHERE l.EntityType = 'Transaction' ORDER BY d.InvoiceNumber")
-    assert [r['InvoiceNumber'] for r in attached] == ['2025-041', '2025-102', '2025-1187', '20250611', '77-123456']
+    """Every receipt of 2025 is attached to its bank movements: those paid in one sum by their suggestion, the two notices
+    paid in parts by what fits them - and that adds up to their amount."""
+    db, stats = demo
+    attached = {r['InvoiceNumber']: (r['N'], -r['Paid'] == r['AmountCents']) for r in db.q(
+        'SELECT d.InvoiceNumber, d.AmountCents, COUNT(*) AS N, SUM(t.AmountCents) AS Paid FROM Documents d JOIN DocumentLinks l '
+        "ON l.DocumentID = d.ID AND l.EntityType = 'Transaction' JOIN BankTransactions t ON t.ID = l.EntityID GROUP BY d.ID")}
+    once = dict.fromkeys(('2025-041', '2025-102', '2025-1187', '20250611', '77-123456'), (1, True))
+    assert attached == {**once, '50123456789': (4, True), '7700815': (2, True)} and stats['linked_parts'] == 6
+    waiting = db.q(f'SELECT d.DocumentDate FROM Documents d WHERE {files.UNPAID}')
+    assert len(waiting) == 3 and all(r['DocumentDate'] > '2026' for r in waiting), 'the open year only'
     repair = db.one("SELECT d.*, p.Abbreviation FROM Documents d JOIN Properties p ON p.ID = d.PropertyID "
                     "WHERE d.InvoiceNumber = '20250611'")
     assert (repair['AmountCents'], repair['LaborCents'], repair['Abbreviation']) == (41200, 24500, 'Linden12-WE3')

@@ -26,7 +26,8 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 ## Mietverwaltung
 
 - Heizkostenabrechnung nach Heizkostenverordnung (Grund- und Verbrauchsanteil, Warmwasser).
-- Kosten mit Zeitraum über die Jahresgrenze anteilig auf zwei Abrechnungen verteilen.
+- Kosten über den Jahreswechsel teilt der Nutzer, mit einem Vorschlag nach Tagen. Die Teilbeträge, die eine Rechnung
+  nennt (Verbrauch bis 31. Dezember, Verbrauch ab 1. Januar), liest niemand, und nach Gradtagen wird nicht gerechnet.
 - Mahnwesen: Mahnstufen und Schreiben aus dem Mieterkonto.
 - Mieterhöhung: Staffel und Index, Schreiben, Fristen.
 - Kautionsabrechnung beim Auszug; Kautionskonto je Mieter mit Zinsen.
@@ -48,8 +49,14 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
   nicht als doppelt erkannt, weil sich die Texte unterscheiden.
 - Buchungen nach dem Abschluss einer Abrechnung sperren oder kennzeichnen.
 
-## Belege
+## Dokumente
 
+- Abschläge und laufende Zahlungen werden mit einem Griff zugeordnet, aber nicht von selbst: Die nächste Zahlung an
+  denselben Versorger hängt sich nicht an seinen Vertrag.
+- Als Betrag einer Jahresrechnung wird der Rest gelesen. Gesamtkosten und geleistete Abschläge stehen meist daneben;
+  gelesen ließen sie sich mit den zugeordneten Zahlungen vergleichen.
+- Eine KI kann die Zuordnung über die Oberfläche erledigen (`funktionen.md`, „Bedienung durch eine KI“). Ausprobiert ist
+  das nur an den Demodaten. Die JSON-Schnittstelle kann weder verknüpfen noch buchen.
 - Ein Dokument wird beim Hochladen in derselben Anfrage gelesen. Bei einem mehrseitigen Scan dauert die
   Texterkennung bis zu zwei Minuten, und so lange zeigt die Seite „Wird hochgeladen …“. Ablegen und Lesen
   trennen (Status „wird gelesen“).

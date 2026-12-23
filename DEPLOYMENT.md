@@ -228,19 +228,19 @@ im Projektordner) und `UIMMO_DATA` im Dienst hinterlegen.
 ## Belegerkennung
 
 - **PDFs mit Textebene** liest die App immer, höchstens die ersten 30 Seiten.
-- **Scans und Fotos** nur mit Tesseract (im Image enthalten). Ohne das Programm bleibt der Beleg ungelesen
-  und wird trotzdem abgelegt.
+- **Scans und Fotos** nur mit Tesseract (im Image enthalten). Ohne das Programm bleibt das Dokument
+  ungelesen und wird trotzdem abgelegt.
 - **Eigener Prozess:** Eine hochgeladene PDF oder ein Bild liest nie der Server selbst, sondern je Datei ein
   kurzlebiger Python-Prozess (derselbe Interpreter, dieselben Pakete, keine zusätzliche Installation). Er hat
   höchstens 120 Sekunden; unter Linux, also auch im Container, gilt zusätzlich eine Speichergrenze von 1 GiB.
   Je Serverprozess wird eine Datei zurzeit gelesen, weitere warten. Ein langer Scan wird so weit gelesen, wie
-  die Zeit reicht; der Beleg sagt dann, bis zu welcher Seite. Läuft die Zeit ab oder scheitert das Lesen,
-  bleibt der Beleg abgelegt und ungelesen, mit einem Hinweis; „Lesen“ am Beleg versucht es erneut.
+  die Zeit reicht; am Dokument steht dann, bis zu welcher Seite. Läuft die Zeit ab oder scheitert das Lesen,
+  bleibt das Dokument abgelegt und ungelesen, mit einem Hinweis; „Neu lesen“ versucht es noch einmal.
 - **Unter Windows** gibt es die Speichergrenze nicht, und ein nach Zeitablauf noch laufendes Tesseract wird
   nicht mit beendet. Dort schützt allein die Zeitgrenze.
 - **Modell (optional):** Unter *Einstellungen → Allgemein* Endpunkt und Namen eines Modells eintragen, das über die
   Ollama-Schnittstelle erreichbar ist, zum Beispiel `http://localhost:11434/api/chat`. Ohne Eintrag arbeiten
-  nur die festen Regeln. Das Modell wird je Beleg über „Mit Modell lesen“ gefragt; antwortet es nicht, bleibt
+  nur die festen Regeln. Das Modell wird je Dokument über „Mit Modell lesen“ gefragt; antwortet es nicht, bleibt
   alles, wie es ist.
 - **Modell und Container:** Im Container ist `localhost` der Container selbst, nicht der Rechner, auf dem
   Ollama läuft. Als Endpunkt die Adresse des Rechners im Netz eintragen (zum Beispiel
@@ -262,7 +262,7 @@ python main.py --demo
   frischen Installation ist `demo` zugleich Administrator. Vor echten Daten: das Passwort ändern oder den
   Benutzer löschen – und die Demodaten nie auf einer Instanz anlegen, die von außen erreichbar ist.
 - Inhalt: ein Mehrfamilienhaus mit vier Wohnungen und Garage, eine vermietete Eigentumswohnung in einer WEG,
-  sieben Mietverträge, zehn Dienstleister, 308 Kontobewegungen aus zwei Jahren, zehn Belege und eine
+  sieben Mietverträge, zehn Dienstleister, 308 Kontobewegungen aus zwei Jahren, zehn Rechnungen und Bescheide und eine
   Nebenkostenabrechnung als Entwurf.
 - „Demo Familie Sommer“ gibt die App sich selbst über ihre Formulare ein: ein Haus mit Laden und Eigennutzung,
   vier Wohnungen in drei WEG mit den Abrechnungen und Wirtschaftsplänen ihrer Hausverwaltungen, 290

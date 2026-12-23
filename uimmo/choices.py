@@ -37,30 +37,32 @@ ACCOUNT_TYPES = {
     'Other': 'Sonstiges',
 }
 
-DOCUMENT_TYPES = {
-    'invoice': 'Rechnung allgemein',
-    'notice': 'Bescheid (Steuer, Gebühren)',
-    'water': 'Wasserabrechnung',
-    'energy': 'Strom- / Gasabrechnung',
-    'heating': 'Heizkostenabrechnung',
-    'insurance': 'Versicherung',
-    'operating_statement': 'Nebenkostenabrechnung',
-    'weg_statement': 'Hausgeldabrechnung',
-    'budget': 'Wirtschaftsplan',
-    'lease': 'Mietvertrag',
-    'handover': 'Übergabeprotokoll',
-    'plans': 'Baupläne',
-    'partition': 'Teilungserklärung',
-    'land_register': 'Grundbuchauszug',
-    'energy_certificate': 'Energieausweis',
-    'bank_statement': 'Kontoauszug',
-    'letter': 'Schriftverkehr',
-    'other': 'Sonstiges',
+#: The document types in the three groups their form shows them in: code -> (heading, what it means, {type: label}).
+#: A bill waits for its payment. A standing paper says what is paid again and again: payments can be put to it, but none
+#: has to be. A file is only kept.
+DOCUMENT_GROUPS = {
+    'bill': ('Rechnungen und Zahlungsbelege', 'Daraus wird gebucht: mit Betrag, Kostenart und Kontobewegung.', {
+        'invoice': 'Rechnung', 'receipt': 'Quittung / Kassenbon', 'notice': 'Bescheid (Steuer, Gebühren)',
+        'insurance': 'Versicherungsbeitrag', 'water': 'Wasserabrechnung', 'energy': 'Strom- / Gasabrechnung',
+        'heating': 'Heizkostenabrechnung', 'weg_statement': 'Hausgeldabrechnung'}),
+    'standing': ('Verträge und eigene Abrechnungen', 'Sie sagen, was gezahlt wird. Die Zahlungen lassen sich zuordnen.', {
+        'lease': 'Mietvertrag', 'contract': 'Sonstiger Vertrag', 'budget': 'Wirtschaftsplan',
+        'operating_statement': 'Nebenkostenabrechnung'}),
+    'file': ('Unterlagen', 'Nur zum Nachschlagen.', {
+        'handover': 'Übergabeprotokoll', 'plans': 'Baupläne', 'partition': 'Teilungserklärung',
+        'land_register': 'Grundbuchauszug', 'energy_certificate': 'Energieausweis', 'bank_statement': 'Kontoauszug',
+        'letter': 'Schriftverkehr', 'other': 'Sonstiges'}),
 }
+DOCUMENT_TYPES = {code: label for _, _, types in DOCUMENT_GROUPS.values() for code, label in types.items()}
+BILL_TYPES = frozenset(DOCUMENT_GROUPS['bill'][2])
+PRICED_TYPES = BILL_TYPES | {'contract', 'budget', 'operating_statement'}       # name an amount, an issuer, a kind of cost
 
-BASE_TYPES = {'basic': 'Basisdokument', 'voucher': 'Beleg (buchungsrelevant)'}
-# document types that make a new upload a voucher
-VOUCHER_TYPES = frozenset({'invoice', 'notice', 'water', 'energy', 'heating', 'insurance', 'weg_statement'})
+
+def document_group(codes: str) -> str:
+    """The group of a document by its types ("lease,invoice"): a bill among them makes it one, then a standing paper."""
+    chosen = set((codes or '').split(','))
+    return next((group for group in ('bill', 'standing') if chosen & set(DOCUMENT_GROUPS[group][2])), 'file')
+
 
 COST_BEARERS = {'': '–', 'tenant': 'Mieter', 'owner': 'Eigentümer', 'weg': 'WEG'}
 
@@ -116,6 +118,7 @@ LINK_TARGETS = {
     'Contact': ('Contacts', 'Kontakt'),
     'Lease': ('Leases', 'Mietvertrag'),
     'Transaction': ('BankTransactions', 'Kontobewegung'),
+    'Booking': ('Bookings', 'Buchung'),
     'Settlement': ('Settlements', 'Abrechnung'),
 }
 

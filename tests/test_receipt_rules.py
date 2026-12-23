@@ -283,7 +283,7 @@ def test_empty_text_gives_a_note_and_no_fields(db):
     for text in ('', '   \n\n ', None):
         reading = read(db, text)
         assert reading.fields == {}
-        assert reading.notes == ['Der Beleg enthält keinen lesbaren Text.']
+        assert reading.notes == ['Das Dokument enthält keinen lesbaren Text.']
 
 
 def test_total_without_label_takes_the_largest_amount(db):
@@ -422,8 +422,10 @@ def test_what_stands_first_says_whether_a_paper_is_the_lease_itself(db, text, ki
 @pytest.mark.parametrize('name, kind', [
     ('20251015 Mietvertrag Lindner.pdf', 'lease'), ('Wohnraummietvertrag_EG.PDF', 'lease'), ('mietvertrag.jpg', 'lease'),
     ('Kündigung Mietvertrag Lindner.pdf', ''), ('Übergabeprotokoll zum Mietvertrag.pdf', ''), ('scan0001.pdf', ''),
-    ('Rechnung 4711.pdf', ''), ('', '')])
-def test_the_name_of_a_file_tells_a_contract(name, kind):
+    ('Rechnung 4711.pdf', 'invoice'), ('Handwerkerrechnung.pdf', 'invoice'), ('Jahresabrechnung.pdf', ''),
+    ('Wohnflächenberechnung.pdf', ''), ('Quittung zur Rechnung 4711.pdf', 'receipt'), ('Gerätemietvertrag.pdf', 'contract'),
+    ('Kündigung Wartungsvertrag.pdf', ''), ('', '')])
+def test_the_name_of_a_file_tells_what_it_is(name, kind):
     assert rules.kind_in_name(name) == kind
 
 

@@ -441,7 +441,7 @@ def test_merge_ignores_a_one_sided_period():
 
 def test_merge_maps_kinds_and_skips_unmapped_ones():
     """Kinds with the same meaning map to this app's codes; others give no document type."""
-    for art, code in (('bescheid', 'notice'), ('kassenbon', 'invoice'), ('mietvertrag', 'lease'),
+    for art, code in (('bescheid', 'notice'), ('kassenbon', 'receipt'), ('mietvertrag', 'lease'),
                       ('kontoauszug', 'bank_statement')):
         reading = rules.Reading()
         model.merge_into(reading, make_record(art=art, betraege=[]), TEXT)

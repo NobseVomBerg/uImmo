@@ -295,7 +295,7 @@ class Walk(Steps):
                 {'PeriodFrom': f'{YEAR + 1}-01-01', 'PeriodTo': f'{YEAR + 1}-12-31'})
             text = self.open(f'/documents?id={document}').plain()
             if f"Neues Hausgeld je Monat: {money.fmt(flat['new'])}" not in text:
-                raise WalkError(f'{name}: Das neue Hausgeld von {money.fmt(flat["new"])} steht nicht am Beleg.')
+                raise WalkError(f'{name}: Das neue Hausgeld von {money.fmt(flat["new"])} steht nicht am Dokument.')
         self.log(f"{self.stats['papers']} Papiere hochgeladen, geprüft und bestätigt")
 
     # ── booking ─────────────────────────────────────────────────────────────
@@ -432,7 +432,7 @@ def report(walk: Walk) -> str:
         f"Formulardurchlauf: {s['forms']} Formulare abgeschickt, {walk.b.requests} Anfragen.",
         f"Mietverträge: {s['contracts']} aus hochgeladenen Verträgen vorbelegt, {s['contract_right']} von {filled} "
         f"geprüften Feldern richtig, {s['contract_empty']} leer, {s['contract_wrong']} falsch.",
-        f"Belege: {s['papers']} Papiere, {s['fields_right']} von {fields} geprüften Feldern richtig gelesen, "
+        f"Dokumente: {s['papers']}, {s['fields_right']} von {fields} geprüften Feldern richtig gelesen, "
         f"{s['fields_empty']} leer, {s['fields_wrong']} falsch.",
         f"Buchungen: {s['movements']} Bewegungen, {s['booked_safe']} mit sicherem Vorschlag, {s['booked_offer']} nach "
         f"Vorschlag bestätigt, {s['booked_by_hand']} von Hand (davon {s['split_by_hand']} ein sicherer Vorschlag, "

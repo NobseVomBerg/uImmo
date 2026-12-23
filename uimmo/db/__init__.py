@@ -56,6 +56,7 @@ class Database:
         if version == SCHEMA_VERSION:
             return
         with self.tx():
+            version = self.conn.execute('PRAGMA user_version').fetchone()[0]        # another request may have been faster
             if version == 0:
                 # executescript would commit on its own; run the statements one by one inside the transaction
                 for statement in _statements(schema.SCHEMA):

@@ -25,8 +25,11 @@ PASSWORD = 'odd-cases-2025'
 LISTS = ['/properties', '/contacts', '/leases', '/accounts', '/transactions', '/transactions/journal', '/transactions/import',
          '/transactions/rules', '/documents', '/pictures', '/settlements', '/masterdata', '/masterdata/meters',
          '/admin/users', '/admin/clients']
-# columns that show a sign or are sorted by meaning and not by the text they show
-BY_MEANING = {'Status', 'Zuordnung', 'Admin', 'Aktiv', 'umlagef.', 'Herkunft'}
+# lists to tick rows in, for one document or one payment
+PICKERS = ['/documents/movements?show=all&document={bill}', '/documents/movements?show=linked&document={bill}',
+           '/documents/choose?transaction={payment}']
+# columns that show a sign, are sorted by meaning and not by the text they show, or show more than they are sorted by
+BY_MEANING = {'Status', 'Zuordnung', 'Admin', 'Aktiv', 'umlagef.', 'Herkunft', 'Passt', 'Kontobewegung', 'Dokument'}
 
 
 def new_stock(root, name: str) -> int:
@@ -152,8 +155,24 @@ def in_order(values: list, down: bool) -> bool:
 @pytest.mark.parametrize('address', LISTS)
 def test_every_heading_sorts_its_list_both_ways(user, address, view):
     page = user.open(f'{address}?year=all&status=&view={view}&property=&account=&role=&type=&kind=')
+    assert len(cells_of(page)[1]) > 1 or address in ('/pictures', '/admin/users', '/admin/clients', '/settlements'), 'nothing to sort'
+    turn_every_heading(user, page, address)
+
+
+@pytest.mark.parametrize('address', PICKERS)
+def test_every_heading_sorts_a_list_to_choose_from(done, user, address):
+    """What fits stands first until a heading is clicked; the page keeps its document or payment then."""
+    payment = user.targets(user.search(user.open('/transactions?status=&year=all&account=&property='), 'Neues Tor Muehle'))[0]
+    page = user.open(address.format(bill=done.ids['document']['gas:rechnung'], payment=re.search(r'[?&]id=(\d+)', payment).group(1))
+                     + '&year=all&status=&type=')
+    count, boxes = len(cells_of(page)[1]), len(re.findall('<input type="checkbox" name="(?:id|tx)"', page.text))
+    already = count if 'linked' in address else 12 if 'movements' in address else 0             # what is put there has no box
+    assert count > 5 and boxes == count - already
+    turn_every_heading(user, page, address)
+
+
+def turn_every_heading(user, page: Page, address: str) -> None:
     heads, rows = cells_of(page)
-    assert len(rows) > 1 or address in ('/pictures', '/admin/users', '/admin/clients', '/settlements'), f'{address}: nothing to sort'
     sortable = [text.rstrip('▲▼') for text, href in page.links if 'sort=' in href]
     assert sortable, address
     for heading in sortable:

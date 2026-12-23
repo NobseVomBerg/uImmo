@@ -24,7 +24,7 @@ import itertools
 import re
 from dataclasses import dataclass, field
 
-from . import contacts, leases, properties
+from . import contacts, files, leases, properties
 from .util import MONTHS, add_months, clean_iban, fold, keyword_count, month_end, squeeze, to_date, tokens
 
 SAFE_SCORE = 85
@@ -88,8 +88,7 @@ class Context:
             lease['RuleIbans'] = {r['MatchIBAN'] for r in self.rules if r['LeaseID'] == lease['ID'] and r['MatchIBAN']}
             self.leases.append(lease)
         self.documents = [dict(r) for r in db.q(
-            "SELECT d.* FROM Documents d WHERE d.BaseType = 'voucher' AND d.AmountCents IS NOT NULL "
-            "AND NOT EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID AND l.EntityType = 'Transaction')")]
+            f'SELECT d.* FROM Documents d WHERE {files.UNPAID} AND d.AmountCents IS NOT NULL')]
         self.account_property = {}
         for row in db.q("SELECT BankAccountID, COUNT(*) AS N, MIN(EntityID) AS PropertyID FROM BankAccountLinks "
                         "WHERE EntityType = 'Property' GROUP BY BankAccountID"):

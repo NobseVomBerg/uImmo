@@ -262,7 +262,7 @@ class Browser:
         if self.cookie:
             send['Cookie'] = f'uimmo_session={self.cookie}'
         send.update(headers or {})
-        response = http.process(method, path, send, body)
+        response = http.process(method, path.partition('#')[0], send, body)      # the anchor never reaches the server
         self.requests += 1
         for name, value in response.headers:
             found = re.match(r'uimmo_session=([^;]*)', value) if name.lower() == 'set-cookie' else None

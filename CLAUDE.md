@@ -17,7 +17,8 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
 
 - Wortwahl in Oberfläche und Doku: Die Daten, in denen man arbeitet, heißen **Bestand** (im Code `client`,
   Tabelle `Clients`). „Kunde“ steht nur dort, wo eine Hausverwaltung und ihre Kunden gemeint sind
-  (`tests/test_own_stock.py`).
+  (`tests/test_own_stock.py`). Ein abgelegtes Papier heißt **Dokument**; „Rechnung“ oder „Beleg“ steht nur, wo die
+  Gruppe „Rechnungen und Zahlungsbelege“ gemeint ist (`choices.DOCUMENT_GROUPS`).
 
 - Der Owner wird geduzt.
 - Sprachen: Code, Kommentare, Docstrings, Tabellen und Spalten englisch (Tabellen und Spalten PascalCase).
@@ -56,6 +57,8 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
   `read_document(..., trusted=True)` sind nur für Dateien, die die App selbst erzeugt hat.
 
 **Oberfläche**
+- Jedes Feld, Kästchen und jeder Knopf hat einen Namen, der allein verständlich ist (`aria-label`): Die Seiten sollen
+  sich auch von einem Programm bedienen lassen.
 - Styles nur in `immo.css`, vorhandene Klassen wiederverwenden. CSS oder JS geändert: Version in
   `uimmo/version.py` erhöhen (lange gecacht).
 

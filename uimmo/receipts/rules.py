@@ -51,12 +51,27 @@ _KINDS = [
     ('land_register', ('grundbuchauszug', 'grundbuch von'), ()),
     ('partition', ('teilungserklaerung',), ()),
     ('bank_statement', ('kontoauszug',), ()),
+    ('receipt', ('kassenbon', 'kassenbeleg', 'kassenzettel', 'kundenbeleg', 'quittung', 'rueckgeld'), ()),   # see _receipt_word
     ('notice', ('bescheid', 'grundbesitzabgaben', 'festsetzung'), ()),
     ('insurance', ('versicherungsschein', 'beitragsrechnung', 'versicherung'), ('beitrag', 'praemie')),
     ('water', ('wasser',), ('abrechnung', 'rechnung', 'verbrauch')),
     ('energy', ('strom', 'erdgas', 'gasabrechnung', 'energie'), ('abrechnung', 'verbrauch', 'kwh')),
-    ('invoice', ('rechnung', 'invoice', 'quittung'), ()),
+    ('invoice', ('rechnung', 'invoice'), ()),
 ]
+_RECEIPT = re.compile(r'kassenbon|kassenbeleg|kassenzettel|kundenbeleg|(?<![a-z])quittung|rueckgeld')
+_ASKS = re.compile(r'(?<!be)rechnung|bescheid|mahnung')             # the title of a paper that asks for a payment
+
+# A contract says what is paid, a bill asks for it. What makes a paper a contract is a title with "vertrag" or a policy,
+# above any other title and without the marks of a bill or a letter. In doubt a paper is the bill: one taken for a contract
+# would wait for no payment, and nobody would miss it.
+_CONTRACT = re.compile(r'(?<![a-z])(?:[a-z]{3,}vertrag(?![a-z])|vertrag (?:ueber|zwischen|fuer|zur|zum)(?![a-z])'
+                       r'|versicherungsschein(?! (?:nr|nummer))(?![a-z]))')
+_OTHER_TITLES = re.compile(r'(?<!be)rechnung|bescheid|mahnung|quittung|kassenbon|wirtschaftsplan|teilungserklaerung|protokoll|'
+                           r'kontoauszug|grundbuch|energieausweis|kuendigung|angebot')
+_NO_CONTRACT = re.compile(r'rechnungs? ?(?:nummer|nr|datum|betrag)(?![a-z])|beitragsrechnung|sehr geehrte')
+_MENTIONED = re.compile(r'(?<![a-z])(?:laut|lt|gemaess|zum|aus|vom|im|am|mit|nach|des|dem|den|der|eine?[mns]?|keine?n?|'
+                        r'ihre?[mnrs]?|unsere?[mnrs]?|unser) $')
+_DEVICE_RENTED = re.compile(r'[a-z]*(?:geraete|zaehler|melder|fahrzeug)mietvertrag')
 
 # Many papers name a tenancy agreement without being one: a notice, a protocol, a bill. The word that stands first
 # says what the paper is; '' leaves it to the kinds further down in _KINDS.
@@ -84,13 +99,13 @@ _DATE_LABELS = ('rechnungsdatum', 'belegdatum', 'bescheiddatum', 'ausstellungsda
 _NOT_DOCUMENT_DATE = ('liefer', 'leistung', 'faellig', 'zahlbar', 'valuta', 'geburt', 'zeitraum', 'bis zum',
                       'beginn', 'ablauf', 'gueltig')
 _BORN = re.compile(r'(?<![a-z])geb(?:oren)?(?![a-z])')          # "geb. 03.04.1988", but no "Gebäude"
-NOTE_DATE = 'Das Datum ist das erste Datum im Kopf des Belegs, es stand ohne Bezeichnung da.'
-_NOTE_SEVERAL = 'Mehrere Zeilen kommen als Gesamtbetrag in Frage. Genommen wurde die letzte.'
-_NOTE_WEAK = 'Der Betrag stand ohne eindeutige Bezeichnung da (nur „Summe“ oder „Betrag“).'
-_NOTE_LARGEST = 'Kein beschrifteter Gesamtbetrag gefunden. Genommen wurde der größte Betrag des Belegs.'
-_NOTE_NEGATIVE = 'Der Betrag ist negativ: Gutschrift oder Guthaben.'
+NOTE_DATE = 'Das Datum ist das erste Datum im Kopf des Dokuments, es stand ohne Bezeichnung da.'
+NOTE_SEVERAL = 'Mehrere Zeilen kommen als Gesamtbetrag in Frage. Genommen wurde die letzte.'
+NOTE_WEAK = 'Der Betrag stand ohne eindeutige Bezeichnung da (nur „Summe“ oder „Betrag“).'
+NOTE_LARGEST = 'Kein beschrifteter Gesamtbetrag gefunden. Genommen wurde der größte Betrag des Dokuments.'
+NOTE_NEGATIVE = 'Der Betrag ist negativ: Gutschrift oder Guthaben.'
 #: what is said about the amount of a bill; at a paper that is none it would only confuse
-AMOUNT_NOTES = frozenset({_NOTE_SEVERAL, _NOTE_WEAK, _NOTE_LARGEST, _NOTE_NEGATIVE})
+AMOUNT_NOTES = frozenset({NOTE_SEVERAL, NOTE_WEAK, NOTE_LARGEST, NOTE_NEGATIVE})
 _NUMBER_LABELS = [
     r'rechnungs?[\s.-]*(?:nummer|nr)\.?', r'rechnung\s+nr\.?', r'beleg[\s.-]*(?:nummer|nr)\.?',
     r'bescheid[\s.-]*(?:nummer|nr)\.?', r'kassenzeichen', r'buchungszeichen', r'aktenzeichen',
@@ -184,16 +199,53 @@ def _about_a_lease(folded: str) -> tuple:
     return ('letter', 'sehr geehrte') if 'sehr geehrte' in folded else ('lease', 'mietvertrag')
 
 
+def _contract_word(folded: str) -> str:
+    """The word that makes a folded text a contract other than a tenancy agreement ("wartungsvertrag"), or ''."""
+    if _NO_CONTRACT.search(folded):
+        return ''
+    other = _OTHER_TITLES.search(folded)
+    for hit in _CONTRACT.finditer(folded):
+        word = hit.group(0)
+        if (other and other.start() < hit.start()) or (word.endswith('mietvertrag') and not _DEVICE_RENTED.fullmatch(word)):
+            return ''
+        if not _MENTIONED.search(folded[:hit.start()]):
+            return word
+    return ''
+
+
+def _receipt_word(folded: str) -> str:
+    """The word that makes a folded text a receipt, or ''. "Diese Rechnung gilt als Quittung" does not."""
+    hit, asks = _RECEIPT.search(folded), _ASKS.search(folded)
+    return hit.group(0) if hit and not (asks and asks.start() < hit.start()) else ''
+
+
 def kind_in_name(filename: str) -> str:
-    """'lease' when the name of a file calls it a tenancy agreement ("Mietvertrag Lindner.pdf"), else ''.
-    For a scan that nobody could read: its owner has said what it is."""
+    """What the name of a file calls the paper: a tenancy agreement, another contract, a receipt or a bill; '' for
+    everything else. For a scan that nobody could read: its owner has said what it is."""
     folded = fold(os.path.splitext(filename or '')[0])
-    return 'lease' if 'mietvertrag' in folded and _about_a_lease(folded)[0] == 'lease' else ''
+    if _contract_word(folded):
+        return 'contract'
+    if 'mietvertrag' in folded:
+        return 'lease' if _about_a_lease(folded)[0] == 'lease' else ''
+    if _receipt_word(folded):
+        return 'receipt'
+    return 'invoice' if re.search(r'(?<!ab)(?<!be)rechnung(?![a-z])', folded) else ''
+
+
+def title_word(quote: str, code: str) -> str:
+    """What a contract or a receipt calls itself, for its description: "Wartungsvertrag", "Kassenbon"."""
+    wanted, usual = (r'vertrag|versicherungsschein', 'Vertrag') if code == 'contract' else (r'kassen(?:bon|beleg|zettel)|quittung', 'Quittung')
+    word = next((word for word in re.findall(r'\w+', quote) if re.search(f'(?:{wanted})$', fold(word))), usual)
+    return word.capitalize()
 
 
 def _kind(reading: Reading, lines: list) -> None:
     head = fold(' '.join(lines[:HEAD_LINES]))
     everything = fold(' '.join(lines))
+    contract = _contract_word(head)
+    if contract:
+        reading.set('document_type', 'contract', next((line for line in lines[:HEAD_LINES] if contract in fold(line)), ''))
+        return
     for code, near_top, anywhere in _KINDS:
         hit = next((word for word in near_top if word in head), None)
         if hit and (not anywhere or any(word in everything for word in anywhere)):
@@ -201,6 +253,12 @@ def _kind(reading: Reading, lines: list) -> None:
                 code, hit = _about_a_lease(head)
                 if not code:
                     continue
+            if code == 'receipt':
+                hit = _receipt_word(head)
+                if not hit:
+                    continue
+            if code == 'invoice' and hit == 'rechnung' and not _ASKS.search(head):
+                continue                            # "Wohnflächenberechnung" is no bill
             if code in ('weg_statement', 'budget'):
                 # a statement may mention the budget and a budget the last statement: the title comes first
                 plan = head.find('wirtschaftsplan')
@@ -267,17 +325,17 @@ def _total(reading: Reading, lines: list) -> None:
         ranked = [c for c in candidates if c[0] == best]
         _, value, line = ranked[-1]
         if len({c[1] for c in ranked}) > 1:
-            reading.notes.append(_NOTE_SEVERAL)
-        if best == 2:
-            reading.notes.append(_NOTE_WEAK)
+            reading.notes.append(NOTE_SEVERAL)
+        if best == 2 and reading.get('document_type') != 'receipt':        # there the total is called just that
+            reading.notes.append(NOTE_WEAK)
     else:
         everything = [(value, line) for line in lines for value in _amounts(line)]
         if not everything:
             return
         value, line = max(everything, key=lambda pair: abs(pair[0]))
-        reading.notes.append(_NOTE_LARGEST)
+        reading.notes.append(NOTE_LARGEST)
     if value < 0:
-        reading.notes.append(_NOTE_NEGATIVE)
+        reading.notes.append(NOTE_NEGATIVE)
     reading.set('amount', abs(value), line)
 
 
@@ -355,7 +413,7 @@ def _counterparty(reading: Reading, lines: list, text: str, ctx: ReadContext) ->
             named = (len(contact['Tokens']) >= 2 and contact['Tokens'] <= edge_tokens) or (
                 contact['Tokens'] and fold(contacts.display_name(contact)) in edge_folded)
             if named or any(m in edge_flat for m in contact['Marks']):
-                found = (contact, 'Name des Kontakts im Beleg')
+                found = (contact, 'Name des Kontakts im Dokument')
                 break
     if found:
         contact, why = found
@@ -376,7 +434,7 @@ def _counterparty(reading: Reading, lines: list, text: str, ctx: ReadContext) ->
 def _property(reading: Reading, text: str, ctx: ReadContext) -> None:
     named, why = properties.find_mentioned(ctx.props, text)
     if named:
-        reading.set('property_id', named['ID'], f'im Beleg genannt: {why}')
+        reading.set('property_id', named['ID'], f'im Dokument genannt: {why}')
         return
     tops = [p for p in ctx.props if not p['Depth'] and p['IsActive']]
     if len(tops) == 1:
@@ -438,7 +496,7 @@ def read_text(text: str, ctx: ReadContext) -> Reading:
     reading = Reading()
     lines = _lines(text or '')
     if not lines:
-        reading.notes.append('Der Beleg enthält keinen lesbaren Text.')
+        reading.notes.append('Das Dokument enthält keinen lesbaren Text.')
         return reading
     _kind(reading, lines)
     _date(reading, lines)

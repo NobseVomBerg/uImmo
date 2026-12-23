@@ -68,9 +68,9 @@ Eine Kontobewegung ist `booked`, wenn ihre Buchungen ihren Betrag ergeben. Das p
 
 | Tabelle | Zweck und wichtige Spalten |
 |---|---|
-| `Documents` | Abgelegte Datei mit `DocumentTypes` (Liste von Codes), `BaseType` (`basic` oder `voucher` = buchungsrelevant), `CostBearer`, `DocumentDate`, `FileName` (von der App vergeben), `Sha256` (gegen doppeltes Ablegen). Für Belege: `AmountCents`, `InvoiceNumber`, Aussteller, `ContactID`, `CostTypeID`, `PropertyID`, Zeitraum, `LaborCents`. `Status`: `new`, `read` (gelesen, unbestätigt), `confirmed`. `Reading` ist das Ergebnis der Erkennung als JSON mit Fundstellen. `IsFiledOnly`: ein Mietvertrag, der ohne `Leases` nur abgelegt bleiben soll |
+| `Documents` | Abgelegte Datei mit `DocumentTypes` (Liste von Codes; ihre Gruppe – Rechnung, Vertrag oder Unterlage – folgt daraus, `choices.document_group`), `CostBearer`, `DocumentDate`, `FileName` (von der App vergeben), `Sha256` (gegen doppeltes Ablegen). Für Rechnungen: `AmountCents`, `InvoiceNumber`, Aussteller, `ContactID`, `CostTypeID`, `PropertyID`, Zeitraum, `LaborCents`. `Status`: `new`, `read` (gelesen, unbestätigt), `confirmed`. `Reading` ist das Ergebnis der Erkennung als JSON mit Fundstellen. `IsFiledOnly`: soll auf nichts warten – ein Mietvertrag ohne `Leases`, eine Rechnung ohne Zahlung |
 | `DocumentTexts` | Der ausgelesene Text, für Suche und erneutes Lesen |
-| `DocumentLinks` | Woran ein Dokument hängt: `EntityType` + `EntityID`. Die Verknüpfung mit einer Kontobewegung macht aus dem Dokument deren Beleg |
+| `DocumentLinks` | Woran ein Dokument hängt: `EntityType` + `EntityID`. `Transaction` (Kontobewegung) und `Booking` (Handbuchung, etwa bar bezahlt) sind seine Zahlungen: beliebig viele je Dokument, beliebig viele Dokumente je Zahlung |
 | `Pictures`, `PictureLinks` | Bilder mit `PictureType` (Hauptansicht, Grundriss, Lageplan, sonstige); Vorschauen liegen in `thumbs/` |
 | `BankAccountLinks` | Konto ↔ Objekt oder Kontakt |
 

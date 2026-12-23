@@ -30,9 +30,9 @@ FIELDS = [
     forms.Field('IsTenant', 'Mieter', 'bool'),
     forms.Field('IsSupplier', 'Dienstleister', 'bool', help='Versorger, Handwerker, Behörden, Verwalter.'),
     forms.Field('IBANs', 'Bankverbindungen', 'textarea', max_length=600,
-                help='Eine IBAN je Zeile. Darüber werden Kontobewegungen und Belege zugeordnet.'),
+                help='Eine IBAN je Zeile. Darüber werden Kontobewegungen und Dokumente zugeordnet.'),
     forms.Field('MatchText', 'Suchbegriffe', max_length=300,
-                help='Mit Komma getrennt: Wörter, an denen der Kontakt im Kontoauszug oder Beleg zu erkennen ist.'),
+                help='Mit Komma getrennt: Wörter, an denen der Kontakt im Kontoauszug oder im Dokument zu erkennen ist.'),
     forms.Field('Notes', 'Zusatzinfos', 'textarea', max_length=2000),
 ]
 

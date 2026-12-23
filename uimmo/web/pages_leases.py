@@ -256,7 +256,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
     if doc:
         if layout.need_write(req) and receipts.needs_lease(db, doc):
             buttons.append(blocks.file_only_button(doc['ID'], f'/properties?id={place}' if place else '/leases'))
-        buttons.append(layout.link_button('Zum Beleg', f"/documents?id={doc['ID']}&year=all", 'gray', small=True))
+        buttons.append(layout.link_button('Zum Dokument', f"/documents?id={doc['ID']}&year=all", 'gray', small=True))
     form = tag('form', forms.hidden(id=lease['ID'] if lease else None, document=doc['ID'] if doc else None),
                tag('h2', leases.label(db, lease) if lease else t('Neuer Mietvertrag')), head,
                tag('div', buttons, cls='rowWithObjects'),

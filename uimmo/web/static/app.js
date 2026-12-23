@@ -15,7 +15,10 @@
      data-split-editor              on the form with the booking lines of a bank transaction, its button
                                     for another line (data-add-line) and the rest (data-rest) inside it
      data-toggle="#id"              show or hide another element
-     data-only-for="Name=value"     on a row of a form: shown only while the select "Name" has this value
+     data-only-for="Name=a,b"       on a row of a form: shown only while the select "Name" has one of these
+                                    values, or one of the boxes with this name and value is ticked
+     data-pick="cents"              on a table row with a box to tick: a click on the row ticks it; the element
+                                    with data-picked in the same form says how many are ticked and their sum
      #flash                         message of the last action, shown once
 
    Values from the server are only ever written with textContent, never as HTML. */
@@ -34,6 +37,7 @@
     var bar = document.getElementById('appMsg');
     if (!bar) { bar = document.createElement('div'); bar.id = 'appMsg'; document.body.appendChild(bar); }
     bar.className = 'appMsg ' + (type || 'info');
+    bar.setAttribute('role', type === 'error' || type === 'warn' ? 'alert' : 'status');
     bar.textContent = text;
     bar.onclick = function () { bar.remove(); };
     if (type !== 'error' && !stay) setTimeout(function () { if (bar.parentNode) bar.remove(); }, 6000);
@@ -145,25 +149,73 @@
     var row = e.target.closest('tr[data-href]');
     if (row && !e.target.closest('a, button, input, select, label, img[data-lightbox]')) {
       window.location.href = row.getAttribute('data-href');
+      return;
+    }
+    var pick = e.target.closest('tr[data-pick]');
+    var box = pick && pick.querySelector('input[type="checkbox"]');
+    if (box && !e.target.closest('a, button, input, select, label')) {
+      box.checked = !box.checked;
+      showPicked(box.form);
     }
   });
 
-  /* Rows of a form that belong to one choice of a select of the same form ("Betrag" only while
-     the document is a "Beleg"). The server draws them hidden or shown; this follows the select. */
+  /* Rows of a form that belong to a choice of the same form ("Betrag" only while one of the types
+     of a bill is ticked). The server draws them hidden or shown; this follows the select or the boxes. */
   function showRowsFor(form) {
     form.querySelectorAll('tr[data-only-for]').forEach(function (row) {
       var parts = row.getAttribute('data-only-for').split('=');
+      var wanted = parts[1].split(',');
       var control = form.elements[parts[0]];
-      if (control) row.hidden = control.value !== parts[1];
+      if (!control) return;
+      var controls = control.tagName ? [control] : Array.prototype.slice.call(control);
+      row.hidden = !controls.some(function (c) {
+        return (c.type !== 'checkbox' || c.checked) && wanted.indexOf(c.value) >= 0;
+      });
     });
   }
 
+  /* A list to choose from: how many rows are ticked and what they add up to. */
+  function showPicked(form) {
+    var out = form && form.querySelector('[data-picked]');
+    if (!out) return;
+    var count = 0, cents = 0;
+    form.querySelectorAll('tr[data-pick]').forEach(function (row) {
+      var box = row.querySelector('input[type="checkbox"]');
+      if (box && box.checked) { count += 1; cents += parseInt(row.getAttribute('data-pick'), 10) || 0; }
+    });
+    out.textContent = count ? count + ' gewählt, zusammen ' + showAmount(cents) : 'Noch nichts gewählt.';
+    var all = form.querySelector('[data-tick-all]');
+    if (all) {
+      all.checked = count > 0 && count === form.querySelectorAll('tr[data-pick]').length;
+      all.indeterminate = count > 0 && !all.checked;
+    }
+  }
+
+  document.querySelectorAll('[data-picked]').forEach(function (out) { showPicked(out.closest('form')); });
+
   document.addEventListener('change', function (e) {
-    if (e.target.hasAttribute('data-autosubmit') && e.target.form) sendForm(e.target.form);
-    else if (e.target.form && e.target.tagName === 'SELECT') showRowsFor(e.target.form);
+    var form = e.target.form;
+    if (!form) return;
+    if (e.target.hasAttribute('data-autosubmit')) { sendForm(form); return; }
+    if (e.target.hasAttribute('data-tick-all')) {
+      form.querySelectorAll('tr[data-pick] input[type="checkbox"]').forEach(function (box) { box.checked = e.target.checked; });
+      showPicked(form);
+      return;
+    }
+    if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') showRowsFor(form);
+    if (e.target.closest('tr[data-pick]')) showPicked(form);
   });
 
   /* ── upload areas ───────────────────────────────────────────────────── */
+
+  /* Open an address of this app. One that differs from the page by its anchor alone would only be scrolled to:
+     what was just stored would not be seen. */
+  function go(address) {
+    var target = new URL(address, window.location.href);
+    var same = target.pathname === window.location.pathname && target.search === window.location.search;
+    window.location.href = address;
+    if (same && target.hash) window.location.reload();
+  }
 
   function upload(zone, files) {
     if (!files || !files.length) return;
@@ -178,7 +230,7 @@
       return r.json().catch(function () { return {error: 'Der Server hat nicht verständlich geantwortet.'}; });
     }).then(function (answer) {
       if (answer.error) { appMsg(answer.error, 'error'); return; }
-      window.location.href = answer.redirect || window.location.href;
+      go(answer.redirect || window.location.href);
     }).catch(function () {
       appMsg('Das Hochladen ist fehlgeschlagen.', 'error');
     });
@@ -259,6 +311,12 @@
     return sign + Math.floor(abs / 100) + ',' + ('0' + (abs % 100)).slice(-2);
   }
 
+  /* the same to be read instead of typed: 1.234,56 € */
+  function showAmount(cents) {
+    var parts = formatAmount(cents).split(',');
+    return parts[0].replace(/\B(?=(\d{3})+$)/g, '.') + ',' + parts[1] + ' €';
+  }
+
   document.querySelectorAll('[data-split-editor]').forEach(function (editor) {
     var total = parseInt(editor.getAttribute('data-total'), 10);
     var body = editor.querySelector('tbody');
@@ -271,7 +329,7 @@
       });
       var left = total - sum;
       if (rest) {
-        rest.textContent = left === 0 ? 'Die Zeilen ergeben den Betrag.' : 'Rest: ' + formatAmount(left) + ' €';
+        rest.textContent = left === 0 ? 'Die Zeilen ergeben den Betrag.' : 'Rest: ' + showAmount(left);
         rest.className = left === 0 ? 'successColor' : 'warnColor';
       }
       return left;
@@ -313,6 +371,10 @@
   /* keep the selected row of a list in view */
   var selected = document.querySelector('.gridLeftCol tr.selected');
   if (selected && selected.scrollIntoView) selected.scrollIntoView({block: 'nearest'});
+
+  /* and the box the address names: a page that is loaded again would leave its column at the top */
+  var named = window.location.hash && document.getElementById(window.location.hash.slice(1));
+  if (named && named.scrollIntoView) named.scrollIntoView();
 
   window.appMsg = appMsg;
 }());

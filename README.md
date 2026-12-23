@@ -10,7 +10,7 @@
 [![Oberfläche: Deutsch](https://img.shields.io/badge/Oberfl%C3%A4che-Deutsch-555555)](docs/funktionen.md)
 
 Selbst gehostete Immobilienverwaltung für das eigene Netz: Objekte und Einheiten, Kontakte, Mietverträge,
-Bankkonten mit Kontoauszug-Import, Buchungen mit Vorschlägen, Belege mit Erkennung, Bilder und die
+Bankkonten mit Kontoauszug-Import, Buchungen mit Vorschlägen, Dokumente mit Erkennung, Bilder und die
 Nebenkostenabrechnung als PDF. Mehrere Benutzer; auf Wunsch mehrere getrennte Bestände, etwa je Kunde einer
 Hausverwaltung.
 
@@ -50,14 +50,15 @@ Projektstamm.
 
 Die Demodaten sind erfunden und auf jedem Rechner gleich: ein Mehrfamilienhaus mit vier Wohnungen und Garage,
 eine vermietete Eigentumswohnung in einer WEG, sieben Mietverträge, zehn Dienstleister, 308 Kontobewegungen von
-Januar 2025 bis November 2026 und zehn Belege als PDF.
+Januar 2025 bis November 2026, ein Mietvertrag und zehn Rechnungen und Bescheide als PDF.
 
-- **2025 ist durchgebucht.** Der Testablauf hat die Kontoauszüge importiert, die Belege gelesen und jede
+- **2025 ist durchgebucht.** Der Testablauf hat die Kontoauszüge importiert, die Rechnungen gelesen und jede
   Bewegung gebucht: 140 über einen als sicher eingestuften Vorschlag, 21 über einen bestätigten Vorschlag,
-  eine von Hand. Unter *Abrechnungen* liegt die Nebenkostenabrechnung 2025 als Entwurf, mit Mieterwechsel,
+  eine von Hand. An der Grundsteuer hängen ihre vier Raten, an den Abfallgebühren die zwei Hälften. Unter *Abrechnungen* liegt die Nebenkostenabrechnung 2025 als Entwurf, mit Mieterwechsel,
   Leerstand und Umlage nach Wasserverbrauch.
-- **2026 ist offen.** Unter *Buchungen* stehen 146 offene Bewegungen mit ihren Vorschlägen, unter *Belege* drei
-  gelesene, noch nicht bestätigte Belege. Hier lässt sich alles ausprobieren.
+- **2026 ist offen.** Unter *Buchungen* stehen 146 offene Bewegungen mit ihren Vorschlägen, unter *Dokumente* drei
+  gelesene, noch nicht bestätigte Rechnungen; zur Jahresabrechnung für Wasser passen zwölf Abschläge und der Rest.
+  Hier lässt sich alles ausprobieren.
 
 Die beiden anderen Bestände werden nicht per Code befüllt, sondern beim ersten Start über die Formulare der App
 eingegeben, so wie ein Mensch es täte (zusammen etwa eine Minute). **„Demo Familie Sommer“** (`uimmo/demo/walk.py`)
@@ -79,7 +80,8 @@ wieder zum Entwurf.
 **„Demo Erbengemeinschaft Vogelsang“** (`uimmo/demo/oddities.py`) sammelt die Sonderfälle: eine alte Mühle,
 zimmerweise vermietet, zwei Mieter gleichen Namens, eine Mutter, die für ihren Sohn zahlt, Wohnung und Garage in
 einer Überweisung, eine geplatzte Lastschrift, Kaution in Raten, ein verpachteter Acker, ein Zählertausch, eine
-Rechnung für zwei Häuser, Mieter, die nur im hochgeladenen Vertrag stehen. Jeder Fall lässt sich einzeln
+Rechnung für zwei Häuser, eine Gasrechnung von Juli bis Juni mit ihren Abschlägen, drei Papiere zu einer Zahlung,
+Mieter, die nur im hochgeladenen Vertrag stehen. Jeder Fall lässt sich einzeln
 durchspielen: `python -m uimmo.demo.oddities --list`.
 
 `python -m uimmo.demo --data <Ordner>` baut die Demo in einen frischen Ordner und druckt die Auswertung.
@@ -88,13 +90,13 @@ durchspielen: `python -m uimmo.demo.oddities --list`.
 
 | Seite | Inhalt |
 |---|---|
-| Übersicht | Offene Bewegungen und Belege, Mietrückstände, Einnahmen und Ausgaben, Stand der Abrechnungen |
+| Übersicht | Offene Bewegungen und Dokumente, Mietrückstände, Einnahmen und Ausgaben, Stand der Abrechnungen |
 | Objekte | Ganze Objekte (Alleineigentum, WEG) und ihre Einheiten, Eigentümer, Konten, Bilder, Dokumente |
 | Kontakte | Eigentümer, Mieter, Dienstleister mit Bankverbindungen |
 | Mietverträge | Mieter, Miethöhe im Zeitverlauf, Mieterkonto (Soll gegen Ist); ein hochgeladener Mietvertrag führt zum vorbelegten Formular |
 | Konten | Bankkonten mit Saldo und Verknüpfungen |
 | Buchungen | Kontobewegungen mit Vorschlägen, Aufteilung, Journal, Import (CAMT, CSV), Regeln |
-| Belege | Dokumente mit Erkennung, Fundstellen und passenden Kontobewegungen |
+| Dokumente | Rechnungen, Verträge und Unterlagen mit Erkennung und Fundstellen; beliebig viele Zahlungen je Dokument und Dokumente je Zahlung |
 | Bilder | Bilder mit Vorschau und Vollansicht |
 | Abrechnungen | Nebenkostenabrechnung: Posten, Schlüssel, Ergebnis je Nutzer, PDF je Mietvertrag |
 | Stammdaten | Kostenarten, Umlageschlüssel je Objekt, Zähler und Zählerstände |

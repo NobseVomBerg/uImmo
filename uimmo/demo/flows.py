@@ -11,7 +11,8 @@
 4. the year **2025 booked through**: every bank movement, oldest first. What a suggestion
    marks as safe is booked as it is; where the best suggestion is right but not yet safe it is
    confirmed, as a user would with one click; where no suggestion fits, the movement is booked
-   by hand. Each booking teaches the next suggestion,
+   by hand. Each booking teaches the next suggestion. The two notices that are paid in parts are
+   put to their payments afterwards, all that fit in one go,
 5. the year **2026 left open**, so that the suggestions can be tried in the app,
 6. an operating cost statement 2025 for the apartment house, as a draft.
 
@@ -119,6 +120,15 @@ def _book_year(db, ids, stats) -> None:
             stats['left_open'] += 1
 
 
+def _link_parts(db, document_ids, stats) -> None:
+    """Put what was not paid in one sum to its payments: the tax in quarters, the refuse collection in halves."""
+    for document_id in document_ids:
+        doc = db.get('Documents', document_id)
+        fitting = [] if receipts.payments_of(db, document_id) else list(receipts.movements_for(db, doc))
+        if fitting:
+            stats['linked_parts'] += receipts.attach(db, document_id, fitting)['Linked']
+
+
 def _measure_open(db, ids, stats) -> None:
     """How good are the suggestions for 2026, now that 2025 is booked? Nothing is booked here."""
     code_of = {r['ID']: r['Code'] for r in db.q('SELECT ID, Code FROM CostTypes')}
@@ -146,7 +156,7 @@ def build(db) -> dict:
     stats = dict.fromkeys(('imported', 'import_warnings', 'receipts', 'receipt_fields', 'booked_safe',
                            'booked_confirmed', 'booked_by_hand', 'safe_but_wrong', 'left_open', 'open_2026',
                            'open_without_suggestion', 'open_safe_right', 'open_safe_wrong', 'open_right_unsafe',
-                           'open_wrong', 'pictures'), 0)
+                           'open_wrong', 'pictures', 'linked_parts'), 0)
     ids = seed.master_data(db)
     _import_statements(db, ids, stats)
 
@@ -159,8 +169,10 @@ def build(db) -> dict:
                     values={'PictureType': kind, 'Description': description}, today=TODAY)
         stats['pictures'] += 1
 
-    _confirm_receipts(db, _store_receipts(db, papers.receipts_2025(), stats))
+    of_2025 = _store_receipts(db, papers.receipts_2025(), stats)
+    _confirm_receipts(db, of_2025)
     _book_year(db, ids, stats)
+    _link_parts(db, of_2025, stats)
     _store_receipts(db, papers.receipts_2026(), stats)          # read, but not confirmed
     _measure_open(db, ids, stats)
 
@@ -174,7 +186,7 @@ def report(stats: dict) -> str:
     booked = stats['booked_safe'] + stats['booked_confirmed'] + stats['booked_by_hand']
     return '\n'.join((
         f"Kontobewegungen importiert: {stats['imported']} (Hinweise der Importer: {stats['import_warnings']})",
-        f"Belege abgelegt und gelesen: {stats['receipts']} (zusammen {stats['receipt_fields']} erkannte Felder)",
+        f"Dokumente abgelegt und gelesen: {stats['receipts']} (zusammen {stats['receipt_fields']} erkannte Felder)",
         f"Bilder abgelegt: {stats['pictures']}",
         f"2025 gebucht: {booked} Bewegungen",
         f"  davon sicherer Vorschlag, ohne Nachsehen gebucht: {stats['booked_safe']}",
@@ -182,6 +194,7 @@ def report(stats: dict) -> str:
         f"  davon von Hand gebucht:                            {stats['booked_by_hand']}",
         f"  sicherer Vorschlag, der falsch gewesen wäre:       {stats['safe_but_wrong']}",
         f"  nicht gebucht:                                     {stats['left_open']}",
+        f"  Teilzahlungen ihren Bescheiden zugeordnet:         {stats['linked_parts']}",
         f"2026 offen gelassen: {stats['open_2026']} Bewegungen",
         f"  mit sicherem und richtigem Vorschlag: {stats['open_safe_right']}",
         f"  mit richtigem, noch nicht sicherem Vorschlag: {stats['open_right_unsafe']}",

@@ -14,13 +14,14 @@ A transaction is ``booked`` when its bookings add up to its amount, ``ignored`` 
 decided it is none of the client's business, and ``open`` otherwise. Bookings without a
 transaction (``TransactionID`` NULL) are manual entries, for example cash payments.
 """
+import datetime
 import hashlib
 import sqlite3
 
-from . import contacts, money
+from . import contacts, files, money
 from .choices import ACCOUNT_TYPES, LINK_TARGETS
 from .errors import NotFound, ValidationError
-from .util import clean_iban, fold, keyword_count, matching, squeeze, to_date, tokens, valid_iban
+from .util import clean_iban, days_inclusive, fold, keyword_count, matching, squeeze, to_date, tokens, valid_iban
 
 TX_FIELDS = ('BookingDate', 'ValueDate', 'AmountCents', 'CounterpartyName', 'CounterpartyIBAN', 'Purpose',
              'EndToEndID', 'MandateRef', 'CreditorID', 'BankRef')
@@ -140,6 +141,8 @@ def entity_label(db, entity_type: str, entity_id) -> str:
         return leases.label(db, row)
     if entity_type == 'Transaction':
         return f"{to_date(row['BookingDate']).strftime('%d.%m.%Y')} {money.fmt(row['AmountCents'])} {row['CounterpartyName']}".strip()
+    if entity_type == 'Booking':
+        return f"{to_date(row['BookingDate']).strftime('%d.%m.%Y')} {money.fmt(row['AmountCents'])} {row['Text']}".strip()
     if entity_type == 'Settlement':
         return row['Title']
     return '?'
@@ -295,7 +298,7 @@ def _checked_lines(db, lines: list, default_date: str) -> list:
 def book(db, tx_id, lines: list, source: str = 'manual', learn: bool = True, document_id=None) -> None:
     """Replace the bookings of a transaction by ``lines``. Their amounts must add up to the
     transaction. ``learn`` remembers the counterparty for the next suggestion; ``document_id``
-    attaches a receipt to the transaction."""
+    attaches a document to the transaction, beside those it has."""
     tx = get_transaction(db, tx_id)
     rows = _checked_lines(db, lines, tx['BookingDate'])
     total = sum(r['AmountCents'] for r in rows)
@@ -311,11 +314,29 @@ def book(db, tx_id, lines: list, source: str = 'manual', learn: bool = True, doc
             db.insert('Bookings', {**row, 'TransactionID': tx_id, 'Source': source, 'CreatedBy': db.user_name})
         db.update('BankTransactions', tx_id, {'Status': 'booked'})
         if document_id:
-            db.execute("INSERT OR IGNORE INTO DocumentLinks (DocumentID, EntityType, EntityID) VALUES (?, 'Transaction', ?)",
-                       (document_id, tx_id))
+            files.add_link(db, 'Documents', document_id, 'Transaction', tx_id, rename=False)
         if learn:
             _learn(db, tx, rows)
         db.log('book', 'BankTransactions', tx_id, source)
+
+
+def split_by_year(line: dict) -> list:
+    """A booking line whose period crosses the turn of a year as one line for each year; any other line as it is.
+
+    The amount goes by days, which is a proposal: a bill may name the parts itself, and then those are the
+    right ones. The labour share follows the amounts, so no part has more labour than it costs."""
+    first, last, amount = to_date(line.get('PeriodFrom')), to_date(line.get('PeriodTo')), line.get('AmountCents')
+    if not first or not last or last < first or first.year == last.year or not amount:
+        return [line]
+    if last.year - first.year >= MAX_LINES:
+        raise ValidationError(f'Der Zeitraum ist zu lang: Mehr als {MAX_LINES} Zeilen je Buchung sind nicht vorgesehen.')
+    spans = [(max(first, datetime.date(year, 1, 1)), min(last, datetime.date(year, 12, 31)))
+             for year in range(first.year, last.year + 1)]
+    parts = money.allocate(abs(amount), [days_inclusive(*span) for span in spans])
+    labor = money.allocate(line.get('LaborCents') or 0, parts)
+    return [{**line, 'AmountCents': part if amount > 0 else -part, 'LaborCents': share,
+             'PeriodFrom': start.isoformat(), 'PeriodTo': end.isoformat()}
+            for (start, end), part, share in zip(spans, parts, labor) if part]
 
 
 def unbook(db, tx_id) -> None:
@@ -438,7 +459,9 @@ def journal(db, period=None, property_ids=None, cost_type_id=None, lease_id=None
         where.append('b.LeaseID = ?')
         params.append(lease_id)
     sql = ('SELECT b.*, c.Name AS CostTypeName, c.Code AS CostTypeCode, c.Kind, c.CostGroup, p.Abbreviation, '
-           't.CounterpartyName, t.Purpose FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID '
+           't.CounterpartyName, t.Purpose, (SELECT COUNT(*) FROM DocumentLinks l WHERE '
+           "(l.EntityType = 'Transaction' AND l.EntityID = b.TransactionID) OR (l.EntityType = 'Booking' AND l.EntityID = b.ID)) "
+           'AS DocumentCount FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID '
            'LEFT JOIN Properties p ON p.ID = b.PropertyID LEFT JOIN BankTransactions t ON t.ID = b.TransactionID '
            + ('WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY b.BookingDate DESC, b.ID DESC')
     return [dict(r) for r in db.q(sql, params)]
@@ -471,6 +494,7 @@ def delete_manual_booking(db, booking_id) -> None:
     if current['TransactionID'] is not None:
         raise ValidationError('Diese Buchung gehört zu einer Kontobewegung und wird dort aufgehoben.')
     with db.tx():
+        db.execute("DELETE FROM DocumentLinks WHERE EntityType = 'Booking' AND EntityID = ?", (booking_id,))
         db.delete('Bookings', booking_id)
         db.log('delete', 'Bookings', booking_id)
 

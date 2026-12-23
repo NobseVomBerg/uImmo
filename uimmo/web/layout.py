@@ -23,7 +23,7 @@ MENU = [
     ('leases', '/leases', 'Mietverträge'),
     ('accounts', '/accounts', 'Konten'),
     ('transactions', '/transactions', 'Buchungen'),
-    ('documents', '/documents', 'Belege'),
+    ('documents', '/documents', 'Dokumente'),
     ('pictures', '/pictures', 'Bilder'),
     ('settlements', '/settlements', 'Abrechnungen'),
     ('masterdata', '/masterdata', 'Stammdaten'),
@@ -52,7 +52,8 @@ def _menu(req: Request, active: str) -> Safe:
     if len(clients) > 1:
         options = [tag('option', c['Name'], value=c['ID'], selected=bool(req.client and c['ID'] == req.client['ID']))
                    for c in clients]
-        items.append(tag('form', tag('select', options, name='client', data_autosubmit=True, title=t('Bestand wechseln')),
+        items.append(tag('form', tag('select', options, name='client', data_autosubmit=True, title=t('Bestand wechseln'),
+                                          aria_label=t('Bestand')),
                          method='post', action='/switch-client'))
     elif req.client:
         items.append(tag('span', req.client['Name'], cls='muted'))
@@ -104,7 +105,7 @@ def property_select(req: Request) -> Safe:
             for name, values in req.query.items() if name not in ('property', 'id', 'filter')]
     keep.append(tag('input', type='hidden', name='filter', value='1'))      # this is the choice of a filter, see property_filter
     # a chosen property stays chosen from page to page: it must be seen that the lists are filtered
-    return tag('form', keep, tag('select', options, name='property', data_autosubmit=True,
+    return tag('form', keep, tag('select', options, name='property', data_autosubmit=True, aria_label=t('Objekt'),
                                  cls='filterActive' if selected else None,
                                  title=t('Die Listen zeigen nur dieses Objekt.') if selected else None),
                method='get', action=req.view)
@@ -124,7 +125,8 @@ def is_compact(req: Request) -> bool:
 def search_box(req: Request, placeholder: str = 'Suche') -> Safe:
     keep = [tag('input', type='hidden', name=name, value=values[-1])
             for name, values in req.query.items() if name not in ('search', 'id')]
-    return tag('form', keep, tag('input', type='search', name='search', value=req.q('search'), placeholder=t(placeholder)),
+    return tag('form', keep, tag('input', type='search', name='search', value=req.q('search'), placeholder=t(placeholder),
+                                 aria_label=t(placeholder)),
                method='get', action=req.view)
 
 
@@ -173,6 +175,8 @@ def badge(text: str, colour: str = 'gray') -> Safe:
 def button(label: str, colour: str = 'green', small: bool = False, **attributes) -> Safe:
     """A coloured submit button. Further attributes (name, value, formaction, data_confirm) pass through."""
     attributes.setdefault('type', 'submit')
+    if attributes.get('title'):                     # it explains the button, whose name stays what is written on it
+        attributes.setdefault('aria_label', t(label))
     return tag('button', t(label), cls=f"coloredButton bg-{colour}{' btn-sm' if small else ''}", **attributes)
 
 
@@ -181,7 +185,8 @@ def post_button(label: str, url: str, fields: dict = None, colour: str = 'gray',
     """A button that sends a POST of its own (delete, unlink ...), outside any form."""
     cls = 'action-icon' if icon else f"coloredButton bg-{colour}{' btn-sm' if small else ''}"
     return tag('button', label if icon else t(label), type='button', cls=cls, data_post=url,
-               data_fields=json_attr(fields or {}), data_confirm=confirm, title=title)
+               data_fields=json_attr(fields or {}), data_confirm=confirm, title=title,
+               aria_label=title if icon else t(label) if title else None)
 
 
 def link_button(label: str, href: str, colour: str = 'blue', small: bool = False) -> Safe:
@@ -242,19 +247,40 @@ def table(headings: list, rows: list, cls: str = 'listTable', empty: str = 'Kein
     return tag('table', tag('thead', tag('tr', head)), tag('tbody', rows), cls=cls)
 
 
-def row(cells: list, href: str = None, selected: bool = False, cls: str = '') -> Safe:
-    """A table row. ``cells``: values, or ``(value, css class)``. ``href`` makes the row clickable."""
+def row(cells: list, href: str = None, selected: bool = False, cls: str = '', pick: int = None) -> Safe:
+    """A table row. ``cells``: values, or ``(value, css class)``. ``href`` makes the row clickable. ``pick``: the amount
+    of a row that is ticked by a click (see ``tick``)."""
     out = []
     for cell in cells:
         value, css = cell if isinstance(cell, tuple) else (cell, None)
         out.append(tag('td', value, cls=css, title=value if isinstance(value, str) and not isinstance(value, Safe)
                        and len(value) > 30 else None))
     classes = ' '.join(c for c in (cls, 'selected' if selected else '', 'clickable' if href else '') if c)
-    return tag('tr', out, cls=classes or None, data_href=href)
+    return tag('tr', out, cls=classes or None, data_href=href, data_pick=pick)
+
+
+def tick(name: str, value, label: str, checked: bool = False) -> Safe:
+    """The box of a row that can be chosen. ``label``: what is chosen, for whoever does not see the row around it."""
+    return tag('input', type='checkbox', name=name, value=value, checked=checked, aria_label=label)
+
+
+def tick_all() -> Safe:
+    """The heading of a column of such boxes: ticks all rows of the list or none. It has no name, so it is not sent."""
+    return tag('input', type='checkbox', data_tick_all=True, title=t('Alle auswählen'), aria_label=t('Alle auswählen'))
+
+
+def icon_link(sign: str, href: str, title: str) -> Safe:
+    return tag('a', sign, href=href, cls='action-icon', title=t(title), aria_label=t(title))
 
 
 def edit_icon(href: str) -> Safe:
-    return tag('a', '✏️', href=href, cls='action-icon', title=t('Bearbeiten'))
+    return icon_link('✏️', href, 'Bearbeiten')
+
+
+def row_link(text: str, href: str) -> Safe:
+    """The text of a cell as a link that looks like the text: a clickable row opens by the script alone, and who works
+    without a mouse - a keyboard, a screen reader, a program that operates the page - needs something to follow."""
+    return tag('a', text, href=href, cls='rowLink', title=text if len(text) > 30 else None)
 
 
 def hint(text: str) -> Safe:

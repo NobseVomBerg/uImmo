@@ -26,7 +26,7 @@ COST_FIELDS = [
     forms.Field('MeterType', 'Zählerart', 'select', choices=METER_CHOICES, help='Nur für den Schlüssel „Verbrauch“.'),
     forms.Field('BetrKVNo', 'Nr. in § 2 BetrKV', 'int'),
     forms.Field('Keywords', 'Stichwörter', 'textarea', max_length=600,
-                help='Mit Komma getrennt. Wörter aus Verwendungszweck oder Beleg, die auf diese Kostenart zeigen.'),
+                help='Mit Komma getrennt. Wörter aus Verwendungszweck oder Dokument, die auf diese Kostenart zeigen.'),
     forms.Field('SortOrder', 'Reihenfolge', 'int'),
     forms.Field('IsActive', 'Aktiv', 'bool'),
 ]

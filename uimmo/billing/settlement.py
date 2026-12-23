@@ -27,7 +27,7 @@ from decimal import Decimal
 from .. import files, leases, meters, money, properties
 from ..choices import ALLOCATION_KEYS, METER_TYPES
 from ..errors import NotFound, ValidationError
-from ..util import now, overlap, to_date
+from ..util import days_inclusive, now, overlap, to_date
 from . import engine
 
 MAX_DAYS = 366
@@ -279,6 +279,57 @@ def statement_documents(db, settlement_id) -> list:
                                               settlement['PeriodFrom'], settlement['PeriodTo'])]
 
 
+def crossing(db, settlement_id) -> list:
+    """Costs for days of this statement and for days beyond it. A booking counts as a whole where its period starts, so they
+    need a look: split them at their payment, or put another amount into the item.
+
+    A bill stands here once, however it was paid: a yearly bill from July to June has its instalments and the rest at the
+    end, and only together they say anything. ``[{'Kind', 'ID', 'Label', 'PeriodFrom', 'PeriodTo', 'AmountCents',
+    'ShareCents', 'BookedCents', 'IsOpen'}]``: the record, what of it is booked to this object, the part of that for the
+    days of the statement, what counts in the statement now, and whether a booking itself reaches beyond the period."""
+    from .. import receipts
+    settlement = get(db, settlement_id)
+    first, last = settlement['PeriodFrom'], settlement['PeriodTo']
+    scope = properties.scope_ids(db, settlement['PropertyID'])
+    booked = [dict(r) for r in db.q(
+        'SELECT b.*, c.Name AS CostTypeName FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID WHERE c.IsAllocatable = 1 '
+        f"AND b.PropertyID IN ({', '.join('?' for _ in scope)}) ORDER BY b.BookingDate, b.ID", tuple(scope))]
+
+    def reaches_out(row) -> bool:
+        return bool(row['PeriodFrom'] and row['PeriodTo'] and row['PeriodFrom'] <= last and row['PeriodTo'] >= first
+                    and (row['PeriodFrom'] < first or row['PeriodTo'] > last))
+
+    def entry(kind: str, row_id: int, label: str, row, rows: list) -> dict:
+        cents = -sum(b['AmountCents'] for b in rows)
+        inside = days_inclusive(*overlap(row['PeriodFrom'], row['PeriodTo'], first, last))
+        share = money.allocate(abs(cents), [inside, days_inclusive(row['PeriodFrom'], row['PeriodTo']) - inside])[0]
+        return {'Kind': kind, 'ID': row_id, 'Label': label, 'PeriodFrom': row['PeriodFrom'], 'PeriodTo': row['PeriodTo'],
+                'AmountCents': cents, 'ShareCents': share if cents >= 0 else -share,
+                'BookedCents': -sum(b['AmountCents'] for b in rows if first <= (b['PeriodFrom'] or b['BookingDate']) <= last),
+                'IsOpen': any(reaches_out(b) for b in rows)}
+
+    out, of_bill = [], set()
+    for doc in db.q(f'SELECT d.* FROM Documents d WHERE {files.BILL} AND d.PeriodFrom IS NOT NULL ORDER BY d.DocumentDate, d.ID'):
+        if not reaches_out(doc):
+            continue
+        paid = {(p['EntityType'], p['EntityID']): p['AmountCents'] for p in receipts.payments_of(db, doc['ID'])}
+        rows = [b for b in booked if ('Booking', b['ID']) in paid or ('Transaction', b['TransactionID']) in paid]
+        # a part of the payments proves nothing: they are the amount, or no other one in the period of the bill is left
+        whole = abs(sum(paid.values())) == abs(doc['AmountCents'] or 0) or len(paid) > 1 and not receipts.movements_for(db, doc)
+        if not rows or not whole:
+            continue
+        of_bill |= {b['ID'] for b in rows}
+        found = entry('Document', doc['ID'], doc['Description'] or doc['OriginalName'], doc, rows)
+        decided = all(b['PeriodFrom'] and not reaches_out(b) for b in rows)         # every part has days of its own
+        if not decided and found['ShareCents'] != found['BookedCents']:
+            out.append(found)
+    for b in booked:
+        if b['ID'] not in of_bill and reaches_out(b):
+            kind, row_id = ('Transaction', b['TransactionID']) if b['TransactionID'] else ('Booking', b['ID'])
+            out.append(entry(kind, row_id, b['Text'] or b['CostTypeName'], b, [b]))
+    return out
+
+
 def delete_item(db, settlement_id, item_id) -> None:
     _draft(db, settlement_id)
     with db.tx():
@@ -438,7 +489,7 @@ def finalize(db, settlement_id, today: str = None) -> dict:
                 document_id, _ = files.store(
                     db, 'Documents', f"Abrechnung {settlement_id} {slot.key}.pdf", pdf,
                     links=[('Property', slot.unit_id), ('Lease', slot.lease_id), ('Settlement', settlement_id)],
-                    values={'DocumentTypes': 'operating_statement', 'BaseType': 'basic', 'DocumentDate': today,
+                    values={'DocumentTypes': 'operating_statement', 'DocumentDate': today,
                             'Description': f"{settlement['Title']} – {row['tenants']}"[:200], 'Status': 'confirmed',
                             'AmountCents': abs(row['balance_cents'])})
             db.insert('SettlementResults', {

@@ -4,7 +4,7 @@
 """Page *Übersicht*: what needs attention, and the figures of the chosen period."""
 import datetime
 
-from .. import banking, leases, money, properties, receipts
+from .. import banking, files, leases, money, properties, receipts
 from ..billing import settlement
 from ..choices import COST_GROUPS
 from ..i18n import t
@@ -20,12 +20,11 @@ def _todo_box(req: Request) -> object:
     # a contract without its lease is named by that, not a second time as a paper to confirm
     unread = db.val("SELECT COUNT(*) FROM Documents WHERE Status IN ('new', 'read')") \
         - sum(doc['Status'] != 'confirmed' for doc in contracts)
-    loose = db.val("SELECT COUNT(*) FROM Documents d WHERE d.BaseType = 'voucher' AND NOT EXISTS (SELECT 1 FROM "
-                   "DocumentLinks l WHERE l.DocumentID = d.ID AND l.EntityType = 'Transaction')")
+    loose = db.val(f'SELECT COUNT(*) FROM Documents d WHERE {files.UNPAID}')
     rows = [
         (open_tx, 'offene Kontobewegungen', '/transactions?status=open&year=all'),
-        (unread, 'Belege warten auf Bestätigung', '/documents?status=read&year=all'),
-        (loose, 'Belege ohne Kontobewegung', '/documents?status=unbooked&year=all'),
+        (unread, 'Dokumente warten auf Bestätigung', '/documents?status=read&year=all'),
+        (loose, 'Rechnungen ohne Kontobewegung', '/documents?status=unbooked&year=all'),
         (len(contracts), 'Mietverträge hochgeladen, aber noch nicht angelegt', '/leases'),
     ]
     lines = [layout.row([(tag('span', str(count), cls='kpi'), 'num'), tag('a', t(label), href=href)],
@@ -94,7 +93,7 @@ def _first_steps() -> object:
              ('/leases?new=1', 'Mietverträge hochladen oder mit Miete und Vorauszahlungen eintragen'),
              ('/accounts?new=1', 'Bankkonto mit IBAN anlegen'),
              ('/transactions/import', 'Kontoauszug importieren und die Vorschläge durchgehen'),
-             ('/documents', 'Belege hochladen und zuordnen'),
+             ('/documents', 'Dokumente hochladen und zuordnen'),
              ('/settlements?new=1', 'Nebenkostenabrechnung erstellen')]
     return layout.box(tag('ol', [tag('li', tag('a', t(text), href=href)) for href, text in steps]), title='Erste Schritte')
 

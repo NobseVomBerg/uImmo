@@ -327,6 +327,94 @@ class Oddities(Steps):
         page = self.open(f'/transactions/journal?year={YEAR}')
         self.expect(not [row for row in self.rows(page) if 'Schlüsseldienst' in row[3]], 'Die gelöschte Buchung steht noch da.')
 
+    @case('Gas: Abschläge das ganze Jahr, eine Abrechnung von Juli bis Juni')
+    def gas_from_july_to_june(self) -> None:
+        self.whole('Brennerei', Name='Alte Brennerei', Street='Am Mühlrad 17', **PLACE, LandArea='500', LivingArea='130')
+        self.person('jonte', 'Jonte', 'Kessler', 'Herr', IsTenant='1')
+        self.lease('brennerei', 'Brennerei', ['jonte'], '2022-01-01', rent=80000, heating=18000)
+        self.company('gas', 'Nordgas Beispielland GmbH', Iban=iban(341))
+        paid = [(f'{YEAR}-{month:02d}-01', -18000) for month in range(8, 13)] + [
+            (f'{YEAR + 1}-{month:02d}-01', -18000) for month in range(1, 7)] + [(f'{YEAR + 1}-08-01', -19000)]
+        self.bank(*[movement(day, cents, 'Nordgas Beispielland GmbH', iban(341), f'Abschlag Erdgas {day[5:7]}/{day[:4]} Kd-Nr. 550217')
+                    for day, cents in paid],
+                  movement(f'{YEAR + 1}-07-21', -8460, 'Nordgas Beispielland GmbH', iban(341), 'Rechnung NG-7781 Kd-Nr. 550217'))
+        self.upload('gas:vertrag', 'Gasliefervertrag.pdf', sheet(
+            'Vertrag über die Lieferung von Erdgas', 'Nordgas Beispielland GmbH', 'Kundennummer: 550217', f'Datum: 14.06.{YEAR}',
+            'Lieferstelle: Am Mühlrad 17, 54321 Beispielstadt', 'Der monatliche Abschlag wird jährlich angepasst.'))
+        self.save_paper('gas:vertrag')
+        page = self.upload('gas:rechnung', 'Gasrechnung.pdf', sheet(
+            'Jahresabrechnung Erdgas', 'Nordgas Beispielland GmbH', 'Rechnungsnummer: NG-7781', 'Kundennummer: 550217',
+            f'Datum: 08.07.{YEAR + 1}', 'Verbrauchsstelle: Am Mühlrad 17, 54321 Beispielstadt',
+            f'Abrechnungszeitraum 01.07.{YEAR} bis 30.06.{YEAR + 1}', 'Gesamtbetrag 2.064,60 EUR',
+            'Geleistete Abschläge 1.980,00 EUR', 'Nachzahlung 84,60 EUR'))
+        form = page.form('/documents/save')
+        read = [str(form.value(name)) for name in ('AmountCents', 'PeriodFrom', 'PeriodTo', 'PropertyID', 'CostTypeID')]
+        self.expect(read == ['84,60', f'{YEAR}-07-01', f'{YEAR + 1}-06-30', str(self.ids['property']['Brennerei']),
+                             str(self.cost_type('HEIZUNG'))], f'Aus der Gasrechnung wurde gelesen: {read}')
+        self.save_paper('gas:rechnung')
+        done = self.put_payments('gas:rechnung', book=True)
+        self.expect(done.flash[0].startswith('12 Kontobewegungen verknüpft, 12 gebucht.'),
+                    f'Zur Rechnung gehören elf Abschläge und der Rest, der Abschlag danach nicht: {done.flash[0]}')
+        done = self.put_payments('gas:vertrag')
+        self.expect(done.flash[0] == '13 Kontobewegungen verknüpft.', f'Zum Vertrag gehören alle Zahlungen: {done.flash[0]}')
+        for key, count in (('gas:rechnung', 12), ('gas:vertrag', 13)):
+            self.expect(f'🏦 {count}' in ' '.join(self.paper_row(key)), f'In der Liste der Dokumente steht {self.paper_row(key)}.')
+        row = self.rows(self.search(self.open('/transactions?status=&year=all'), 'Erdgas 03/'))
+        self.expect(len(row) == 1 and row[0][-1] == '📎 2', f'Am Abschlag für März hängen Vertrag und Rechnung, die Liste zeigt {row}')
+        # the rest is for both years: divided by days, as the bill names no parts
+        page = self.send(self.editor(self.movement('NG-7781')), button='Zum Jahreswechsel teilen', expect='info')
+        parts = [[field.value for field in self.editor(page).named(name)] for name in ('amount', 'period_from', 'period_to')]
+        self.expect(parts == [['-42,65', '-41,95'], [f'{YEAR}-07-01', f'{YEAR + 1}-01-01'], [f'{YEAR}-12-31', f'{YEAR + 1}-06-30']],
+                    f'Geteilt zum Jahreswechsel: {parts}')
+        self.book(self.editor(page))
+        self.settle('Brennerei', f'{YEAR}-01-01', f'{YEAR}-12-31')
+        plain = self.open(f"/settlements?id={self.ids['settlement']['Brennerei']}").plain()
+        self.expect('Zeitraum über die Abrechnung hinaus' in plain and '2.064,60 € 1.040,78 € 942,65 €' in plain,
+                    'Die Abrechnung vergleicht nicht, was nach Tagen in ihr Jahr gehört und was dort gebucht ist.')
+
+    @case('Angebot, Rechnung und Abnahme zu einer Zahlung')
+    def three_papers_for_one_payment(self) -> None:
+        self.company('zimmerei', 'Zimmerei Balken & Sohn', Iban=iban(351))
+        self.bank(movement(f'{YEAR}-05-20', -119000, 'Zimmerei Balken & Sohn', iban(351), 'Neues Tor Muehle RE 2025-88'))
+        head = ['Zimmerei Balken & Sohn', f'Datum: 02.05.{YEAR}', 'Bauvorhaben: Tor an der Alten Mühle, Am Mühlrad 1']
+        for key, name, lines in (('tor:angebot', 'Angebot', ['Wir bieten an: Tor aus Lärche, 1.190,00 EUR']),
+                                 ('tor:rechnung', 'Rechnung', ['Rechnungsnummer: 2025-88', 'Gesamtbetrag 1.190,00 EUR']),
+                                 ('tor:abnahme', 'Abnahmeprotokoll', ['Das Tor schließt. Keine Mängel.'])):
+            self.upload(key, f'{name} Mühlentor.pdf', sheet(name, *head, *lines))
+        done = self.put_papers('Neues Tor Muehle', 'Angebot', 'Rechnung Zimmerei', 'Abnahmeprotokoll')
+        self.expect(done.flash[0] == '3 Dokumente verknüpft.', f'Drei Dokumente auf einmal: {done.flash[0]}')
+        row = self.rows(self.search(self.open('/transactions?status=&year=all'), 'Neues Tor Muehle'))
+        self.expect(len(row) == 1 and row[0][-1] == '📎 3', f'In der Liste der Buchungen steht {row}')
+        page = self.movement('Neues Tor Muehle')
+        shown = page.text.split('id="documents"')[1].split('</table>')[0]
+        self.expect(all(f"/documents?id={self.ids['document'][key]}\"" in shown for key in ('tor:angebot', 'tor:rechnung', 'tor:abnahme')),
+                    'Nicht alle drei Dokumente stehen an der Kontobewegung.')
+        # one of them belongs elsewhere after all
+        self.press(page, '✖', {'id': self.ids['document']['tor:abnahme'], 'link_type': 'Transaction'}, expect=None)
+        row = self.rows(self.search(self.open('/transactions?status=&year=all'), 'Neues Tor Muehle'))
+        self.expect(row[0][-1] == '📎 2', f'Nach dem Lösen steht in der Liste {row}')
+
+    @case('Ein Kassenbon bar bezahlt, ein alter nur abgelegt')
+    def till_receipts(self) -> None:
+        def bon(day: str, goods: str, amount: str) -> bytes:
+            return sheet('Baumarkt Beispielstadt', 'Kassenbon', f'{goods} {amount}', f'SUMME EUR {amount}', f'Bar EUR {amount}', day)
+        self.upload('bon', 'IMG_0815.pdf', bon(f'12.05.{YEAR} 10:12', 'Scharniere', '42,50'))
+        self.expect('Quittung / Kassenbon' in self.paper_row('bon') and '42,50 €' in self.paper_row('bon'),
+                    f"Der Kassenbon steht so in der Liste: {self.paper_row('bon')}")
+        refused = self.press(self.paper('bon'), 'Bar bezahlt: buchen', expect='error')
+        self.expect('fehlt die Kostenart' in refused.flash[0], f'Ohne Kostenart: {refused.flash[0]}')
+        self.save_paper('bon', CostTypeID=self.cost_type('INSTANDHALTUNG'), PropertyID=self.ids['property']['Mühle'])
+        self.press(self.paper('bon'), 'Bar bezahlt: buchen')
+        journal = [row for row in self.rows(self.open(f'/transactions/journal?year={YEAR}&property=&cost_type=')) if row[5] == '-42,50 €']
+        self.expect(len(journal) == 1 and journal[0][2] == 'Instandhaltung / Reparatur' and '📎' in journal[0][-1],
+                    f'Im Journal steht {journal}')
+        self.upload('bon:alt', 'IMG_0021.pdf', bon('03.03.2016 09:41', 'Rasensamen', '17,80'))
+        self.save_paper('bon:alt', button='Nur ablegen')
+        waiting = [row[3] for row in self.rows(self.open('/documents?status=unbooked&year=all&type=&property=&search='))]
+        self.expect(not [name for name in waiting if 'Baumarkt' in name or 'IMG' in name],
+                    f'Auf eine Kontobewegung warten noch: {waiting}')
+        self.open('/documents?status=')
+
     @case('Falsch gebucht, aufgehoben, ignoriert, doch gebraucht')
     def wrong_and_right_again(self) -> None:
         self.bank(movement(f'{YEAR}-08-05', -23800, 'Dachdeckerei Hoch', iban(301), 'Ziegel Muehle nach Sturm'))
@@ -376,9 +464,9 @@ class Oddities(Steps):
         # by the names of the files: what the photo is called in the end depends on whether Tesseract could read it
         for words in ('Quittung Baumarkt', 'Hausordnung'):
             listing = self.open(f"/documents?year=all&property={self.ids['property']['Mühle']}&status=&type=")
-            self.expect(len(self.rows(self.search(listing, words))) == 1, f'„{words}“ ist unter den Belegen des Objekts nicht zu finden.')
+            self.expect(len(self.rows(self.search(listing, words))) == 1, f'„{words}“ ist unter den Dokumenten des Objekts nicht zu finden.')
 
-    @case('Ein Mietvertrag, aus dem nichts zu lesen ist, wird am Beleg ergänzt')
+    @case('Ein Mietvertrag, aus dem nichts zu lesen ist, wird am Dokument ergänzt')
     def contract_completed_among_the_papers(self) -> None:
         self.whole('Torhaus', Name='Torhaus', Street='Am Mühlrad 15', **PLACE, LandArea='300', LivingArea='60')
         gesa = self.person('gesa', 'Gesa', 'Torwächter', IsTenant='1')
@@ -386,18 +474,18 @@ class Oddities(Steps):
         self.upload_contract('torhaus', 'Scan vom Hausmeister.pdf', sheet(
             'Mietvertrag', 'Vordruck, von Hand ausgefüllt. Alle Angaben stehen auf den folgenden Seiten.'), f'/properties?id={house}')
         # the user leaves the form that opens and looks for his paper among the others
-        self.expect('Vertrag fehlt' in self.paper_row('torhaus'), f"In der Liste der Belege steht {self.paper_row('torhaus')}.")
+        self.expect('Vertrag fehlt' in self.paper_row('torhaus'), f"In der Liste der Dokumente steht {self.paper_row('torhaus')}.")
         form = self.open(f"/documents?id={self.ids['document']['torhaus']}&year=all").form('/documents/save')
         page = self.send(form, {'ContactID': gesa, 'PeriodFrom': f'{YEAR}-04-01', 'PeriodTo': f'{YEAR + 2}-03-31'},
                          button='Speichern und weiter zum Mietvertrag', expect='info')
         form = page.form('/leases/save')
         filled = [str(form.value(name)) for name in ('PropertyID', 'Tenant1', 'StartDate', 'EndDate')]
         self.expect(filled == [str(house), str(gesa), f'{YEAR}-04-01', f'{YEAR + 2}-03-31'],
-                    f'Was am Beleg ergänzt wurde, steht nicht im Formular des Mietvertrags: {filled}')
+                    f'Was am Dokument ergänzt wurde, steht nicht im Formular des Mietvertrags: {filled}')
         saved = self.send(form, {'ColdRentCents': self.eur(48000), 'OperatingAdvanceCents': self.eur(9000)},
                           button='Mietvertrag speichern')
         self.ids['lease']['torhaus'] = self.id_in(saved)
-        self.expect('bestätigt' in self.paper_row('torhaus'), f"Nach dem Speichern steht am Beleg {self.paper_row('torhaus')}.")
+        self.expect('bestätigt' in self.paper_row('torhaus'), f"Nach dem Speichern steht am Dokument {self.paper_row('torhaus')}.")
         self.expect('Torwächter, Gesa' in self.open(f'/properties?id={house}').plain(), 'Am Torhaus steht der Mietvertrag nicht.')
 
     @case('Zwei Mieter, die nur im hochgeladenen Vertrag stehen')
@@ -435,13 +523,18 @@ class Oddities(Steps):
         done = self.press(page, 'Zu diesem Vertrag legen')
         self.expect(self.id_in(done) == self.ids['lease']['speicher'] and 'Mietvertrag Hufschmied' in done.plain(),
                     'Der nachgereichte Vertrag liegt nicht am Mietverhältnis.')
+        # the rents belong to the paper by way of the lease: nobody puts them there one by one
+        self.bank(movement(f'{YEAR}-05-02', 47000, 'Ole Hufschmied', iban(361), 'Miete Speicher 05/2025'))
+        self.accept(self.movement('Miete Speicher'), 'Miete 05/2025')
+        self.expect('Über den Mietvertrag gehören schon dazu: 1 Buchung, zusammen 470,00 €' in self.paper('ole').plain(),
+                    'Am hochgeladenen Mietvertrag stehen seine Mieten nicht.')
         page = self.upload_contract('frida', 'Mietvertrag Altmann.pdf', sheet(
             'Mietvertrag', f'Vermieter: {OWNERS}', 'Mieter: Frida Altmann', 'Mietbeginn: 01.03.1998', 'Mietende: 30.06.2019'),
             f'/properties?id={unit}')
         waiting = 'Mietvertrag hochgeladen, aber noch nicht angelegt'
         self.expect(waiting in self.open('/leases').plain(), 'Unter „Mietverträge“ fehlt der Hinweis auf den wartenden Vertrag.')
         self.press(page, 'Nur ablegen')
-        self.expect('nur abgelegt' in self.paper_row('frida'), f"In der Liste der Belege steht {self.paper_row('frida')}.")
+        self.expect('nur abgelegt' in self.paper_row('frida'), f"In der Liste der Dokumente steht {self.paper_row('frida')}.")
         self.expect(waiting not in self.open('/leases').plain(), 'Der abgelegte Vertrag wird noch immer angemahnt.')
 
     @case('Zählertausch mitten im Jahr, danach zieht der Mieter aus')

@@ -251,7 +251,6 @@ CREATE TABLE BookingRules (
 CREATE TABLE Documents (
     ID INTEGER PRIMARY KEY,
     DocumentTypes TEXT NOT NULL DEFAULT 'other',
-    BaseType TEXT NOT NULL DEFAULT 'basic' CHECK (BaseType IN ('basic', 'voucher')),
     CostBearer TEXT NOT NULL DEFAULT '',
     DocumentDate TEXT NOT NULL,
     FileName TEXT NOT NULL DEFAULT '',
@@ -426,5 +425,15 @@ WHERE Code = 'KALTMIETE' AND Keywords = 'miete,kaltmiete,grundmiete';
     # before were never asked about and wait for their lease until the user decides.
     4: """
 ALTER TABLE Documents ADD COLUMN IsFiledOnly INTEGER NOT NULL DEFAULT 0;
+""",
+    # 0.5: what a document is good for follows from its types. "BaseType" said it a second time and could contradict them.
+    # What the user had made a bill by hand stays one. No amount, link or file is touched.
+    5: """
+UPDATE Documents SET DocumentTypes = 'invoice' WHERE BaseType = 'voucher' AND DocumentTypes IN ('', 'other');
+UPDATE Documents SET DocumentTypes = 'invoice,' || DocumentTypes WHERE BaseType = 'voucher' AND NOT EXISTS (
+SELECT 1 FROM (SELECT 'invoice' AS Code UNION SELECT 'notice' UNION SELECT 'water' UNION SELECT 'energy' UNION SELECT 'heating'
+UNION SELECT 'insurance' UNION SELECT 'weg_statement' UNION SELECT 'operating_statement' UNION SELECT 'budget' UNION SELECT 'lease') k
+WHERE instr(',' || Documents.DocumentTypes || ',', ',' || k.Code || ',') > 0);
+ALTER TABLE Documents DROP COLUMN BaseType;
 """,
 }

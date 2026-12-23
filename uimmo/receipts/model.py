@@ -37,7 +37,7 @@ KINDS = ['rechnung', 'kassenbon', 'bescheinigung', 'nebenkostenabrechnung', 'wir
          'nachtrag', 'bescheid', 'kontoauszug', 'sonstiges']
 ROLES = ['ergebnis', 'vorauszahlung', 'monatssatz', 'posten', 'zwischensumme', 'historie', 'gegeben', 'rueckgeld']
 # what the model calls a document, in the codes of this app (only where the two mean the same)
-KIND_CODES = {'rechnung': 'invoice', 'kassenbon': 'invoice', 'nebenkostenabrechnung': 'operating_statement',
+KIND_CODES = {'rechnung': 'invoice', 'kassenbon': 'receipt', 'nebenkostenabrechnung': 'operating_statement',
               'wirtschaftsplan': 'budget', 'mietvertrag': 'lease', 'nachtrag': 'lease', 'bescheid': 'notice',
               'kontoauszug': 'bank_statement'}
 

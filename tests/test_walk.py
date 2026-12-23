@@ -117,7 +117,7 @@ def test_a_contract_hangs_on_its_lease_and_is_no_bill(done, db, key):
     assert lease['DepositCents'] == world.CONTRACTS[key]['deposit']
     document = db.one("SELECT d.* FROM Documents d JOIN DocumentLinks l ON l.DocumentID = d.ID WHERE l.EntityType = 'Lease' "
                       'AND l.EntityID = ?', (lease['ID'],))
-    assert (document['DocumentTypes'], document['BaseType']) == ('lease', 'basic')
+    assert document['DocumentTypes'] == 'lease'
     assert (document['AmountCents'], document['CostTypeID'], document['LaborCents']) == (None, None, 0)
     assert receipts.lease_documents(db) == []                         # none is offered a second time
 

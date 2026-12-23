@@ -445,16 +445,30 @@ def test_a_reader_sees_no_hint_about_marking_owners(reader, site):
 
 # ── a photo that is read ─────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('name, said, description', [
-    ('Quittung Baumarkt.png', 'Quittung Baumarkt 23,80 EUR', 'Quittung Baumarkt'),
-    ('Dachrinne Hinterhaus.png', 'Rechnung ueber 180,00 EUR', 'Dachrinne Hinterhaus'),
-    ('IMG_20250314.png', 'Quittung Baumarkt 23,80 EUR', 'Rechnung allgemein'),       # a camera's name says nothing
-    ('Dachrinne.png', 'Rechnung Nr. 4711 vom 14.03.2025 180,00 EUR', 'Rechnung allgemein 4711'),
+@pytest.mark.parametrize('name, said, description, kind', [
+    ('Quittung Baumarkt.png', 'Quittung Baumarkt 23,80 EUR', 'Quittung Baumarkt', 'receipt'),
+    ('Dachrinne Hinterhaus.png', 'Rechnung ueber 180,00 EUR', 'Dachrinne Hinterhaus', 'invoice'),
+    ('IMG_20250314.png', 'Quittung Baumarkt 23,80 EUR', 'Quittung', 'receipt'),       # a camera's name says nothing
+    ('Dachrinne.png', 'Rechnung Nr. 4711 vom 14.03.2025 180,00 EUR', 'Rechnung 4711', 'invoice'),
 ])
-def test_a_type_alone_does_not_replace_the_name_the_user_gave(db, monkeypatch, name, said, description):
-    """Where Tesseract is installed, "Quittung Baumarkt.png" became "Rechnung allgemein"."""
+def test_a_type_alone_does_not_replace_the_name_the_user_gave(db, monkeypatch, name, said, description, kind):
+    """Where Tesseract is installed, "Quittung Baumarkt.png" became "Rechnung"."""
     monkeypatch.setattr(isolated, 'extract', lambda *_, **__: isolated.Extract(said, 1, isolated.text.NOTE_OCR, True))
     row_id, _ = files.store(db, 'Documents', name, b'\x89PNG\r\n\x1a\n' + name.encode())
     receipts.read_document(db, row_id)
     row = db.get('Documents', row_id)
-    assert (row['Description'], row['DocumentTypes']) == (description, 'invoice')
+    assert (row['Description'], row['DocumentTypes']) == (description, kind)
+
+
+@pytest.mark.parametrize('name, description', [
+    ('Angebot Mühlentor.png', 'Angebot Mühlentor'), ('Abnahmeprotokoll Mühlentor.png', 'Abnahmeprotokoll Mühlentor'),
+    ('IMG_20250502.png', 'Zimmerei Balken GmbH')])                      # nothing better is known
+def test_papers_of_one_sender_can_be_told_apart(db, monkeypatch, name, description):
+    """An offer and a protocol are of no type the reader knows. Both were called by their sender alone."""
+    contacts.save(db, None, {'ContactType': 'Company', 'Company': 'Zimmerei Balken GmbH', 'IsSupplier': 1})
+    monkeypatch.setattr(isolated, 'extract', lambda *_, **__: isolated.Extract(
+        'Zimmerei Balken GmbH\nTor an der Alten Mühle', 1, isolated.text.NOTE_OCR, True))
+    row_id, _ = files.store(db, 'Documents', name, b'\x89PNG\r\n\x1a\n' + name.encode())
+    receipts.read_document(db, row_id)
+    row = db.get('Documents', row_id)
+    assert (row['Description'], row['DocumentTypes'], row['CounterpartyName']) == (description, 'other', 'Zimmerei Balken GmbH')

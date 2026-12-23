@@ -378,8 +378,41 @@ class Steps:
         wanted = f"id={self.ids['document'][key]}"
         found = [row for row, target in zip(self.rows(page), self.targets(page)) if wanted in re.split('[?&]', target)]
         if len(found) != 1:
-            raise WalkError(f'Das Dokument „{key}“ steht {len(found)}-mal in der Liste der Belege.')
+            raise WalkError(f'Das Dokument „{key}“ steht {len(found)}-mal in der Liste der Dokumente.')
         return found[0]
+
+    def paper(self, key: str) -> Page:
+        """The page of a document."""
+        return self.open(f"/documents?id={self.ids['document'][key]}&year=all")
+
+    def save_paper(self, key: str, button: str = 'Speichern und bestätigen', **changes) -> Page:
+        """Save a document with what the user adds to it or corrects."""
+        return self.send(self.paper(key).form('/documents/save'), changes, button=button)
+
+    @staticmethod
+    def boxes(page: Page, name: str, *words) -> list:
+        """The boxes of a list to tick: those of the rows that say one of these words, or of all rows."""
+        rows = []
+        for cells in re.findall(r'<tr[^>]* data-pick="[^"]*"[^>]*>(.*?)</tr>', page.text, re.S):
+            box = re.search(rf'<input type="checkbox" name="{name}" value="(\d+)"', cells)
+            if box:
+                rows.append((int(box.group(1)), ' '.join(html.unescape(re.sub(r'<[^>]+>', ' ', cells)).split())))
+        missing = [word for word in words if not any(word in text for _, text in rows)] or ([] if rows else ['irgendetwas'])
+        if missing:
+            raise WalkError(f'{page.url}: Keine Zeile zum Ankreuzen sagt „{missing[0]}“, sondern {[text for _, text in rows][:20]}.')
+        return [value for value, text in rows if not words or any(word in text for word in words)]
+
+    def put_payments(self, key: str, *words, book: bool = False) -> Page:
+        """Put payments to a document in one go: from its page to the list, tick, press one button. ``words``: which rows,
+        otherwise all that fit. ``book``: book the open ones as well."""
+        page = self.click(self.paper(key), 'Kontobewegungen zuordnen')
+        return self.send(page.form('/documents/movements/link'), {'tx': self.boxes(page, 'tx', *words)},
+                         button='Verknüpfen und offene buchen' if book else 'Auswahl verknüpfen')
+
+    def put_papers(self, movement: str, *words) -> Page:
+        """Put several documents to one payment in one go, chosen among all documents."""
+        page = self.click(self.movement(movement), 'Andere Dokumente wählen')
+        return self.send(page.form('/files/link'), {'id': self.boxes(page, 'id', *words)}, button='Auswahl verknüpfen')
 
     def settle(self, key: str, first: str, last: str) -> int:
         """A new statement for an object by the button on its page."""

@@ -63,14 +63,17 @@ small, .hint			{ opacity: .8; font-size: .9em; }
 .menuRight select		{ max-width: 15em; }
 @media (max-width: 1400px) {
 	.menu2 select		{ max-width: 12em; }
+	.menuRight select	{ max-width: 10em; }
 }
-@media (max-width: 1250px) {
+@media (max-width: 1270px) {
 	.menu1				{ font-size: 1em; gap: 8px; }
 	.menuLinks, .menuRight	{ gap: 9px; }
-	.menuRight select	{ max-width: 10em; }
 	.menu2				{ gap: 7px; }
 	.menu2 select		{ max-width: 9em; }
 	.menu2 input[type=search]	{ width: 7em; }
+}
+@media (max-width: 1150px) {
+	.menuRight select	{ max-width: 8em; }
 }
 .menu1 .spacer, .menu2 .spacer	{ flex: 1 1 auto; }
 .menu1 a, .menu2 a		{ padding: 2px 0; }
@@ -93,6 +96,7 @@ a.pill					{ display: inline-block; padding: 1px 7px; border: 1px solid var(--bo
 	.grid2Cols, .grid2Even, .grid3Cols	{ grid-template-columns: minmax(0, 1fr); }
 	.gridLeftCol		{ max-height: 45vh; }
 	.gridRightCol		{ max-height: none; }
+	.rectRounded[id]	{ scroll-margin-top: 110px; }		/* here the page scrolls, under the header */
 }
 .rectRounded			{ padding: 10px; border-radius: 5px; background: var(--panel); }
 .rectRounded.attention	{ border-left: 5px solid #d98200; }
@@ -102,9 +106,29 @@ a.pill					{ display: inline-block; padding: 1px 7px; border: 1px solid var(--bo
 /* Lists */
 .listTable				{ table-layout: auto; }
 .listTable td			{ overflow: hidden; text-overflow: ellipsis; }
-.listTable.compact td	{ white-space: nowrap; max-width: 20ch; }
+/* The texts of a compact list share what its other columns leave, so that the end of a row (📎, 🏦, ✏️) stays in sight.
+   --list: the room for the list, --fixed: what the other columns need, --texts: how many texts there are. */
+.listTable.compact td, .listTable.compact th	{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+	max-width: clamp(7ch, calc((var(--list, 200vw) - var(--fixed, 0px)) / var(--texts, 1) - 16px), 20ch); }
+.listTable.compact td.nowrap, .listTable.compact td.num	{ max-width: none; }
+@media (min-width: 1101px) {
+	.grid2Cols			{ --list: calc(66.6vw - 42px); }
+	.grid2Even			{ --list: calc(50vw - 36px); }
+}
+.movementList			{ --fixed: 222px; --texts: 3.2; }
+.movementList td:nth-child(5)	{ --texts: 2.6; }		/* the score stands before the text */
+.journalList			{ --fixed: 526px; --texts: 2; }
+.documentList			{ --fixed: 352px; --texts: 1.8; }
+.documentList td:nth-child(3)	{ --texts: 2.25; }		/* what it is says more than its type */
+/* Names come from outside (statements, file names): a long one breaks instead of pushing the columns after it out of sight. */
+.listTable:not(.compact) td a, .plainTable td a	{ overflow-wrap: anywhere; }
+.pickList td:last-child	{ min-width: 6.5em; }
 tr.selected, tr.selected:hover	{ background: var(--rowSel); }
-tr.clickable			{ cursor: pointer; }
+tr.clickable, tr[data-pick]	{ cursor: pointer; }
+a.rowLink:link, a.rowLink:visited	{ color: inherit; }
+a.rowLink:hover, a.rowLink:focus	{ color: var(--linkHover); text-decoration: underline; }
+.pickBar				{ position: sticky; top: 0; z-index: 5; padding: 4px 0; background: var(--panel); }
+.pickBar select			{ max-width: 12rem; }
 tr.child td:first-child	{ padding-left: 26px; }
 tr.inactive td			{ opacity: .55; }
 .row-ok					{ background: var(--ok); }
@@ -126,6 +150,10 @@ tr.sum td				{ font-weight: 700; border-top: 2px solid #888; }
 .form-table input.short	{ width: 9em !important; }
 .checkList				{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; }
 .checkList label		{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.checkGroups				{ display: grid; gap: 6px; }
+.checkGroups fieldset	{ min-width: 0; margin: 0; padding: 2px 8px 6px; border: 1px solid var(--border); border-radius: 5px; }
+.checkGroups legend		{ padding: 0 4px; font-weight: 600; }
+.checkGroups small		{ display: block; margin-bottom: 3px; }
 .checkRow				{ display: flex; flex-wrap: wrap; gap: 2px 10px; }
 .checkRow label			{ white-space: nowrap; }
 .plainTable, .plainTable tr, .plainTable tr:hover	{ border: none; background: none; }

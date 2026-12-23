@@ -16,7 +16,7 @@ gesammelt gebucht werden.
 | Quelle | Wann | Punkte |
 |---|---|---|
 | **Mietvertrag** | Geld von oder an einen Mieter | Bankverbindung des Mieters 55, Konto, von dem schon für den Vertrag gezahlt wurde 50, Name des Mieters als Gegenseite 40 (im Verwendungszweck 20), Vertragskennung im Zweck 20, Kürzel der Einheit 10, Betrag gleich Sollmiete 40, Wort „Miete“ 5 |
-| **Beleg** | Ein noch nicht zugeordneter Beleg mit gleichem Betrag | Betrag 40, Belegnummer im Verwendungszweck 35, IBAN des Belegs 25, Name des Ausstellers 15, Zahlung bis 60 Tage nach dem Beleg 10. Der Betrag allein reicht nie |
+| **Beleg** | Eine Rechnung (Gruppe „Rechnungen und Zahlungsbelege“) mit gleichem Betrag, die noch keine Zahlung hat und nicht „nur abgelegt“ ist | Betrag 40, Belegnummer im Verwendungszweck 35, IBAN des Belegs 25, Name des Ausstellers 15, Zahlung bis 60 Tage nach dem Beleg 10. Der Betrag allein reicht nie |
 | **Umbuchung** | Gegenkonto ist ein eigenes Konto | 92 |
 | **Regel** | Von Hand angelegte oder gelernte Regel | IBAN 85, Name 70, Verwendungszweck 70; dazu bis 10 für die Zahl der Bestätigungen, 10 für eine Regel von Hand |
 | **Stichwort** | Wort einer Kostenart im Verwendungszweck | 40, je weiteres Stichwort 10 (höchstens 60), bekannter Dienstleister 10 |
@@ -117,13 +117,13 @@ einziges gehört, sonst das einzige Objekt des Bestands.
 
 | Feld | Wie |
 |---|---|
-| Art | Wörter im Kopf: Bescheid, Beitragsrechnung, Nebenkostenabrechnung, Wasser plus Abrechnung, Rechnung … Kündigung, Übergabeprotokoll oder Mieterhöhung nennen einen Mietvertrag, sind aber keiner. Sagt der Text nichts, zählt ein „Mietvertrag“ im Dateinamen. Was auf der Fläche für Mietverträge landet, ist einer |
+| Art | Wörter im Kopf: Bescheid, Beitragsrechnung, Nebenkostenabrechnung, Wasser plus Abrechnung, Rechnung, Kassenbon, Quittung … Kündigung, Übergabeprotokoll oder Mieterhöhung nennen einen Mietvertrag, sind aber keiner; „Diese Rechnung gilt als Quittung“ macht keine Quittung. Ein sonstiger Vertrag ist, was sich im Titel so nennt („Wartungsvertrag“, „Vertrag über …“, „Versicherungsschein“) und nichts von einer Rechnung hat; im Zweifel ist es die Rechnung, denn nur die wartet auf eine Zahlung. Sagt der Text nichts, zählt der Dateiname (Mietvertrag, Vertrag, Quittung, Rechnung). Was auf der Fläche für Mietverträge landet, ist einer |
 | Datum | Hinter „Rechnungsdatum“, „Belegdatum“, „Datum“; nicht aus Zeilen mit Liefer-, Leistungs- oder Fälligkeitsdatum. Sonst das erste Datum im Kopf, mit Hinweis. Nie ein Geburtsdatum |
 | Betrag | Zeilen mit „Rechnungsbetrag“, „Gesamtbetrag“, „Zu zahlen“, „Nachzahlung“, „Jahresbetrag“ … (Rang 1) vor „Summe“, „Betrag“ (Rang 2); nie Netto, Zwischensumme, Abschlag. Innerhalb eines Rangs die letzte Zeile. Ohne Beschriftung der größte Betrag, mit Hinweis |
 | Nummer | Hinter Rechnungsnummer, Belegnummer, Kassenzeichen, Buchungszeichen, Vertragskonto, Kundennummer … Die erste dieser Reihenfolge wird die Belegnummer, alle zusammen stehen als „weitere Nummern“ |
 | Zeitraum | „Abrechnungszeitraum 01.01.2025 – 31.12.2025“ oder „Kalenderjahr 2025“ |
 | Aussteller | Kontakt über eine IBAN im Beleg, sonst über seinen Namen im Kopf oder Fuß, sonst eine Kopfzeile mit Rechtsform („EG“ in Großbuchstaben ist das Erdgeschoss, keine Genossenschaft). Eigene IBANs und Namen zählen nicht |
-| Beschreibung | Typ, Aussteller und Nummer – oder das, was der Name der hochgeladenen Datei sagte, wenn das mehr ist („Mietvertrag Maier, Schulz“ statt „Mietvertrag“); ein erkannter Typ allein ersetzt ihn nie |
+| Beschreibung | Typ, Aussteller und Nummer – oder das, was der Name der hochgeladenen Datei sagte, wenn das mehr ist („Mietvertrag Maier, Schulz“ statt „Mietvertrag“); ein erkannter Typ oder ein Aussteller allein ersetzt ihn nie |
 | Objekt | wie bei den Buchungsvorschlägen (`find_mentioned`). Nennt der Text keines oder nur das Haus, gilt das Objekt, auf das die Datei gezogen wurde |
 | Kostenart | Bisherige Buchungen des Kontakts: eine Kostenart → diese; mehrere → die, auf die die Stichwörter zeigen. Sonst die Stichwörter allein |
 | Lohnanteil | Zeilen mit „Lohnanteil“, „Lohnkosten“, „Arbeitskosten“ |
@@ -163,9 +163,9 @@ anderer Art sagt, und kein Papier, das die Kosten nicht als Tabelle mit einer Ko
 
 ### Der Mietvertrag (`receipts/lease.py`)
 
-Ein Dokument vom Typ Mietvertrag ist kein Beleg: Betrag, Kostenart, Lohnanteil und ein aus dem Text geratener
-Aussteller werden bei ihm (und bei jedem anderen Basisdokument) nicht gelesen. Stattdessen liest `lease.read`,
-was das Formular eines neuen Mietvertrags braucht – als Angebot mit Fundstelle, gespeichert wird nichts:
+Ein Mietvertrag ist keine Rechnung: Betrag, Kostenart, Lohnanteil und ein aus dem Text geratener Aussteller werden
+bei ihm nicht gelesen, ebenso wenig bei Unterlagen. (Ein sonstiger Vertrag behält Aussteller, Kostenart und einen
+klar bezeichneten Betrag, eine Nebenkostenabrechnung ihre Nachzahlung.) Stattdessen liest `lease.read`, was das Formular eines neuen Mietvertrags braucht – als Angebot mit Fundstelle, gespeichert wird nichts:
 
 | Angabe | Wie |
 |---|---|
@@ -188,7 +188,7 @@ Das Modell liest Mietverträge noch nicht mit.
 
 **Vom Dokument zum Mietvertrag** (`receipts/contract.py`): `lease_draft` füllt das Formular des Vertrags. Vorrang hat,
 was der Nutzer selbst gesagt hat: die Einheit, auf die er die Datei gezogen hat, dann Objekt, Kontakt und Zeitraum
-eines gespeicherten Belegs, dann die Verknüpfungen; erst danach zählt das Gelesene. Wer im Vertrag steht und keinem der
+eines gespeicherten Dokuments, dann die Verknüpfungen; erst danach zählt das Gelesene. Wer im Vertrag steht und keinem der
 gewählten Kontakte entspricht, kommt als neuer Mieter dazu; heißt jemand ähnlich wie ein vorhandener Kontakt, sagt die
 Seite das. Gibt es für die Einheit in dieser Zeit schon einen Vertrag, wird er zuerst angeboten. `needs_lease` sagt, ob
 ein Mietvertrag noch auf seinen Vertrag wartet; `finish_lease` und `file_only` beenden das.
@@ -201,12 +201,30 @@ Modells wird nur übernommen, wenn genau ein „Ergebnis“ gemeldet ist, der We
 das Zitat im Belegtext vorkommt; bei einem Bild ohne Text muss die Rechnung des Belegs aufgehen. Eingeschaltet
 wird das Modell unter *Einstellungen* (Endpunkt und Modellname); gelesen wird es je Beleg über „Mit Modell lesen“.
 
-### Beleg und Kontobewegung
+### Dokument und Zahlung (`receipts/payments.py`)
 
-Die Belegseite zeigt zu jedem Beleg mit Betrag die passenden Kontobewegungen (gleicher Betrag plus mindestens
-ein weiteres Merkmal). „Verknüpfen und buchen“ bucht eine offene Bewegung mit Kostenart, Objekt, Zeitraum und
-Lohnanteil des Belegs und hängt den Beleg an. Umgekehrt erscheint ein passender Beleg auf der Buchungsseite als
-Vorschlag.
+**Was passt.** Zwei Stufen, und keine verknüpft oder bucht von selbst:
+
+- *Gleicher Betrag* plus mindestens ein weiteres Merkmal, mit Bewertung wie bei den Buchungsvorschlägen. „Verknüpfen
+  und buchen“ bucht eine offene Bewegung mit Kostenart, Objekt, Zeitraum und Lohnanteil der Rechnung. Umgekehrt
+  erscheint die Rechnung an der Kontobewegung als Vorschlag.
+- *Gleicher Empfänger* bei anderem Betrag (`movements_for`, `documents_for`): Bankverbindung, Nummer im
+  Verwendungszweck oder Name, bei einem Mietvertrag die seiner Mieter. Das sind Abschläge und laufende Zahlungen; sie
+  stehen mit dem Grund da, ohne Bewertung.
+  - Der **Name** passt, wenn einer den anderen ganz enthält („Grünwerk GmbH“ und „Gartenbau Grünwerk“). Ein einzelnes
+    gemeinsames Wort ist oft nur der Ort: Stadt, Stadtwerke und Jobcenter einer Stadt sind drei Empfänger. Haben zwei
+    Kontakte denselben Nachnamen, muss auch der Vorname dastehen.
+  - Der **Tag** passt bei einer Rechnung in ihrem Zeitraum (die nächste Zahlung gehört schon zur nächsten Rechnung;
+    ohne Zeitraum ein Jahr davor und danach) und bis 180 Tage danach, wenn die Zahlung ihren Betrag oder ihre Nummer
+    nennt; bei einem Vertrag während seiner Laufzeit; bei einer Nebenkostenabrechnung im Jahr nach ihr.
+  - Was schon als **andere Kostenart** gebucht ist, passt nicht: Viele Versorger liefern Strom und Wasser.
+
+**Wie mehrere auf einmal gebucht werden** (`attach`): alle oder keine, mit der gewählten Kostenart und dem Objekt.
+Zeitraum und Lohnanteil der Rechnung bekommt die eine Zahlung mit ihrem Betrag. Ergeben mehrere zusammen den Betrag,
+teilen sie sich den Lohnanteil, und den Zeitraum, wenn er in einem Jahr liegt. Abschläge bekommen keines von beiden:
+Nichts sagt, für welchen Teil des Zeitraums sie sind, und ohne Zeitraum zählt eine Buchung am Tag der Zahlung.
+
+Ein Mietvertrag bucht nie: Mieten brauchen ihren Monat und werden an der Kontobewegung gebucht.
 
 ## Messlatte
 
@@ -225,7 +243,7 @@ ihrem hochgeladenen Vertrag, jeder anders geschrieben (Tabelle, Sätze ohne Cent
 vorbelegte Formular zeigt, muss stimmen.
 
 `tests/test_oddities.py` spielt die Sonderfälle durch (`uimmo/demo/oddities.py`): gleiche Namen, fremde Zahler,
-Raten, Rückgaben. Jeder Fall sagt, welcher Vorschlag richtig ist und ob er sicher sein darf.
+Raten, Rückgaben, Abschläge mit einer Rechnung über zwei Jahre. Jeder Fall sagt, welcher Vorschlag richtig ist und ob er sicher sein darf.
 
 Die Demodaten sind sauberer als echte Auszüge. Die Zahlen zeigen, dass die Mechanik trägt, nicht, wie hoch die
 Quote im eigenen Bestand sein wird.

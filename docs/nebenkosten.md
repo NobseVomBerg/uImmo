@@ -15,13 +15,32 @@ Code: `uimmo/billing/engine.py` (Rechnen, ohne Datenbank), `settlement.py` (Date
 
 Alle Buchungen mit umlagefähiger Kostenart (`IsAllocatable`), die auf das Objekt oder eine seiner Einheiten
 gebucht sind und deren Leistungszeitraum im Abrechnungszeitraum **beginnt** (`COALESCE(PeriodFrom, BookingDate)`).
-Die Rechnung für 2025, die 2026 bezahlt wird, trägt den Zeitraum 2025 und zählt zu 2025.
+Die Rechnung für 2025, die 2026 bezahlt wird, trägt den Zeitraum 2025 und zählt zu 2025. Was über den Jahreswechsel
+reicht, steht unter „Kosten über den Jahreswechsel“.
 
 - Kosten auf dem **Objekt** werden nach dem Schlüssel der Kostenart auf alle Einheiten verteilt. Der Schlüssel
   kommt aus `PropertyCostKeys` (je Objekt), sonst aus der Kostenart.
 - Kosten auf einer **Einheit** gehen direkt an diese Einheit.
 - Der Betrag eines Postens ist die Summe der Buchungen (Erstattungen mindern). Er lässt sich überschreiben; ein
   überschriebener Betrag bleibt beim „Neu holen“ stehen. Posten lassen sich hinzufügen und ausschalten.
+
+## Kosten über den Jahreswechsel
+
+Eine Buchung zählt ganz dort, wo ihr Zeitraum beginnt, ohne Zeitraum am Tag der Zahlung. Eine Gasrechnung von Juli bis
+Juni verteilt sich damit nicht von selbst auf zwei Abrechnungen. Dafür gibt es zwei Hilfen, und keine ändert etwas ohne
+den Nutzer:
+
+- **Teilen an der Kontobewegung.** „Zum Jahreswechsel teilen“ macht aus einer Zeile je Jahr eine, nach Tagen, samt
+  Lohnanteil (`banking.split_by_year`). Nennt die Rechnung eigene Teilbeträge, etwa abgelesen zum 31. Dezember, werden
+  diese eingetragen.
+- **Vergleich in der Abrechnung.** Der Block „Zeitraum über die Abrechnung hinaus“ (`settlement.crossing`) stellt je
+  Rechnung ihren Anteil nach Tagen neben das, was hier gebucht ist, und je einzelner Buchung ebenso. Er ist
+  hervorgehoben, solange noch eine Buchung selbst über den Abrechnungszeitraum hinausreicht.
+
+Beispiel: Gas vom 01.07.2025 bis 30.06.2026, elf Abschläge zu 180,00 € ab August und eine Nachzahlung von 84,60 €,
+zusammen 2.064,60 €. Nach Tagen gehören davon 1.040,78 € ins Jahr 2025. Gebucht sind dort fünf Abschläge und der Teil der
+Nachzahlung, zusammen 942,65 €. Ob das genügt oder der andere Betrag von Hand in „angesetzt“ kommt, entscheidet der
+Nutzer. Verglichen wird eine Rechnung erst, wenn ihre Zahlungen vollständig zugeordnet sind.
 
 ## Umlageschlüssel
 
@@ -136,8 +155,8 @@ nach Tagen gewichtet (78 m² für 153 von 365 Tagen erscheinen als 32,70); das A
 
 - Heizkosten nach Heizkostenverordnung (Grund- und Verbrauchsanteil). Das Ergebnis eines Abrechnungsdienstes je
   Einheit lässt sich als Direktkosten ansetzen.
-- Kosten, deren Zeitraum über die Jahresgrenze reicht, werden nicht anteilig geteilt: Sie zählen zu dem
-  Zeitraum, in dem ihr Leistungszeitraum beginnt.
+- Kosten über den Jahreswechsel teilt die App nicht von selbst, und nur nach Tagen: nicht nach Gradtagen oder einem
+  Zählerstand zum Jahresende.
 - Hausgeldabrechnung und Wirtschaftsplan für eine WEG **als Verwalter erstellen**. Als Eigentümer einer Wohnung
   lassen sich die Papiere der Hausverwaltung lesen und ihre Posten übernehmen (siehe oben).
 - Rechnungen mit zwei Kostenarten (Wasser und Abwasser) werden als eine vorgeschlagen und von Hand geteilt.

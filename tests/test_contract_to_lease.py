@@ -3,7 +3,7 @@
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """From an uploaded tenancy agreement to the lease: nobody should have to look for the next step.
 
-Found by the owner of a stock: a contract dropped on the page of a flat, completed under "Belege"
+Found by the owner of a stock: a contract dropped on the page of a flat, completed under "Dokumente"
 and saved there was "bestätigt" - and yet there was no lease, not in the list and not at the flat,
 and nothing said so. So a contract leads to its lease from wherever it is dropped, what was typed
 at the document comes along, and as long as the lease is missing the pages say it.
@@ -61,7 +61,7 @@ def document(site, document_id=1) -> dict:
 
 def save_document(client, ids, **changes):
     """Save the form of the document as the browser sends it, with these changes."""
-    form = {'id': ids['doc'], 'DocumentTypes': 'lease', 'BaseType': 'basic', 'DocumentDate': '2024-01-15',
+    form = {'id': ids['doc'], 'DocumentTypes': 'lease', 'DocumentDate': '2024-01-15',
             'Description': 'Mietvertrag Brandt', 'back': f"/documents?id={ids['doc']}&year=all", **changes}
     return client.post('/documents/save', form)
 
@@ -186,11 +186,11 @@ def test_the_upload_area_above_the_empty_form_takes_every_paper_as_a_contract(wr
     target = drop(writer, [('scan0001.pdf', b'%PDF-1.4 scan 2')], **fields)
     new = value(site.a, 'SELECT MAX(ID) FROM Documents')
     assert target == f"/leases?new=1&document={new}&property={ids['A']}"
-    assert (document(site, new)['DocumentTypes'], document(site, new)['BaseType']) == ('lease', 'basic')
+    assert document(site, new)['DocumentTypes'] == 'lease'
     # what the reader takes for a bill is a contract all the same, and has no amount
     drop(writer, [('b.pdf', paper(texts, 'Rechnung Nr. 4711\nRechnungsbetrag 119,00 EUR'))], **{'as': 'lease'})
     last = document(site, value(site.a, 'SELECT MAX(ID) FROM Documents'))
-    assert (last['DocumentTypes'], last['BaseType'], last['AmountCents']) == ('lease', 'basic', None)
+    assert (last['DocumentTypes'], last['AmountCents']) == ('lease', None)
     assert 'data-dropzone' not in reader.get('/leases?new=1').text
 
 
@@ -208,7 +208,7 @@ def test_a_paper_that_lies_there_as_something_else_becomes_the_contract(writer, 
 # ── the page of the document ─────────────────────────────────────────────────
 
 def test_what_is_typed_at_the_document_stands_in_the_form_of_the_lease(writer, site):
-    """The case itself: contact and period completed under "Belege", then saved."""
+    """The case itself: contact and period completed under "Dokumente", then saved."""
     ids = _stock(site.a, 'Mietvertrag\nüber eine Wohnung, handschriftlich ausgefüllt\n', linked_to=None)
     page = writer.get(f"/documents?id={ids['doc']}&year=all").text
     assert 'Zu diesem Dokument gibt es noch keinen Mietvertrag' in plain(page) and ON_WARD in page and 'Nur ablegen' in page
@@ -506,7 +506,7 @@ def test_a_waiting_contract_stands_where_one_looks_for_the_lease(writer, site):
     assert address not in writer.get(f"/properties?id={ids['A']}").text
     todo = writer.get('/').text
     assert re.search(r'<span class="kpi">1</span></td><td><a href="/leases">[^<]*nicht angelegt', todo)
-    assert re.search(r'<span class="kpi">0</span></td><td><a href="[^"]*">Belege warten auf Bestätigung', todo)
+    assert re.search(r'<span class="kpi">0</span></td><td><a href="[^"]*">Dokumente warten auf Bestätigung', todo)
 
 
 def test_the_filters_of_the_papers_go_by_what_their_badges_say(writer, site):
@@ -522,7 +522,7 @@ def test_the_filters_of_the_papers_go_by_what_their_badges_say(writer, site):
         return [name for name in ('Mietvertrag Brandt', 'Rechnung Feger') if name in table]
 
     assert (listed('read'), listed('waiting'), listed('confirmed')) == (['Rechnung Feger'], ['Mietvertrag Brandt'], [])
-    assert re.search(r'<span class="kpi">1</span></td><td><a href="[^"]*">Belege warten auf Bestätigung', writer.get('/').text)
+    assert re.search(r'<span class="kpi">1</span></td><td><a href="[^"]*">Dokumente warten auf Bestätigung', writer.get('/').text)
     save_document(writer, ids)                                                          # "bestätigt" it is not yet
     assert (listed('waiting'), listed('confirmed')) == (['Mietvertrag Brandt'], [])
     assert 'status=waiting' in writer.get('/documents?status=&year=all').text

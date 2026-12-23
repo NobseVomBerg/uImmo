@@ -192,10 +192,31 @@ def _statements_box(req: Request, computed: dict):
         layout.table(['Abrechnung der Hausverwaltung', 'Datum', 'Stand', ''], lines, cls='plainTable',
                      empty='Zu diesem Objekt ist keine Hausgeldabrechnung abgelegt.'),
         [layout.hint(hint) for hint in computed['hints']],
-        layout.hint(t('Eine Hausgeldabrechnung unter „Belege“ hochladen und dort der Einheit zuordnen. Ihre umlagefähigen '
+        layout.hint(t('Eine Hausgeldabrechnung unter „Dokumente“ hochladen und dort der Einheit zuordnen. Ihre umlagefähigen '
                       'Posten kommen von hier als direkte Kosten der Einheit in diese Abrechnung. Was die Hausverwaltung '
                       'nicht abrechnet, etwa die Grundsteuer, kommt aus den eigenen Buchungen dazu.')),
         title='Aus der Hausgeldabrechnung')
+
+
+def _crossing_box(req: Request, computed: dict):
+    """Costs whose period reaches beyond the statement: what is counted here, and what it would be by days."""
+    pages = {'Document': '/documents', 'Transaction': '/transactions', 'Booking': '/transactions/journal'}
+    found = settlement.crossing(req.db, computed['settlement']['ID'])
+    lines = [layout.row([
+        tag('a', cost['Label'], href=f"{pages[cost['Kind']]}?id={cost['ID']}&year=all"),
+        (f"{fmt_date(cost['PeriodFrom'])} – {fmt_date(cost['PeriodTo'])}", 'nowrap'), (money.fmt(cost['AmountCents']), 'num'),
+        (money.fmt(cost['ShareCents']), 'num'), (money.fmt(cost['BookedCents']), 'num')])
+        for cost in found]
+    if not lines:
+        return None
+    return layout.box(
+        layout.table(['Kosten', 'Zeitraum', ('Betrag', 'num'), ('nach Tagen hier', 'num'), ('hier gebucht', 'num')], lines,
+                     cls='plainTable'),
+        layout.hint(t('Eine Buchung zählt ganz dort, wo ihr Zeitraum beginnt, ohne Zeitraum am Tag der Zahlung. Aufteilen lässt '
+                      'sie sich an der Kontobewegung, oder der richtige Betrag kommt von Hand in „angesetzt“. Nennt die '
+                      'Rechnung eigene Teilbeträge, gelten diese.')),
+        title='Zeitraum über die Abrechnung hinaus',
+        attention=computed['settlement']['Status'] == 'draft' and any(cost['IsOpen'] for cost in found))
 
 
 def _statement_page(req: Request, settlement_id, document_id, status: int = 200):
@@ -350,7 +371,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
             if result['LeaseID'] and result['DocumentID']:
                 stored[f"L{result['LeaseID']}"] = result['DocumentID']
         left.append(_results(req, computed, stored))
-        right = [_head_box(req, computed), _statements_box(req, computed), _items_box(req, computed)]
+        right = [_head_box(req, computed), _statements_box(req, computed), _crossing_box(req, computed), _items_box(req, computed)]
     else:
         right = [_new_box(req, values, errors)]
     return layout.page(req, 'settlements', layout.two_columns(left, right, even=True), 'Abrechnungen', menu2,

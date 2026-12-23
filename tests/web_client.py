@@ -62,7 +62,7 @@ class Client:
         return response
 
     def get(self, path: str, headers=None):
-        return self.request('GET', path, headers=headers)
+        return self.request('GET', path.partition('#')[0], headers=headers)     # a browser keeps the anchor to itself
 
     def post(self, path: str, form=None, files=None, headers=None, csrf=True):
         """POST a form. ``csrf``: True sends the token of the session, False none, a string that string.

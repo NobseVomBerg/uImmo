@@ -52,6 +52,29 @@ def test_migrations_run_in_order_across_a_major_jump(tmp_path, monkeypatch):
     database.close()
 
 
+@pytest.mark.parametrize('is_new', [True, False])
+def test_two_requests_at_once_change_a_database_only_once(tmp_path, monkeypatch, is_new):
+    """After an update a page and its pictures open the same database at the same moment: one of them changes it, the
+    other one waits for the lock and finds the work done."""
+    path = tmp_path / 'immo.db'
+    if not is_new:
+        Database(path).close()
+        monkeypatch.setattr(schema, 'MIGRATIONS', {1002: 'ALTER TABLE Settings ADD COLUMN Probe TEXT'})
+        monkeypatch.setattr(db_module, 'SCHEMA_VERSION', 1002)
+    begin = Database.tx
+
+    def overtaken(self):
+        monkeypatch.setattr(Database, 'tx', begin)
+        Database(path).close()
+        return begin(self)
+    monkeypatch.setattr(Database, 'tx', overtaken)
+    database = Database(path)
+    columns = [row[0] for row in database.q("SELECT name FROM pragma_table_info('Settings')")]
+    assert columns.count('Probe') == (0 if is_new else 1)
+    assert database.val('PRAGMA user_version') == db_module.SCHEMA_VERSION and database.val('SELECT COUNT(*) FROM CostTypes') > 0
+    database.close()
+
+
 def test_a_database_from_a_newer_version_is_not_opened(tmp_path):
     """A database stamped with a higher number than the app knows is refused and left as it is."""
     path = tmp_path / 'immo.db'

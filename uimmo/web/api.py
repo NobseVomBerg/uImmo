@@ -9,6 +9,7 @@ as ``{"error": "German sentence"}`` with a matching status code. ``docs/api.md``
 endpoints. Tokens for devices instead of cookies are planned, not built.
 """
 from .. import banking, contacts, files, leases, properties, receipts
+from ..choices import document_group
 from ..errors import ValidationError
 from ..version import APP_VERSION
 from .http import MAX_UPLOAD_BYTES, Request, json, route
@@ -18,12 +19,17 @@ PROPERTY_KEYS = ('ID', 'ParentID', 'OwnershipType', 'ObjectType', 'Abbreviation'
 CONTACT_KEYS = ('ID', 'Company', 'LastName', 'FirstName', 'Street', 'PostalCode', 'City', 'Email', 'Phone',
                 'IsOwner', 'IsTenant', 'IsSupplier')
 TX_KEYS = ('ID', 'BankAccountID', 'BookingDate', 'AmountCents', 'CounterpartyName', 'Purpose', 'Status')
-DOC_KEYS = ('ID', 'DocumentTypes', 'BaseType', 'DocumentDate', 'FileName', 'Description', 'AmountCents',
+DOC_KEYS = ('ID', 'DocumentTypes', 'DocumentDate', 'FileName', 'Description', 'AmountCents',
             'CounterpartyName', 'InvoiceNumber', 'Status', 'PropertyID', 'CostTypeID')
 
 
 def _pick(row, keys) -> dict:
     return {key: row[key] for key in keys}
+
+
+def _document(row) -> dict:
+    """``Group``: 'bill', 'standing' or 'file', what its types make of a document (``choices.DOCUMENT_GROUPS``)."""
+    return {**_pick(row, DOC_KEYS), 'Group': document_group(row['DocumentTypes'])}
 
 
 @route('GET', '/api/v1/session', client=False)
@@ -65,7 +71,7 @@ def api_documents(req: Request):
     where = 'WHERE Status = ?' if req.q('status') in ('new', 'read', 'confirmed') else ''
     rows = req.db.q(f'SELECT * FROM Documents {where} ORDER BY DocumentDate DESC, ID DESC LIMIT 500',
                     (req.q('status'),) if where else ())
-    return json([{**_pick(row, DOC_KEYS), 'FileUrl': f"/file/document?id={row['ID']}"} for row in rows])
+    return json([{**_document(row), 'FileUrl': f"/file/document?id={row['ID']}"} for row in rows])
 
 
 @route('POST', '/api/v1/documents', max_body=MAX_UPLOAD_BYTES)
@@ -82,5 +88,5 @@ def api_document_upload(req: Request):
         return json({'error': error.message}, 400)
     reading = receipts.read_document(req.db, document_id) if is_new else receipts.reading_of(
         req.db.get('Documents', document_id))
-    return json({'ID': document_id, 'isNew': is_new, 'document': _pick(req.db.get('Documents', document_id), DOC_KEYS),
+    return json({'ID': document_id, 'isNew': is_new, 'document': _document(req.db.get('Documents', document_id)),
                  'reading': reading}, 201 if is_new else 200)

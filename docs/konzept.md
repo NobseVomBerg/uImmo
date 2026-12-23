@@ -47,7 +47,9 @@ in der ersten Ausbaustufe umgesetzt, soweit die Nebenkostenabrechnung sie brauch
    Miete): Ihre Bestandteile stehen im Vertrag und werden für Mieterkonto und Nebenkostenabrechnung errechnet,
    nicht an der Kontobewegung aufgeteilt.
 9. **Beleg an Buchung.** Die `todo.md` verknüpft Dokumente mit Objekten und Kontakten, aber nicht mit
-   Kontobewegungen. Diese Verknüpfung ist der Kern der Belegerkennung.
+   Kontobewegungen. Diese Verknüpfung ist der Kern der Belegerkennung. Seit 0.5 geht sie in beide Richtungen mehrfach:
+   Eine Jahresrechnung hat ihre Abschläge und den Rest, auf einen Vertrag wird laufend gezahlt, und zu einer Zahlung
+   können Angebot, Rechnung und Quittung gehören.
 10. **Dienstleister als Kontakte.** Versorger, Handwerker, Behörden und Verwalter sind Kontakte mit Bankverbindung;
     darüber werden Belege und Kontobewegungen zugeordnet. Der Kontakt hat darum Rollen (Eigentümer, Mieter,
     Dienstleister) statt eines einzigen Typs.
@@ -66,6 +68,10 @@ in der ersten Ausbaustufe umgesetzt, soweit die Nebenkostenabrechnung sie brauch
 - **Flächen bei Teileigentum:** Die Grundstücksfläche einer Einheit wird aus dem Anteil berechnet und nicht
   gespeichert. Wohn- und Nutzfläche sind eigene Werte der Einheit, der Anteil dient nur als Vorschlag.
 - **Dokumenttyp mit Mehrfachauswahl:** Ein Dokument trägt eine Liste von Typen (`DocumentTypes`).
+- **Grundtyp:** Die `todo.md` trennt „Basis-Dokument“ und „Rechnungen/Zahlungsbelege“ in einem eigenen Feld. Das folgte
+  schon aus dem Dokumenttyp, und beim Mietvertrag passte beides nicht: Er ist keine Rechnung, sagt aber, was gezahlt
+  wird. Seit 0.5 gibt es das Feld nicht mehr. Die Typen stehen in drei Gruppen (Rechnungen und Zahlungsbelege, Verträge
+  und eigene Abrechnungen, Unterlagen), und nach Gruppen lässt sich filtern.
 - **Abrechnung „im Formular oder als Unterseite?“:** eigene Seite *Abrechnungen*. Das fertige PDF wird als
   Dokument abgelegt und ist damit auf der Dokumentseite zu finden.
 - **Online-Banking:** Für die erste Stufe gibt es den Dateiimport (CAMT, CSV). Eine FinTS-Anbindung braucht
