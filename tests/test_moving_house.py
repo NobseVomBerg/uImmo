@@ -387,6 +387,21 @@ def test_a_payment_that_names_nobody_is_theirs_when_the_account_is(house):
         assert any('Konto' in reason for reason in best.reasons)
 
 
+def test_money_that_goes_to_an_account_known_only_from_what_came_from_there(house):
+    """The deposit goes back to an account in a former name. The list begins with it, the newest one, and only found
+    "Kaution". What goes to a supplier is not the tenants', though they are named when some of it comes back."""
+    db, ids = house
+    for day, month in (('2025-02-28', 'Maerz'), ('2025-03-28', 'April')):
+        pay(house, day, OLD_RENT, 'Mona Alt', MONA, f'Miete {month} Winter')
+    back = pay(house, '2025-12-03', -30000, 'Mona Alt', MONA, 'Rueckzahlung Kaution')
+    shown = suggest.suggest(db, back)[0]
+    assert shown.lines[0]['LeaseID'] in (ids['old'], ids['new']) and not shown.safe, (shown.title, shown.reasons)
+    pay(house, '2025-04-10', 4200, 'Werke Musterstadt', OFFICE, 'Guthaben Strom Tarek Winter')
+    for day in ('2025-03-01', '2025-05-02'):
+        bill = pay(house, day, -8000, 'Werke Musterstadt', OFFICE, 'Abrechnung Strom Treppenhaus')
+        assert all(line['LeaseID'] is None for way in suggest.suggest(db, bill) for line in way.lines)
+
+
 def test_the_account_of_an_authority_is_nobodys_own(house):
     db, ids = house
     pay(house, '2025-04-02', OLD_RENT, 'Amt fuer Soziales', OFFICE, 'KdNr 4711 Winter, Mona')

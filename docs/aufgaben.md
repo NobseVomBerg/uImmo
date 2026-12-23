@@ -42,8 +42,9 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 
 - Eine Rechnung mit zwei Kostenarten (Wasser und Abwasser) wird als eine Kostenart vorgeschlagen; geteilt wird
   von Hand. Die Posten der Rechnung zu lesen, würde den Vorschlag fertig machen.
-- Die Liste der Kontobewegungen rechnet für jede offene Zeile einen Vorschlag. Mit 60 Wohnungen und fünf ungebuchten
-  Jahren dauert das auf dem Entwicklungsrechner eine gute halbe Sekunde je Seite; ein Blättern fehlt.
+- Die Liste der Kontobewegungen rechnet für jede offene Zeile einen Vorschlag. Mit 60 Wohnungen dauert das auf dem
+  Entwicklungsrechner eine gute halbe Sekunde je Seite, wenn zwei Jahre nicht gebucht sind, und eine gute Sekunde bei
+  fünf Jahren; ein Blättern fehlt.
 
 - Online-Banking über FinTS. Voraussetzung ist eine Registrierung des Produkts bei der Deutschen
   Kreditwirtschaft; die Zugangsdaten dürfen nicht im Klartext gespeichert werden.
@@ -121,6 +122,9 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Zahlt ein Mieter unter einem früheren Namen, der nicht unter „Suchbegriffe“ steht, sind die Vorschläge nicht sicher,
   bis eine seiner Zahlungen gebucht ist; danach kennt die App das Konto.
 - Bei den Daten eines Mietvertrags fällt nur ein falsches Jahr auf, kein falscher Monat.
+- Ist ein Mietvertrag älter als die ersten Kontobewegungen, weiß niemand, was davor bezahlt war. Eine Miete in den
+  letzten Tagen eines Monats gilt dann als die des nächsten und ist sicher; wer immer am Monatsende für den laufenden
+  zahlt, muss die erste Buchung selbst berichtigen. Danach stimmt es.
 - Drei oder mehr Monatsmieten in einer Zahlung und eine Jahrespacht werden als abweichender Betrag vorgeschlagen;
   den Zeitraum über mehrere Monate trägt der Nutzer ein. Eine Miethöhe, die jährlich fällig ist, gibt es nicht: Bis
   zur Zahlung zeigt die Übersicht einen Rückstand.

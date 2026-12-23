@@ -24,7 +24,7 @@ from . import contacts, files, leases, properties, tenancies, tenant_payments
 from .errors import ValidationError
 from .suggestion import SAFE_SCORE, Suggestion
 from .suggestion import line as _line
-from .util import add_months, clean_iban, fold, keyword_count, squeeze, to_date, tokens
+from .util import add_months, clean_iban, fold, keyword_count, month_start, squeeze, to_date, tokens
 
 # a supplier or an authority pays something back
 PAID_BACK = ('gutschrift', 'guthaben', 'erstattung', 'rueckzahlung', 'ueberzahlung', 'storno')
@@ -38,7 +38,8 @@ class Context:
 
     def __init__(self, db, last: 'Context' = None):
         self.db = db
-        self._open, self.booked = (last._open, last.booked) if last else (None, set())
+        self._open, self.booked, self._days_of, self.purposes = \
+            (last._open, last.booked, last._days_of, last.purposes) if last else (None, set(), {}, {})
         self.cost_types = [dict(r) for r in db.q('SELECT * FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
         for cost_type in self.cost_types:
             words = [word.strip() for word in cost_type['Keywords'].split(',')]
@@ -79,6 +80,7 @@ class Context:
         self.lease_by_id = {lease['ID']: lease for lease in self.leases}
         # whom an account, a word of a name or the reference of a lease leads to
         self.tenants, self.leases_of, self.tenants_by_word, self.leases_by_iban, self.references = {}, {}, {}, {}, []
+        self.names, self.first_names = set(), {}            # every word in the name of a tenant, and who has a first name
         for lease in self.leases:
             lease['TenantList'] = leases.tenants(db, lease['ID'])
             lease['TenantIDs'] = {person['ID'] for person in lease['TenantList']}
@@ -89,6 +91,9 @@ class Context:
                 self.leases_of.setdefault(person['ID'], set()).add(lease['ID'])
                 for word in set().union(*person['Names']):
                     self.tenants_by_word.setdefault(word, set()).add(person['ID'])
+                self.names |= person['FirstNames'].union(*person['Names'])
+                for word in person['FirstNames']:
+                    self.first_names.setdefault(word, set()).add(person['ID'])
             if len(squeeze(lease['Reference'])) >= 3:
                 self.references.append((squeeze(lease['Reference']), lease['ID']))
         self.ledger = tenancies.Ledger(db, self.leases)
@@ -103,7 +108,7 @@ class Context:
             self.linked_leases.setdefault(row['TransactionID'], set()).add(row['LeaseID'])
         self.same_account = {}          # account -> leases its other payments are for (_find_account)
         self.accounts_seen, self.worked_out, self.rows_worked_out, self.in_sequence = set(), {}, 0, False       # see _work_out
-        self._concerning, self.plans = {}, {}
+        self._concerning, self.plans, self.recognised, self.known_months, self._told = {}, {}, {}, {}, {}
 
     @property
     def open_rows(self) -> dict:
@@ -130,6 +135,30 @@ class Context:
             self._concerning[key] = sorted((row for row in rows.values() if not key.isdisjoint(tenant_payments.recognise(self, row))),
                                            key=lambda row: (row['BookingDate'], row['ID']))
         return self._concerning[key]
+
+    def told(self, lease_id) -> dict:
+        """What the payments of these tenants say about the day they pay on (:func:`uimmo.tenant_payments.told`)."""
+        first = self.ledger.chain(lease_id)[0]
+        if first not in self._told:
+            self._told[first] = tenant_payments.told(self, first)
+        return self._told[first]
+
+    def is_repeated(self, tx) -> bool:
+        """Does the same payer write the same words at another time of the year as well? Then they are those of a standing
+        order, and the month they name was right once - unless that is in the year after, when it is that month again."""
+        payer = clean_iban(tx['CounterpartyIBAN']), tx['CounterpartyName'] if not tx['CounterpartyIBAN'] else ''
+        if payer not in self._days_of:
+            days = self._days_of[payer] = {}
+            for row in self.db.q('SELECT Purpose, BookingDate FROM BankTransactions WHERE CounterpartyIBAN = ? AND AmountCents > 0'
+                                 + (' AND CounterpartyName = ?' if payer[1] else ''), payer if payer[1] else payer[:1]):
+                days.setdefault(squeeze(row['Purpose']), []).append(to_date(row['BookingDate']))
+        for day in self._days_of[payer].get(squeeze(tx['Purpose']), ()):
+            apart = abs((day - to_date(tx['BookingDate'])).days)
+            if 25 <= apart % 365 <= 340:
+                start = month_start(day)
+                if apart <= 70 or {start, add_months(start, 1)}.isdisjoint(tenant_payments.named_months(tx['Purpose'], day.isoformat(), self.names)):
+                    return True
+        return False
 
     def mentioned(self, purpose: str):
         """The property a purpose names, or None (:func:`uimmo.properties.find_mentioned`)."""
@@ -171,7 +200,7 @@ def _keyword_guess(ctx: Context, tx, purpose_only: bool = False):
     the purpose says what a payment is for, the name only who got it ("Hausgeld" paid to a
     "Hausverwaltung" is Hausgeld, not administration)."""
     purpose, name = tx['Purpose'], '' if purpose_only else tx['CounterpartyName']
-    purpose_flat, purpose_words, name_words = squeeze(purpose), set(fold(purpose).split()), set(fold(name).split())
+    purpose_flat, purpose_words, name_flat, name_words = squeeze(purpose), set(fold(purpose).split()), squeeze(name), set(fold(name).split())
     paid_back = tx['AmountCents'] > 0 and any(word in purpose_flat for word in PAID_BACK)
     best, best_hits, best_weight = None, [], (False, 0, 0)
     for cost_type in ctx.cost_types:
@@ -179,10 +208,10 @@ def _keyword_guess(ctx: Context, tx, purpose_only: bool = False):
             continue
         hits, in_purpose, in_name = [], 0, 0
         for keyword, mark in cost_type['Marks']:
-            if (len(mark) >= 5 and keyword_count(mark, purpose)) or mark in purpose_words:
+            if (len(mark) >= 5 and mark in purpose_flat and keyword_count(mark, purpose)) or mark in purpose_words:
                 hits.append(keyword)
                 in_purpose += len(mark)
-            elif (len(mark) >= 5 and keyword_count(mark, name)) or mark in name_words:
+            elif (len(mark) >= 5 and mark in name_flat and keyword_count(mark, name)) or mark in name_words:
                 hits.append(keyword)
                 in_name += len(mark)
         # the purpose decides, the name breaks ties; money paid back lowers the cost it was paid for
@@ -446,7 +475,7 @@ def book_safe(db, tx_ids: list) -> dict:
 
 # ── the payments of a tenant one after the other ─────────────────────────────
 
-MAX_IN_SEQUENCE, MAX_WORKED_OUT = 200, 600      # open payments of the same tenants, and of all tenants of a page
+MAX_IN_SEQUENCE, MAX_WORKED_OUT = 200, 1200     # open payments of the same tenants, and of all tenants of a page
 
 
 def _tenant_ways(ctx: Context, tx) -> list:
@@ -471,50 +500,74 @@ def _tenant_ways(ctx: Context, tx) -> list:
 
 
 def _stands_alone(ctx: Context, tx, best: Suggestion, rows: list) -> bool:
-    """Can a payment be judged without the others that are open? The usual rent of a month can, unless an older one
-    is for the same month. Everything else - instalments, debts, what is too much - depends on them."""
-    month = best.details['Month'] if best.safe else None
-    if month is None:
+    """Can a payment be judged without the others that are open? The usual rent of a month can, as long as the day of each
+    older one tells its month, and that is another one. Everything else - instalments, debts, what is too much, people of
+    whom nobody knows yet when they pay - depends on them."""
+    if not (best.safe and best.details['OnlyRent'] and best.details['Month'].plain):
         return len(rows) <= 1
+    month = best.details['Month'].start
     before = add_months(month, -1)
     paid_early = not any(ctx.ledger.due(entry['LeaseID'], before) for entry in best.lines)     # then it is for the first month
-    return not any((row['BookingDate'], row['ID']) < (tx['BookingDate'], tx['ID'])
-                   and (tenant_payments.named_month(row) or tenant_payments.usual_month(row['BookingDate']))
-                   in ((month, before) if paid_early else (month,)) for row in rows)
+    taken = (None, month, before) if paid_early else (None, month)
+    chain = ctx.ledger.chain(best.lines[0]['LeaseID'])
+    for row in rows:
+        if (row['BookingDate'], row['ID']) < (tx['BookingDate'], tx['ID']):
+            known = tenant_payments.known_month(ctx, row, chain[0])
+            if known in taken or row['AmountCents'] < 0:                # what came back may have been for this month
+                return False
+            if row['AmountCents'] == tx['AmountCents'] != sum(ctx.ledger.due(each, known) for each in chain):
+                return False                                            # the same sum was more than the rent then
+    return True
 
 
 def _work_out(ctx: Context, related: set) -> tuple:
     """Go through the open payments that concern these leases and count each as it is proposed: first those that are
-    just the rent of their month, so that one odd payment does not push all that follow it a month on, then the
-    others, both from the oldest to the newest. What rests on a proposal that needs a look is not safe itself.
+    just the rent of a month and no older one can change that, so that one odd payment does not push all that follow
+    it a month on, then the others, both from the oldest to the newest. What rests on a proposal that needs a look
+    is not safe itself.
 
     Returns ``([(transaction, suggestion)], ledger)``, by day, and keeps the ways to book each one in the context."""
-    key = frozenset(related)
+    key = entangled(ctx, related)
     if key in ctx.plans:
         return ctx.plans[key]
-    for tx in list(ctx.open_concerning(related)):
-        _find_account(ctx, tx)
     before, found, ledger = ctx.ledger, {}, ctx.ledger.fork()
     if ctx.rows_worked_out >= MAX_WORKED_OUT:
         return [], ledger
-    rows = ctx.open_concerning(related)[:MAX_IN_SEQUENCE]
+    rows = ctx.open_concerning(key)[:MAX_IN_SEQUENCE]
     ctx.rows_worked_out += len(rows)
     ctx.in_sequence, ctx.ledger = True, ledger
     try:
         for usual in (True, False):
+            # the leases an older payment may be for that has to wait, those of one that came back, sums with more in them than a rent,
+            # and the rents that have to wait
+            undecided, back, more, waiting = set(), set(), set(), []
             for tx in rows:
                 if tx['ID'] in found:
                     continue
                 ways = suggest(ctx.db, tx, ctx)
                 best = next((way for way in ways if way.kind == 'lease'), None)
-                if best is None or related.isdisjoint(entry['LeaseID'] for entry in best.lines):
+                if best is None:
                     continue
-                first = best is ways[0]
-                if usual and not (first and best.safe and best.details['Month']):
+                theirs = set(tenant_payments.recognise(ctx, tx))
+                first, month, all_so_far = best is ways[0], best.details['Month'], undecided.isdisjoint(theirs)
+                one_story = len({ledger.chain(lease_id)[0] for lease_id in theirs}) == 1            # a flat, and no garage
+                paid = clean_iban(tx['CounterpartyIBAN']), tx['AmountCents']
+                in_turn = all_so_far or month and month.known and one_story and back.isdisjoint(theirs) \
+                    and not any(tenant_payments.comes_first(older, tx, month) for older in waiting)
+                if usual and not (first and best.safe and best.details['OnlyRent'] and month.plain and paid not in more and in_turn):
+                    undecided |= theirs
+                    if best.details['OnlyRent'] and tx['AmountCents'] < 0:
+                        back |= theirs
+                    elif len(best.lines) > 1:
+                        more.add(paid)
+                    if month and tx['AmountCents'] > 0:
+                        waiting.append(tx)
                     continue
                 ctx.worked_out[tx['ID']] = [way for way in ways if way.kind == 'lease']
                 if first or best.score >= 40:
-                    ledger.add(tx['BookingDate'], best.lines, sure=first and best.safe)
+                    # one payment out of turn does not tell when they usually pay
+                    ledger.add(tx, best.lines, sure=first and best.safe,
+                               month_sure=(all_so_far or not usual) and first and month is not None and not month.against)
                     found[tx['ID']] = best
     finally:
         ctx.in_sequence, ctx.ledger = False, before
@@ -522,14 +575,29 @@ def _work_out(ctx: Context, related: set) -> tuple:
     return ctx.plans[key]
 
 
+def entangled(ctx: Context, lease_ids: set) -> frozenset:
+    """These leases, and those of other tenants for whom one of the open payments may be as well: two tenants called Kern.
+    All of them are worked out together, or each side would claim the same payment."""
+    while True:
+        for tx in list(ctx.open_concerning(lease_ids)):
+            _find_account(ctx, tx)
+        found = {lease_id for tx in ctx.open_concerning(lease_ids) for lease_id in tenant_payments.recognise(ctx, tx)}
+        if found <= lease_ids:
+            return frozenset(lease_ids)
+        lease_ids = lease_ids.union(*map(ctx.ledger.related, found))
+
+
 def _find_account(ctx: Context, tx) -> None:
     """The account of a payment that names nobody may be one from which others that are open name a tenant.
-    Then it is likely theirs as well - unless it has paid for other tenants too, as that of an authority does."""
+    Then it is likely theirs as well - unless it has paid for other tenants too, as that of an authority does, or
+    more goes there than comes from there: a supplier may name a tenant when money comes back."""
     iban = clean_iban(tx['CounterpartyIBAN'])
-    if tx['AmountCents'] <= 0 or not iban or iban in ctx.accounts_seen or iban in ctx.own_ibans or iban in ctx.leases_by_iban:
+    if not iban or iban in ctx.accounts_seen or iban in ctx.own_ibans or iban in ctx.leases_by_iban:
         return
     ctx.accounts_seen.add(iban)
-    found = {lease_id for row in ctx.open_rows.get(iban, [])[:MAX_IN_SEQUENCE]
+    rows = ctx.open_rows.get(iban, [])[:MAX_IN_SEQUENCE]
+    coming = [row for row in rows if row['AmountCents'] > 0]
+    found = {lease_id for row in (coming if len(coming) * 2 > len(rows) else ())
              for lease_id, known in tenant_payments.recognise(ctx, row).items() if known.score >= 30}
     if found:
         found |= {row['LeaseID'] for row in ctx.db.q(
@@ -538,6 +606,9 @@ def _find_account(ctx: Context, tx) -> None:
         if all(found <= ctx.ledger.related(lease_id) for lease_id in found):
             ctx.same_account[iban] = {each for lease_id in found for each in ctx.ledger.chain(lease_id)}
             ctx._concerning.clear()
+            ctx._told.clear()
+            for row in (tx, *ctx.open_rows.get(iban, ())):
+                ctx.recognised.pop(row['ID'], None)
 
 
 def plan(db, lease_id, ctx: Context = None) -> tuple:
@@ -545,7 +616,9 @@ def plan(db, lease_id, ctx: Context = None) -> tuple:
     ``([(transaction, suggestion)], ledger)``. The ledger counts all of it as if it were booked. Of very many
     payments it is the oldest ``MAX_IN_SEQUENCE``."""
     ctx = ctx or Context(db)
-    return _work_out(ctx, ctx.ledger.related(lease_id))
+    related = ctx.ledger.related(lease_id)
+    found, ledger = _work_out(ctx, related)
+    return [(tx, best) for tx, best in found if not related.isdisjoint(entry['LeaseID'] for entry in best.lines)], ledger
 
 
 def book_planned(db, lease_id, shown: dict) -> list:

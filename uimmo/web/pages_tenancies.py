@@ -37,7 +37,7 @@ class Story:
         related = self.ledger.related(lease_id)
         #: moves first, then whatever else one of them rents
         self.leases = self.chain + [lease for lease in ctx.leases if lease['ID'] in related and lease not in self.chain]
-        self.waiting = len(ctx.open_concerning(related))
+        self.waiting = len(ctx.open_concerning(suggest.entangled(ctx, related)))
         self.total = sum(tx['AmountCents'] for tx, _ in self.rows)
 
     @property

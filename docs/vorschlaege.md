@@ -25,15 +25,22 @@ gesammelt gebucht werden.
 
 - **Jeder Cent muss erklärt sein:** Ein Mietvorschlag ist nur sicher, wenn der Betrag die Sollmiete ist oder sie
   und ein Rest, der so schon einmal gebucht wurde (die Rate der Kaution, die Rate eines Rückstands), den der Zweck
-  mit seinem Betrag nennt oder der die Kaution genau vollständig macht. Alles andere – eine Teilzahlung, eine
-  geänderte Miete, die erste Rate, eine ganze Miete im Monat eines Umzugs – wird vorgeschlagen und wartet auf einen
-  Blick. Wer dauerhaft anders zahlt als vereinbart, bekommt mit einer neuen Miethöhe im Vertrag wieder sichere
-  Vorschläge.
+  mit seinem Betrag nennt oder der die Kaution oder den genannten Monat genau vollständig macht. Alles andere – eine
+  Teilzahlung, eine geänderte Miete, die erste Rate, eine ganze Miete im Monat eines Umzugs – wird vorgeschlagen und
+  wartet auf einen Blick.
+- **Ein Blick genügt:** Zahlt ein Amt jeden Monat denselben Teil der Miete oder steht im Zweck weiter „Miete und
+  Kaution“, obwohl die Kaution vollständig ist, ist derselbe Betrag vom selben Konto sicher, sobald er einmal als
+  Miete gebucht ist – mit „Kaution“ im Zweck erst, wenn das Wort auch dort stand. Das gilt, bis sich die vereinbarte
+  Miete ändert, nicht zweimal für denselben Monat und nie, wenn der Zweck einen Rückstand oder mehrere Monate nennt. Eine
+  Rate auf einen Rückstand zählt nur für denselben Rückstand.
+- **Derselbe Betrag, etwas anderes:** War er zuletzt mehr als eine Miete (Wohnung und Garage, Miete und Rückstand) und
+  ist nach einer Erhöhung zufällig genau die neue Miete, wartet er auf einen Blick.
 - **Mehrere Verträge:** Passen zwei Mietverträge ähnlich gut, ist keiner sicher. Verglichen wird vor der
   Kappung bei 99, damit der passende Betrag Wohnung und Garage derselben Mieterin trennt.
 - **Mieter gleichen Namens:** Nennt die Gegenseite einen von ihnen mit Vor- und Nachnamen, ist nur er gemeint, auch
   wenn der Betrag zur Miete des anderen passt. „J. Müller“ kann Jan oder Jana sein: Ohne bekannte Bankverbindung
-  ist dann nichts sicher.
+  ist dann nichts sicher, ebenso wenig, wenn zum Nachnamen des einen der Vorname eines anderen Mieters steht. Zahlt
+  ein Amt für beide, entscheidet der volle Name im Verwendungszweck.
 - **Ein Lieferant, mehrere Kostenarten:** Regeln werden je Konto, Kostenart und Objekt gelernt. Nennt der
   Verwendungszweck ein Stichwort der Kostenart der Regel, gibt es 5 Punkte; nennt er nur Stichwörter anderer
   Kostenarten, 15 Punkte Abzug. So trennen sich Wasser und Strom vom selben Versorger. Passen zwei Regeln mit
@@ -56,21 +63,41 @@ gesammelt gebucht werden.
 
 Ein Mieter überweist seine Miete, nicht ihre Bestandteile. Vorgeschlagen und gebucht wird deshalb die ganze
 Zahlung in einer Zeile mit der Kostenart **Miete** – ob sie der Sollmiete entspricht, darüber oder darunter
-liegt. Der Monat kommt aus dem Verwendungszweck („03/2025“, „März 2025“), sonst aus dem Buchungsdatum; ab dem
-25. zählt die Zahlung für den Folgemonat. Was davon Kaltmiete und was Vorauszahlung war, steht nicht an der
-Buchung, sondern wird dort aus der Miethöhe errechnet, wo es darauf ankommt (Mieterkonto,
-Nebenkostenabrechnung; `nebenkosten.md`, „Vorauszahlungen“).
+liegt. Was davon Kaltmiete und was Vorauszahlung war, steht nicht an der Buchung, sondern wird dort aus der
+Miethöhe errechnet, wo es darauf ankommt (Mieterkonto, Nebenkostenabrechnung; `nebenkosten.md`, „Vorauszahlungen“).
 
 Die Kostenarten Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung und Sonstige Miete gibt es weiter: für
 ältere Buchungen und für den Mieter, der einen Teil wirklich einzeln überweist. Ein Vorschlag teilt nicht mehr
 in sie auf. Das Wort „Miete“ im Verwendungszweck führt auch ohne passenden Vertrag zur Kostenart Miete.
 
+**Für welchen Monat?** Es zählt, in dieser Reihenfolge:
+
+1. Der Monat im Verwendungszweck („03/2025“, „März 2025“, „Okt. 24“). Ohne Jahr ist es der letzte dieses Namens oder einer
+   der nächsten zwei Monate: „Miete Oktober“ im März ist der vergangene. Ein Rückstand meint nie einen kommenden. Steht
+   derselbe Text auch bei Zahlungen für andere Monate, ist es ein Dauerauftrag, den niemand anpasst; dann sagt der Monat
+   nichts. Nur ein Jahr später kann er wieder stimmen.
+2. Die Gewohnheit: Wie viele Tage nach dem Ersten ihres Monats zahlen diese Mieter von diesem Konto sonst? Das sagen die
+   gebuchten und die sicheren Zahlungen davor und danach und die offenen, die ihren Monat nennen. Wer am 28. für den
+   laufenden Monat zahlt, tut das jedes Mal; nach einer Buchung ist das bekannt. Es zählen die fünf Zahlungen, die
+   zeitlich am nächsten liegen; sind sie uneins, sagen sie nichts. Ebenso wenig sagen die erste Miete (sie ist zum
+   Einzug fällig), der Rest einer Miete, der nachkommt, zwei Mieten innerhalb weniger Tage (eine ist vorgezogen oder
+   nachgeholt) und eine einzelne, die erst nach ihrem Monat kam.
+3. Der Tag: bis zum 24. der laufende Monat, ab dem 25. der nächste.
+
+Sind zwei Monate offen und kommen beide in Frage, ist der Vorschlag nicht sicher und nennt den anderen; ebenso, wenn
+einer der beiden erst durch einen Vorschlag bezahlt wäre. Ein Monat, der schon bezahlt ist, wird nicht noch einmal
+vorgeschlagen.
+
 **Wohnung und Garage in einer Überweisung:** Ist der Zahler Mieter mehrerer Verträge und ergibt der Betrag genau die
 Summe ihrer Mieten, wird je Vertrag eine Zeile vorgeschlagen. Kommen mehrere Zusammenstellungen in Frage (zwei
-Garagen zum selben Preis), entscheidet der Nutzer.
+Garagen zum selben Preis), entscheidet der Nutzer. Nennt der Zweck Garage, Stellplatz oder Carport, spricht das für
+deren Vertrag. Eine Nachzahlung, die so hoch ist wie die Garagenmiete, ist nicht sicher, solange auch für die Wohnung
+etwas fehlt: Sie kann ein Teil von deren Miete sein.
 
 **Rücklastschrift:** Kommt eine Lastschrift zurück („Rücklastschrift“, „Lastschriftrückgabe“, „mangels Deckung“ …),
-wird die Miete ihres Monats mit umgekehrtem Vorzeichen vorgeschlagen. Der Monat ist danach wieder offen.
+wird die Miete ihres Monats mit umgekehrtem Vorzeichen vorgeschlagen. Der Monat ist danach wieder offen. Welcher es ist,
+sagt die letzte Zahlung genau dieses Betrags in den acht Wochen davor; kommen zwei in Frage, entscheidet der Nutzer. Geht
+so viel zurück, ohne dass der Zweck einen Grund nennt, ist der Vorschlag derselbe, aber nie sicher.
 
 Bei „Nachzahlung“, „Abrechnung“ oder „Guthaben“ im Zweck wird das Ergebnis der Nebenkostenabrechnung
 vorgeschlagen; „Mietnachzahlung“, „Rückstand“ und „Mietschuld“ meinen eine alte Miete.
@@ -89,18 +116,25 @@ Mietern genügt, und ein früherer Name unter „Suchbegriffe“ zählt wie der 
   aus: Auch die ganze alte oder die ganze neue Miete wird erkannt und verteilt, aber nie als sicher.
 - **Was über die Miete hinausgeht**, ist eine Rate der Kaution, ein Stück eines Rückstands, das Ergebnis einer
   Abrechnung oder die nächste Miete. Es zählt, was der Zweck nennt, soweit das Konto der Mieter es hergibt: Eine Rate
-  ist nie höher als der Teil der Kaution, der noch offen ist, und ein Rückstand gehört zum ältesten Monat, in dem so
-  viel fehlt. Schreibt jemand aus Gewohnheit „Kaution“, obwohl sie vollständig ist, bleibt ein Rückstand, wenn der
-  Betrag zu ihm passt. Nennt der Zweck nichts, zählt, als was derselbe Betrag schon einmal gebucht wurde.
+  ist nie höher als der Teil der Kaution, der noch offen ist. Ein Rückstand gehört zu dem Monat, den der Zweck nennt,
+  sonst zu dem der letzten Rate, sonst zum ältesten, in dem so viel fehlt; fehlt in mehreren so viel, werden die anderen
+  genannt, und die erste Rate wartet auf einen Blick. Das tut sie auch, wenn der Mietvertrag älter ist als die ersten
+  Kontobewegungen: Dann kann die Schuld aus der Zeit davor sein. Schreibt jemand aus Gewohnheit „Kaution“, obwohl sie
+  vollständig ist, bleibt ein Rückstand, wenn der Betrag zu ihm passt. Nennt der Zweck nichts, zählt, als was derselbe
+  Betrag schon einmal gebucht wurde.
 - **„Kaution“ allein im Zweck** meint den ganzen Betrag, aber nicht als sicher, wenn so viel nicht mehr offen ist oder
-  wenn er auch eine Miete mit einer Rate sein kann. „Letzte Rate“, obwohl danach noch etwas fehlt, wird gemeldet: Dann
-  ist eine Zahlung ausgeblieben oder nicht importiert.
+  wenn er auch eine Miete mit einer Rate sein kann. Als Miete mit einer Rate ist er erst sicher, wenn die Rate schon
+  einmal so gebucht ist. Ist die Rate so hoch wie die Miete und nennt der Zweck keine Kaution, können es zwei Mieten
+  sein; auch das will einen Blick. „Letzte Rate“, obwohl danach noch etwas fehlt, wird gemeldet: Dann ist eine Zahlung
+  ausgeblieben oder nicht importiert.
 
 **Mehrere offene Zahlungen** (`suggest.plan`) werden durchgerechnet, als wären die übrigen so gebucht wie vorgeschlagen:
-zuerst alle, die genau die Miete ihres Monats sind, dann der Rest nach dem Tag. Darum sagen die Liste, die einzelne
-Kontobewegung, der Mietvertrag und sein Dokument dasselbe. Was auf einem unsicheren Vorschlag beruht, ist selbst nicht
-sicher; ist der eine gebucht, werden es auch die anderen. Gerechnet wird mit den ältesten 200 Zahlungen derselben
-Mieter und rund 600 je Seite; darüber hinaus gilt nur noch die einfache Miete eines Monats als sicher.
+zuerst alle, die genau die Miete ihres Monats sind und an denen keine ältere etwas ändern kann, dann der Rest nach dem
+Tag. Zahlungen, die für zwei Haushalte gleichen Namens in Frage kommen, werden mit denen beider zusammen gerechnet. Darum
+sagen die Liste, die einzelne Kontobewegung, der Mietvertrag und sein Dokument dasselbe. Was auf einem unsicheren
+Vorschlag beruht, ist selbst nicht sicher; ist der eine gebucht, werden es auch die anderen. Gerechnet wird mit den
+ältesten 200 Zahlungen derselben Mieter und rund 1.200 je Seite; darüber hinaus gilt nur noch die einfache Miete eines
+Monats als sicher.
 
 `suggest.book_planned` bucht genau, was gezeigt wurde: Das Formular trägt je Zahlung ein Zeichen der gezeigten
 Aufteilung (`Suggestion.mark`). Passt eines nicht mehr, wird nichts gebucht.
@@ -292,6 +326,13 @@ richtig ist und ob er sicher sein darf.
 `tests/test_moving_house.py` rechnet die Geschichte eines Mietverhältnisses durch: Umzug in eine billigere Wohnung,
 Kaution in Raten, eine ausgefallene Miete, die in kleinen Beträgen nachkommt, ein Konto auf einen früheren Namen. Jede
 Zahlung muss so aufgeteilt sein, wie sie gemeint ist, einzeln gebucht wie alle auf einmal.
+
+`tests/random_tenants.py` würfelt solche Geschichten: wann jemand zahlt, was er schreibt, ob er umzieht, die Kaution
+abstottert, einen Monat auslässt, eine Mieterhöhung vergisst. Weil das Programm weiß, wofür jede Zahlung gemeint ist,
+findet es Vorschläge, die sicher aussehen und falsch sind – vor der ersten Buchung, beim Buchen aller sicheren und beim
+Buchen eines nach dem anderen. `python -m tests.random_tenants 5000 20` prüft zwanzig Bestände und druckt jeden Fehlgriff;
+`tests/test_random_tenants.py` prüft immer dieselben. Was dabei auffiel, steht als eigener Test in
+`tests/test_rent_month.py`.
 
 Die Demodaten sind sauberer als echte Auszüge. Die Zahlen zeigen, dass die Mechanik trägt, nicht, wie hoch die
 Quote im eigenen Bestand sein wird.

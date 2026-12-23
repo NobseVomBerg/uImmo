@@ -224,6 +224,10 @@ def same_kind(one: str, other: str) -> bool:
     return _KINDS.get(one) == _KINDS.get(other)
 
 
+def is_parking(object_type: str) -> bool:
+    return _KINDS.get(object_type) == 'parking'
+
+
 def moves_on_last_day(db, lease) -> bool:
     """Does the next lease of the same people start on the very day this one ends? That day belongs to the new unit
     then: nobody pays two rents for the day of a move."""

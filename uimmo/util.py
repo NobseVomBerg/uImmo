@@ -103,6 +103,7 @@ def month_end(iso) -> str:
     return (following - datetime.timedelta(days=1)).isoformat()
 
 
+@functools.lru_cache(maxsize=16384)
 def add_months(iso, months: int) -> str:
     """First day of the month ``months`` after the month of ``iso``."""
     d = to_date(iso)

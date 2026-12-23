@@ -12,10 +12,33 @@ A :class:`Ledger` loads what it is asked for and keeps it. :meth:`Ledger.add` co
 proposed; so a whole list of payments can be worked out one after the other before a line of it is written.
 What rests on a guess is remembered as such (:meth:`Ledger.guessed`).
 """
+import heapq
+import statistics
+from typing import NamedTuple
+
 from . import leases
-from .util import add_months, to_date
+from .util import add_months, clean_iban, squeeze, to_date
 
 MAX_GAP, MAX_OVERLAP = 92, 62           # days between the end of one lease and the start of the next one of the same people
+PAID_AHEAD, PAID_LATE = -31, 45         # days after the first of its month a rent is paid; later than that it is a debt
+WITH_THE_KEYS = 10                      # days before or after they moved in: that is the first rent and no habit
+EARLY, LATE = -7, 10                    # days off the usual one that are nothing special
+CAME_BACK = 60                          # days in which a direct debit may be returned, about eight weeks
+
+
+class _Habit(NamedTuple):
+    """What a payment says about the ones to come. ``day``: the rent for ``place``, ``(lease ID, month)``, was paid so many days
+    after the first of that month. ``deposit`` and ``arrears``: so many cents came with it, and for a debt its ``place``. ``rent``: all
+    of the payment, so many cents, was the rent for the month in ``place``; ``mixed``: it was that and something else, ``other``:
+    no rent at all. Those three know the ``purpose``. ``tx``: the ID of the payment."""
+    kind: str
+    number: int
+    day: str
+    sure: bool
+    tx: int
+    account: str = ''
+    place: tuple = None
+    purpose: str = ''
 
 
 # ── which leases follow each other ───────────────────────────────────────────
@@ -80,15 +103,17 @@ class Ledger:
         self.after = moves(self.leases.values())
         self.before = {later: earlier for earlier, later in self.after.items()}
         self.codes = {row['ID']: row['Code'] for row in db.q('SELECT ID, Code FROM CostTypes')}
-        self._due, self._paid, self._deposits, self._beside, self._guessed = {}, {}, {}, {}, set()
+        self._first_day = db.val('SELECT MIN(BookingDate) FROM BankTransactions')
+        self._due, self._paid, self._open, self._deposits, self._habits, self._guessed = {}, {}, {}, {}, {}, set()
 
     def fork(self) -> 'Ledger':
         """A second ledger that says the same; what is added to it does not show in this one."""
         out = Ledger.__new__(Ledger)
         out.__dict__.update(self.__dict__)
         out._paid = {lease_id: dict(months) for lease_id, months in self._paid.items()}
+        out._open = dict(self._open)
         out._deposits = {lease_id: list(booked) for lease_id, booked in self._deposits.items()}
-        out._beside = {lease_id: list(entries) for lease_id, entries in self._beside.items()}
+        out._habits = {lease_id: list(entries) for lease_id, entries in self._habits.items()}
         out._guessed = set(self._guessed)
         return out
 
@@ -136,15 +161,19 @@ class Ledger:
     def open_in(self, lease_id, month: str) -> list:
         """What the leases of a chain lack for one month: ``[(lease ID, cents)]``, empty once it is paid.
         In the month of a move the whole rent is often booked to one of the two flats; what is too much
-        there is not missing at the other one."""
-        lacks = [(each, self.lacks(each, month)) for each in self.chain(lease_id)]
-        left, out = sum(cents for _, cents in lacks), []
-        for each, cents in lacks:
-            cents = min(cents, left)
-            if cents > 0:
-                out.append((each, cents))
-                left -= cents
-        return out
+        there is not missing at the other one. And a month never lacks more than its rent, even if a debit came back
+        that nobody has seen coming in."""
+        chain = self.chain(lease_id)
+        if (chain[0], month) not in self._open:
+            lacks = [(each, min(self.lacks(each, month), self.due(each, month))) for each in chain]
+            left, out = sum(cents for _, cents in lacks), []
+            for each, cents in lacks:
+                cents = min(cents, left)
+                if cents > 0:
+                    out.append((each, cents))
+                    left -= cents
+            self._open[chain[0], month] = out
+        return self._open[chain[0], month]
 
     def missing(self, lease_id, before: str) -> list:
         """The months before ``before`` that are not paid in full, oldest first: ``[(lease ID, month, cents)]``.
@@ -158,15 +187,40 @@ class Ledger:
             month = add_months(month, 1)
         return out
 
-    def debt(self, lease_id, before: str, cents: int):
-        """Where a payment on an old debt belongs: ``(lease ID, month, what that month lacks)`` or None.
+    def from_the_start(self, lease_id) -> bool:
+        """Do the bank movements begin before these tenants moved in? If not, nobody knows here what was paid before, and what
+        may still be owed from that time. Ten days, for the first rent comes a little early."""
+        start = to_date(self.leases[self.chain(lease_id)[0]]['StartDate'])
+        return bool(self._first_day) and (to_date(self._first_day) - start).days <= 10
 
-        To the oldest month that lacks as much. If none does, to the one that lacks most, unless the payment is
-        more than double that: a debt is not paid off with the last few cents of some month."""
+    def shows(self, lease_id, month: str) -> bool:
+        """Would a rent for this month be known here? If the lease is older than the bank movements, only when something is
+        booked for an earlier month, or when it was collected and came back."""
+        return self.from_the_start(lease_id) \
+            or any(cents and earlier < month for each in self.chain(lease_id) for earlier, cents in self.paid(each).items()) \
+            or any(habit.kind == 'rent' and habit.number < 0 and habit.place[1] == month for habit in self._habits_of(lease_id))
+
+    def debt(self, lease_id, before: str, cents: int, named: str = None):
+        """Where a payment on an old debt belongs: ``(lease ID, month, what that month lacks, sure)`` or None.
+
+        To the month that is ``named``, or to the one the last instalment was for, as long as it lacks as much; otherwise
+        to the oldest one that does. That is sure only when there is no other, and none from before the bank movements
+        (:meth:`from_the_start`). Where another one lacks as much, the month of the last instalment is not sure either, if
+        nobody knows here what it lacks (:meth:`shows`). If none lacks as much, to the one that lacks most, unless the
+        payment is more than double that: a debt is not paid off with the last few cents of some month."""
         missing = self.missing(lease_id, before)
         enough = [entry for entry in missing if entry[2] >= cents]
+        if enough:
+            last = max((habit for habit in self._habits_of(lease_id) if habit.kind == 'arrears' and habit.place),
+                       key=lambda habit: (habit.sure, habit.day), default=None)
+            same = [entry for entry in enough if entry[1] == named] if named else [entry for entry in enough if last and entry[:2] == last.place]
+            if same:
+                sure = len(same) == 1 and (bool(named) or len(enough) == 1 or self.shows(lease_id, same[0][1]))
+            else:
+                sure = len(enough) == 1 and not named and self.from_the_start(lease_id)
+            return (*(same or enough)[0], sure)
         most = max(missing, key=lambda entry: entry[2], default=None)
-        return enough[0] if enough else most if most and most[2] * 2 >= cents else None
+        return (*most, False) if most and most[2] * 2 >= cents else None
 
     # the deposit
 
@@ -202,54 +256,173 @@ class Ledger:
 
     # habits
 
-    def _what_was_beside(self, lease_id) -> list:
-        """What stood beside the rent in the payments of a chain so far: ``[(kind, cents, day, sure)]``."""
+    def _habits_of(self, lease_id) -> list:
+        """What the payments for the leases of a chain say about habits, see :meth:`_sorted_out`."""
         chain = self.chain(lease_id)
-        if chain[0] not in self._beside:
-            payments = {}
-            for row in self.db.q(f"SELECT * FROM Bookings WHERE TransactionID IS NOT NULL AND LeaseID IN ({', '.join('?' for _ in chain)}) "
-                                 'ORDER BY BookingDate, ID', chain):
-                payments.setdefault((row['BookingDate'], row['TransactionID']), []).append(row)
-            self._beside[chain[0]] = [entry for (day, _), lines in payments.items() for entry in self._sorted_out(day, lines, True)]
-        return self._beside[chain[0]]
+        if chain[0] not in self._habits:
+            theirs, lines = f"FROM Bookings WHERE LeaseID IN ({', '.join('?' for _ in chain)})", {}
+            for row in self.db.q(f'SELECT * {theirs} ORDER BY ID', chain):
+                lines.setdefault(row['TransactionID'], []).append(row)
+            self._habits[chain[0]] = [habit for tx in self.db.q(
+                f'SELECT * FROM BankTransactions WHERE ID IN (SELECT TransactionID {theirs}) ORDER BY BookingDate, ID', chain)
+                for habit in self._sorted_out(tx, lines[tx['ID']], True, True)]
+        return self._habits[chain[0]]
 
-    def _sorted_out(self, day: str, lines, sure: bool) -> list:
-        rents, deposit = {}, 0
+    def _sorted_out(self, tx, lines, sure: bool, month_sure: bool) -> list:
+        """What the lines of one payment say about habits. The rents of two months that follow each other say nothing about
+        the day they pay: that may be one in advance, or one that is late."""
+        day, total, account, rents, deposit = tx['BookingDate'], tx['AmountCents'], clean_iban(tx['CounterpartyIBAN']), {}, 0
         for line in lines:
             code = self.codes.get(line['CostTypeID'])
             if code in leases.RENT_CODES:
-                month = (line['PeriodFrom'] or '')[:7]
-                rents[month] = rents.get(month, 0) + line['AmountCents']
+                place = (line['PeriodFrom'] or '')[:7], line['LeaseID']
+                rents[place] = rents.get(place, 0) + line['AmountCents']
             elif code == 'KAUTION':
                 deposit += line['AmountCents']
-        out = [('deposit', deposit, day, sure)] if rents and deposit > 0 else []
-        # the rent is the one of the latest month; what is for an earlier one, or for none, was a debt
-        return out + ([('arrears', sum(rents.values()) - rents[max(rents)], day, sure)] if len(rents) > 1 else [])
+        months = {month for month, _ in rents}
+        if len(months) != 1 or months == {''} or sum(rents.values()) != total:
+            out = [_Habit('mixed' if rents else 'other', total, day, sure, tx['ID'], account, None, tx['Purpose'])]
+        else:
+            out = [_Habit('rent', total, day, sure, tx['ID'], account, (max(rents)[1], f'{max(months)}-01'), tx['Purpose'])]
+        if not rents or total < 0:
+            return out                                                  # what comes back says nothing about the day they pay
+        if deposit > 0:
+            out.append(_Habit('deposit', deposit, day, sure, tx['ID']))
+        # the rent is the one of the month nearest to the day; what is for an earlier one, or for none, was a debt
+        late = {month: (to_date(day) - to_date(f'{month}-01')).days for month in months if month}
+        nearest = min(late, key=lambda month: abs(late[month]), default='')
+        if nearest and late[nearest] <= PAID_LATE:
+            if add_months(f'{nearest}-01', -1)[:7] not in months and self._tells(max(rents)[1], f'{nearest}-01', late[nearest]):
+                out.append(_Habit('day', late[nearest], day, month_sure, tx['ID'], account, (max(rents)[1], f'{nearest}-01')))
+            rents = {place: cents for place, cents in rents.items() if place[0] < nearest}
+        if rents:
+            month, lease_id = max(rents)
+            place = (lease_id, f'{month}-01') if month and len(rents) == 1 else None
+            out.append(_Habit('arrears', sum(rents.values()), day, sure, tx['ID'], place=place))
+        return out
 
-    def seen(self, lease_id, kind: str, cents: int) -> tuple:
+    def _tells(self, lease_id, month: str, late: int) -> bool:
+        """Does a rent paid ``late`` days after the first of its month say when they usually pay? The first one does not: it is
+        due when they get the keys. Unless they live there from the first of a month on and paid it a good while before or after."""
+        moved_in = self.leases[self.chain(lease_id)[0]]['StartDate']
+        return PAID_AHEAD <= late <= PAID_LATE and (moved_in[:7] != month[:7] or moved_in[8:10] == '01' and abs(late) > WITH_THE_KEYS)
+
+    def seen(self, lease_id, kind: str, cents: int, place: tuple = None) -> tuple:
         """When so many cents beside a rent were last booked as this kind (``deposit``, ``arrears``): ``(day, sure)``.
-        ``('', False)`` if never; not sure when that is itself only a guess (:meth:`add`)."""
-        found = [(sure, day) for each, amount, day, sure in self._what_was_beside(lease_id) if (each, amount) == (kind, cents)]
+        ``('', False)`` if never; not sure when that is itself only a guess (:meth:`add`). ``place``: only what was for
+        the debt of this lease and month."""
+        found = [(habit.sure, habit.day) for habit in self._habits_of(lease_id)
+                 if (habit.kind, habit.number) == (kind, cents) and place in (None, habit.place)]
         sure, day = max(found, default=(False, ''))
         return day, sure
 
+    def booked_as_rent(self, lease_id, cents: int, day: str, account: str, month: str, words: tuple = ()) -> str:
+        """The day on which so many cents from this account were booked as the rent of another month and nothing else, or ''.
+        What somebody has looked at once need not be looked at every month - as long as the rent agreed is the same as it
+        was then, the same sum was not something else at a time nearer to ``day``, and it came at about the same time of
+        the month: what was paid long after its month was a debt. ``words``: one of them has to stand in the purpose of
+        that payment as well, or nobody has looked at what they say."""
+        last = self._last_time(lease_id, cents, day, account)
+        if last is None or last.kind != 'rent' or last.place[1] == month or words and not any(word in squeeze(last.purpose) for word in words):
+            return ''
+        if abs((to_date(last.day) - to_date(last.place[1])).days - (to_date(day) - to_date(month)).days) > 15:
+            return ''
+        then, now = (sum(self.due(each, start) for each in self.chain(lease_id)) for start in (last.place[1], month))
+        return last.day if then == now else ''
+
+    def _last_time(self, lease_id, cents: int, day: str, account: str):
+        """What the same sum from this account was at the time nearest to ``day``. That it was the rent and nothing else has
+        to be certain; that it was something else need not be."""
+        same = [habit for habit in self._habits_of(lease_id) if habit.number == cents and habit.account == account
+                and (habit.kind in ('mixed', 'other') or habit.kind == 'rent' and habit.sure)]
+        return min(same, key=lambda habit, on=to_date(day): abs((to_date(habit.day) - on).days), default=None)
+
+    def was_more(self, lease_id, cents: int, day: str, account: str) -> str:
+        """The day on which the same sum was a rent and something else, or '' if the last time it was not."""
+        last = self._last_time(lease_id, cents, day, account)
+        return last.day if last and last.kind == 'mixed' else ''
+
+    def came_in(self, lease_id, cents: int, day: str, account: str) -> list:
+        """The payments of just this sum in the eight weeks before ``day`` that have not come back yet, the last one first.
+        Any account will do when the bank does not say from which one the money was taken back."""
+        same = [habit for habit in self._habits_of(lease_id) if habit.kind in ('rent', 'mixed', 'other') and abs(habit.number) == cents
+                and account in ('', habit.account) and 0 < (to_date(day) - to_date(habit.day)).days <= CAME_BACK]
+        out = []
+        for habit in sorted(same, key=lambda habit: habit.day):
+            if habit.number > 0:
+                out.insert(0, habit)
+            else:
+                del out[:1]
+        return out
+
+    def came_before(self, lease_id, cents: int, account: str) -> bool:
+        """Did just this sum come from this account before, whatever it was for?"""
+        return any(habit.number == cents and habit.kind in ('rent', 'mixed', 'other') and habit.account == account
+                   for habit in self._habits_of(lease_id))
+
+    def rents_of(self, lease_id) -> list:
+        """The payments that have a rent of these tenants in them: ``[(account, ID, day, cents)]``."""
+        return [(habit.account, habit.tx, habit.day, habit.number) for habit in self._habits_of(lease_id)
+                if habit.kind in ('rent', 'mixed') and habit.number > 0]
+
+    def rhythm(self, lease_id, day: str, account: str, named: list = (), beside: set = frozenset()) -> tuple:
+        """When these tenants pay from this account: how many days after the first of the month a rent is for, ``(days, sure)``.
+        The middle one of the five payments around that day; ``(None, False)`` if there is none, if most of them say
+        something else, or if all there is came after the end of its month: once is late, and no habit.
+
+        ``named``: the payments from there that are open and name their month, ``[(ID, day, month, days after its first)]``. One
+        may be out of turn, two or more are a habit. ``beside``: the IDs of those that say nothing, for another rent came
+        within a few days (both from :func:`uimmo.tenant_payments.told`). What is only proposed counts, and is not sure, as
+        long as nothing better is known. An account of its own has its own habits: the office pays before the month
+        begins, and the tenant the rest of the rent when the wages come. Of several payments for one month the first one
+        counts; what follows is what was missing."""
+        first, sure, guesses = {}, set(), []
+        for habit in self._habits_of(lease_id):
+            if habit.kind == 'day' and habit.tx not in beside:
+                entry, key = (habit.day, habit.tx, habit.number), (habit.account, habit.place[1])
+                first[key] = min(first.get(key, entry), entry)
+                if not habit.sure:
+                    guesses.append((key, entry))
+                elif habit.account == account:
+                    sure.add((key, entry))
+        told = set(sure)
+        for tx, on, month, late in named:
+            if tx not in beside and self._tells(lease_id, month, late):
+                entry, key = (on, tx, late), (account, month)
+                first[key] = min(first.get(key, entry), entry)
+                told.add((key, entry))
+        sure, told, guesses = ([entry for key, entry in found if entry == first[key]] for found in (sure, told, guesses))
+        certain = bool(sure) or len(told) > 1
+        found = sorted(told) if certain else guesses
+        near = [late for *_, late in heapq.nsmallest(5, found, key=lambda one, on=to_date(day): abs((to_date(one[0]) - on).days))]
+        days = statistics.median_low(near) if near else None
+        if not near or near[1:] and sum(EARLY <= each - days <= LATE for each in near) * 2 <= len(near) or near == [days] and days > 31:
+            return None, False
+        return days, certain
+
     # what is only proposed
 
-    def guessed(self, lease_id) -> bool:
-        """Does what this ledger says about a chain rest on a booking that needs a look first?"""
-        return self.chain(lease_id)[0] in self._guessed
+    def guessed(self, lease_id, month: str = None) -> bool:
+        """Does what this ledger says about a chain, or about one ``month`` of it, rest on a booking that needs a look first?"""
+        first = self.chain(lease_id)[0]
+        return (first if month is None else (first, month)) in self._guessed
 
-    def add(self, day: str, lines: list, sure: bool = False) -> None:
-        """Count the lines of a booking as if it were made. Nothing is stored."""
+    def add(self, tx, lines: list, sure: bool = False, month_sure: bool = False) -> None:
+        """Count the lines for a payment as if it were booked. Nothing is stored. ``month_sure``: the month of the rent is
+        certain, whatever the rest is."""
         mine = [line for line in lines if line['LeaseID'] in self.leases]
-        for first, lease_id in {self.chain(line['LeaseID'])[0]: line['LeaseID'] for line in mine}.items():
-            self._what_was_beside(lease_id).extend(self._sorted_out(day, lines, sure))
+        for first in {self.chain(line['LeaseID'])[0] for line in mine}:
+            theirs = [line for line in mine if self.chain(line['LeaseID'])[0] == first]
+            self._habits_of(first).extend(self._sorted_out(tx, theirs, sure, month_sure))
             if not sure:
                 self._guessed.add(first)
         for line in mine:
             lease_id, code, cents = line['LeaseID'], self.codes.get(line['CostTypeID']), line['AmountCents']
             if code in leases.RENT_CODES:
-                month, paid = (line['PeriodFrom'] or day)[:8] + '01', self.paid(lease_id)
+                month, paid = (line['PeriodFrom'] or tx['BookingDate'])[:8] + '01', self.paid(lease_id)
                 paid[month] = paid.get(month, 0) + cents
+                if not sure:
+                    self._guessed.add((self.chain(lease_id)[0], month))
+                self._open.pop((self.chain(lease_id)[0], month), None)
             elif code == 'KAUTION':
                 self._deposit_booked(lease_id)[cents < 0] += abs(cents)
