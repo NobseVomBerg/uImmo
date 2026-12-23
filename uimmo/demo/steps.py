@@ -243,6 +243,15 @@ class Steps:
             'term_ValidFrom': day, 'term_ColdRentCents': self.eur(rent), 'term_OperatingAdvanceCents': self.eur(advance),
             'term_HeatingAdvanceCents': self.eur(heating), 'term_OtherCents': self.eur(other), 'term_Persons': persons})
 
+    def change_rent(self, key: str, day: str, **changes) -> Page:
+        """Correct the rent that starts on a day, by the ✏️ in its line."""
+        page = self.open(f"/leases?id={self.ids['lease'][key]}")
+        for href in [href for text, href in page.links if text == '✏️' and 'term=' in href]:
+            form = self.open(href).form('/leases/term/save')
+            if form.value('term_ValidFrom') == day:
+                return self.send(form, {f'term_{name}': value for name, value in changes.items()}, button='Miethöhe speichern')
+        raise WalkError(f'Die Miethöhe ab {day} lässt sich beim Mietvertrag „{key}“ nicht öffnen.')
+
     def tenant_account(self, key: str, year: int) -> dict:
         """``{'03/2025': (due, paid, difference)}`` in cents, as the page of the lease shows it."""
         page = self.open(f"/leases?id={self.ids['lease'][key]}&year={year}")
@@ -388,6 +397,11 @@ class Steps:
     def save_paper(self, key: str, button: str = 'Speichern und bestätigen', **changes) -> Page:
         """Save a document with what the user adds to it or corrects."""
         return self.send(self.paper(key).form('/documents/save'), changes, button=button)
+
+    def save_beside(self, key: str, lease: str = '', **changes) -> Page:
+        """Put right beside a tenancy agreement what its lease holds. ``lease``: which one, if it is called otherwise."""
+        form = self.paper(key).form('/documents/lease/save', having={'lease': self.ids['lease'][lease or key]})
+        return self.send(form, {f'lease_{name}': value for name, value in changes.items()}, button='Im Mietvertrag speichern')
 
     @staticmethod
     def boxes(page: Page, name: str, *words) -> list:

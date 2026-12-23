@@ -31,7 +31,7 @@ def _document(db, document_id) -> dict:
     doc = db.get('Documents', document_id) if document_id else None
     if doc is None:
         raise NotFound('document')
-    return dict(doc)
+    return files.as_typed(doc)
 
 
 def _name(doc) -> str:

@@ -122,6 +122,8 @@ def save(db, lease_id, values: dict, tenant_ids: list) -> int:
         raise ValidationError('Der Mietbeginn fehlt.', 'StartDate')
     if values.get('EndDate') and values['EndDate'] < values['StartDate']:
         raise ValidationError('Das Mietende liegt vor dem Mietbeginn.', 'EndDate')
+    if (values.get('DepositCents') or 0) < 0:
+        raise ValidationError('Die Kaution ist nicht negativ.', 'DepositCents')
     if not 1 <= (values.get('PaymentDay') or 3) <= 31:
         raise ValidationError('Der Zahltag liegt zwischen 1 und 31.', 'PaymentDay')
     tenant_ids = list(dict.fromkeys(int(t) for t in tenant_ids if t))
@@ -162,6 +164,20 @@ def put_right(db, lease_id, column: str, day: str) -> None:
          [tenant['ID'] for tenant in tenants(db, lease_id)])
 
 
+def put_agreed(db, lease_id, values: dict) -> None:
+    """Put right what its contract says about a lease: number, start, end and deposit, and the first rent with the number
+    of persons. The unit, the tenants and every later rent stay as they are."""
+    lease = get(db, lease_id)
+    with db.tx():
+        save(db, lease_id, {**{name: lease[name] for name in ('PropertyID', 'PaymentDay', 'IsOwnUse')},
+                            **{name: values[name] for name in ('Reference', 'StartDate', 'EndDate')}, 'DepositCents': values['DepositCents'] or 0},
+             [tenant['ID'] for tenant in tenants(db, lease_id)])
+        first = next(iter(terms(db, lease_id)), {'ID': None, 'ValidFrom': values['StartDate']})
+        save_term(db, lease_id, first['ID'], {
+            'ValidFrom': first['ValidFrom'], 'Persons': 1 if values['Persons'] is None else values['Persons'],
+            **{column: values[column] or 0 for column, _ in COMPONENTS}})
+
+
 def _first_term_follows(db, lease_id, before: str, start: str) -> None:
     """The rent agreed from the first day on is agreed from the first day on when that day is corrected."""
     dates = [term['ValidFrom'] for term in terms(db, lease_id)]
@@ -192,7 +208,10 @@ def delete(db, lease_id) -> None:
 
 
 def save_term(db, lease_id, term_id, values: dict) -> int:
+    """Insert or update one of the rents of a lease."""
     get(db, lease_id)
+    if term_id is not None and not db.one('SELECT 1 FROM LeaseTerms WHERE ID = ? AND LeaseID = ?', (term_id, lease_id)):
+        raise NotFound('term')
     if not values.get('ValidFrom'):
         raise ValidationError('„Gültig ab“ fehlt.', 'ValidFrom')
     for column, _ in COMPONENTS:

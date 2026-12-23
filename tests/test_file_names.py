@@ -36,18 +36,18 @@ def name_of(db, row_id, kind='Documents') -> str:
 
 def test_a_name_that_says_something_is_kept(db, flat):
     """Date and object are written the app's way; what else the name said stays."""
-    document = store(db, '20211031 Lindenau - Mietvertrag Maier, Schulz.pdf', [('Property', flat)])
-    assert name_of(db, document) == f'20211031 - Lind3 - Mietvertrag Maier, Schulz - {document}.pdf'
+    document = store(db, '20220318 Lindenau - Mietvertrag Maier, Schulz.pdf', [('Property', flat)])
+    assert name_of(db, document) == f'20220318 - Lind3 - Mietvertrag Maier, Schulz - {document}.pdf'
 
 
 @pytest.mark.parametrize('name, words', [
-    ('20211031 Lindenau - Mietvertrag Maier, Schulz.pdf', 'Mietvertrag Maier, Schulz'),
+    ('20220318 Lindenau - Mietvertrag Maier, Schulz.pdf', 'Mietvertrag Maier, Schulz'),
     ('Rechnung_Stadtwerke_2025-03-14.pdf', 'Rechnung Stadtwerke'),
     ('Lind3 Grundsteuerbescheid 2025.pdf', 'Grundsteuerbescheid 2025'),
     ('14.03.2025 Rechnung Nr. 4711 (1).pdf', 'Rechnung Nr. 4711'),
     ('Übergabeprotokoll Wohnung 3 & Keller.pdf', 'Übergabeprotokoll Wohnung 3 & Keller'),
-    ('scan0001.pdf', ''), ('Scan.pdf', ''), ('IMG_20211031_123456.jpg', ''), ('PXL_20250314_101112345.jpg', ''),
-    ('WhatsApp Image 2021-10-31 at 12.30.45.jpeg', ''), ('Dokument (3).pdf', ''), ('doc.pdf', ''), ('1.pdf', ''),
+    ('scan0001.pdf', ''), ('Scan.pdf', ''), ('IMG_20220318_123456.jpg', ''), ('PXL_20250314_101112345.jpg', ''),
+    ('WhatsApp Image 2022-03-18 at 12.30.45.jpeg', ''), ('Dokument (3).pdf', ''), ('doc.pdf', ''), ('1.pdf', ''),
     ('a3f9c2e1b4d5a3f9c2e1b4d5.pdf', ''), ('2025-03-14.pdf', ''), ('.pdf', ''), ('', ''), ('ab.pdf', ''),
     ('Lindenau.pdf', ''), ('Unbenannt 2.pdf', ''), ('Screenshot 2025-03-14 101112.png', ''),
 ])
@@ -60,8 +60,8 @@ def test_a_name_from_a_scanner_gives_way_to_what_the_document_is(db, flat):
     assert name_of(db, document) == f'20260504 - Lind3 - {document}.pdf'
     db.update('Documents', document, {'DocumentTypes': 'lease'})
     assert files.refresh_name(db, 'Documents', document) == f'20260504 - Lind3 - Mietvertrag - {document}.pdf'
-    db.update('Documents', document, {'Description': 'Mietvertrag Maier', 'DocumentDate': '2021-10-31'})
-    assert files.refresh_name(db, 'Documents', document) == f'20211031 - Lind3 - Mietvertrag Maier - {document}.pdf'
+    db.update('Documents', document, {'Description': 'Mietvertrag Maier', 'DocumentDate': '2022-03-18'})
+    assert files.refresh_name(db, 'Documents', document) == f'20220318 - Lind3 - Mietvertrag Maier - {document}.pdf'
 
 
 def test_the_description_wins_where_it_knows_more_and_the_name_where_it_does(db):

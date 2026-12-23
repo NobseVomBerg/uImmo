@@ -64,10 +64,10 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Ein Dokument wird beim Hochladen in derselben Anfrage gelesen. Bei einem mehrseitigen Scan dauert die
   Texterkennung bis zu zwei Minuten, und so lange zeigt die Seite „Wird hochgeladen …“. Ablegen und Lesen
   trennen (Status „wird gelesen“).
-- Der Mietvertrag-Leser (`receipts/lease.py`) ist an fünf erfundenen Schreibweisen geprüft, an keinem echten
-  Vertrag und an keinem Scan. Formularverträge mit handschriftlich gefüllten Feldern, Mieter, die vor dem
-  Vermieter genannt werden, und Beträge in Worten liest er nicht; das Modell liest Mietverträge nicht mit.
-- Wird ein Mietvertrag zu einem vorhandenen Vertrag gelegt, vergleicht niemand Miete und Kaution der beiden.
+- Der Mietvertrag-Leser (`receipts/lease.py`) ist nur an erfundenen Verträgen geprüft, mit nachgestellten Lesefehlern
+  statt an echten Scans. Handschriftlich gefüllte Felder, Mieter, die in einem Satz vor dem Vermieter genannt werden,
+  Beträge in Worten und Tabellen, die der Scan spaltenweise liefert, liest er nicht; das Modell liest Mietverträge
+  nicht mit.
 - Scans: Tesseract ist auf dem Entwicklungsrechner nicht installiert; die Tests kennen es nur als Attrappe.
   Echt geprüft wird es im Probestart des Images (`tools/probe_reader.py`): ein Bild mit einer Textzeile und
   eine PDF ohne Text. Ein echter, mehrseitiger Scan mit Stempeln und Handschrift ist noch nicht gelesen worden.

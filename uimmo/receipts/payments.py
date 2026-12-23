@@ -35,6 +35,7 @@ class Payee:
     """Who is paid on a document, or who pays on it, as payments show it: bank accounts, numbers, names."""
 
     def __init__(self, db, doc):
+        doc = files.as_typed(doc)
         self.amount = abs(doc['AmountCents']) if doc['AmountCents'] else None
         people, numbers = [doc['ContactID']], [doc['InvoiceNumber']]
         if document_group(doc['DocumentTypes']) == 'standing':
@@ -134,6 +135,7 @@ def movements_for(db, doc) -> dict:
     of_lease = leases_of(db, doc['ID']) if is_contract(doc) else []
     if of_lease:
         return _movements_of_tenants(db, doc, of_lease)
+    doc = files.as_typed(doc)
     payee, (first, last) = Payee(db, doc), _days_of(doc)
     date, found = to_date(doc['DocumentDate']), {}
     other = _booked_otherwise(db, doc)
@@ -191,7 +193,7 @@ def documents_for(db, entity_type: str, entity_id, rows: list = None) -> list:
     booked = {row['CostTypeID'] for row in db.q('SELECT CostTypeID FROM Bookings WHERE ' + (
         'TransactionID = ?' if entity_type == 'Transaction' else 'ID = ?'), (entity_id,))}
     day, found, of_tenants = to_date(paid['BookingDate']), [], None
-    for doc in rows if rows is not None else [dict(r) for r in db.q('SELECT * FROM Documents')]:
+    for doc in map(files.as_typed, rows if rows is not None else db.q('SELECT * FROM Documents')):
         group = document_group(doc['DocumentTypes'])
         if doc['ID'] in linked or group == 'file':
             continue

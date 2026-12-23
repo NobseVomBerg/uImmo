@@ -15,6 +15,7 @@ that is there the document counts as unfinished here, however carefully its own 
 """
 import datetime
 import os
+from urllib.parse import parse_qs, urlsplit
 
 from .. import banking, contacts, files, leases, money, properties, receipts
 from ..billing import settlement
@@ -24,7 +25,7 @@ from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..receipts.contract import WAITING
 from ..util import clean_iban, fmt_date, fmt_iban, matching, valid_iban
-from . import blocks, forms, layout, pages_tenancies
+from . import blocks, forms, layout, pages_leases, pages_tenancies
 from .html import Safe, join, tag
 from .http import MAX_UPLOAD_BYTES, Request, download, json, redirect, route
 
@@ -101,7 +102,7 @@ def listed_documents(req: Request, any_property: bool = False) -> list:
         where.append(f"(d.PropertyID IN ({marks}) OR EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID "
                      f"AND l.EntityType = 'Property' AND l.EntityID IN ({marks})))")
         params.extend(scope * 2)
-    rows = [dict(r) for r in db.q(
+    rows = [files.as_typed(r) for r in db.q(
         f'SELECT d.*, {files.PAYMENTS} AS PaymentCount FROM Documents d ' + ('WHERE ' + ' AND '.join(where) if where else '')
         + ' ORDER BY d.DocumentDate DESC, d.ID DESC', params)]
     if doc_type:
@@ -201,7 +202,7 @@ def _hidden_note(req: Request, shown: int):
 
 
 def _reading_box(req: Request, doc) -> Safe:
-    reading = receipts.reading_of(doc)
+    reading = receipts.shown_reading(doc)
     if not reading:
         return layout.box(layout.hint(t('Dieses Dokument wurde noch nicht gelesen.')), title='Erkennung')
     db = req.db
@@ -319,10 +320,20 @@ def _lease_line(req: Request, doc, state: str):
     return None
 
 
-def _lease_box(req: Request, doc):
-    """What was read from a tenancy agreement."""
+def _lease_box(req: Request, doc, refused: tuple = None):
+    """What a tenancy agreement says. Once its lease is there, its values are shown and changed here, each above the words
+    of the contract; before that they are what the form of a new lease is filled with. ``refused``: see
+    ``pages_leases.agreed_forms``."""
     reading = receipts.lease_of(req.db, doc)
-    return layout.box(blocks.lease_reading(req, reading), title='Mietvertrag: gelesene Angaben') if reading else None
+    if reading is None:
+        return None
+    linked = receipts.leases_of(req.db, doc['ID'])
+    if linked:
+        inside = pages_leases.agreed_forms(req, doc, reading, linked, req.url() + '#lease', refused)
+    else:
+        inside = [layout.hint(t('Das sind Vorschläge. Ändern lassen sie sich im Formular des Mietvertrags.')) if layout.need_write(req) else None,
+                  blocks.lease_reading(req, reading)]
+    return layout.box(inside, title='Mietvertrag: gelesene Angaben', id='lease')
 
 
 def _payment_line(req: Request, doc, paid: dict, back: str) -> Safe:
@@ -408,12 +419,13 @@ def _payments_box(req: Request, doc, paid: list) -> Safe:
     return layout.box(parts, tag('div', buttons, cls='rowWithObjects') if buttons else None, title='Kontobewegungen', id='payments')
 
 
-def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):
+def _page(req: Request, selected=None, values=None, errors=None, status: int = 200, refused: tuple = None):
+    """``values`` and ``errors``: of the form of the document when it could not be saved, ``refused``: of that of its lease."""
     db = req.db
     rows = listed_documents(req)
-    doc = db.get('Documents', selected) if selected else None
-    paid = receipts.payments_of(db, selected) if doc else []
-    doc = {**dict(doc), 'PaymentCount': len(paid)} if doc else None
+    stored = db.get('Documents', selected) if selected else None
+    paid = receipts.payments_of(db, selected) if stored else []
+    doc = {**files.as_typed(stored), 'PaymentCount': len(paid)} if stored else None
     right = []
     if layout.need_write(req):
         right.append(layout.box(blocks.dropzone('/documents/upload', {'back': '/documents'},
@@ -424,9 +436,8 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                                 title='Neue Dokumente'))
     if doc:
         if values is None:
-            values = dict(doc)
-            values['DocumentTypes'] = doc['DocumentTypes'].split(',')
-            values['CounterpartyIBAN'] = fmt_iban(doc['CounterpartyIBAN'])
+            # also what its types hide: another type may be chosen, and the script shows the rows then
+            values = {**dict(stored), 'DocumentTypes': stored['DocumentTypes'].split(','), 'CounterpartyIBAN': fmt_iban(stored['CounterpartyIBAN'])}
         back = req.url()
         state = blocks.contract_state(db, doc)
         buttons = [layout.link_button('Öffnen', f"/file/document?id={doc['ID']}", 'gray', small=True),
@@ -458,7 +469,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                    layout.hint([f"{t('Status')}: ", _status_badges(db, doc), f" · {t('Original')}: {doc['OriginalName']}"]),
                    forms.render(_fields(db), values, errors), method='post', action='/documents/save')
         right += [layout.box(form, attention=state == 'missing'), _payments_box(req, doc, paid), _statement_box(req, doc),
-                  _lease_box(req, doc), _reading_box(req, doc),
+                  _lease_box(req, doc, refused), _reading_box(req, doc),
                   blocks.links(req, 'Documents', doc['ID'], back), blocks.preview(doc)]
     new_count = db.val("SELECT COUNT(*) FROM Documents WHERE Status = 'new'")
     extra = layout.post_button(f"{new_count} {t('neue Dokumente lesen')}", '/documents/read-new', {}, 'blue') \
@@ -592,6 +603,20 @@ def save(req: Request):
         return redirect(f'/leases?new=1&document={document_id}')
     req.flash(t((FILED_LEASE if is_lease else FILED_BILL) if values.get('IsFiledOnly') else 'Gespeichert und bestätigt.'))
     return redirect(req.back(f'/documents?id={document_id}'))
+
+
+@route('POST', '/documents/lease/save')
+def save_lease(req: Request):
+    """Put right at a tenancy agreement what its lease holds."""
+    document_id, lease_id = req.f_id('document'), req.f_id('lease')
+    if lease_id is None or req.db.get('Documents', document_id) is None or lease_id not in receipts.leases_of(req.db, document_id):
+        raise NotFound('lease')
+    values, errors = pages_leases.save_agreed(req, lease_id)
+    if errors:
+        # the page as it was, with its filters, and what was typed in the form
+        req.query = parse_qs(urlsplit(req.back('/documents')).query, keep_blank_values=True)
+        return _page(req, document_id, status=400, refused=(lease_id, values, errors))
+    return redirect(req.back(f'/documents?id={document_id}&year=all#lease'))
 
 
 @route('POST', '/documents/file-only')

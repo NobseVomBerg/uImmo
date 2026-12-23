@@ -243,10 +243,10 @@ klar bezeichneten Betrag, eine Nebenkostenabrechnung ihre Nachzahlung.) Stattdes
 
 | Angabe | Wie |
 |---|---|
-| Mieter | Die Stelle, an der der Vertrag seine Mieter nennt: hinter „Mieter:“ oder zwischen den Vermietern und dem Wort „Mieter“. Angeboten werden Kontakte, deren Name dort steht; Eigentümer nie. Wer dort steht und kein Kontakt ist, wird mit Anrede, Vorname und Name gelesen und steht im Formular als neuer Kontakt |
+| Mieter | Die Stelle, an der der Vertrag seine Mieter nennt: hinter „Mieter:“, unter „Mieter“ als Überschrift oder zwischen den Vermietern und dem Wort „Mieter“; nennt die erste Erwähnung niemanden, die nächste. Angeboten werden Kontakte, deren Name dort steht; Eigentümer nie. Wer dort steht und kein Kontakt ist, wird mit Anrede, Vorname und Name gelesen und steht im Formular als neuer Kontakt |
 | Einheit | Wo der Vertrag sagt, was vermietet wird („Mietsache“, „Vermietet wird“), sonst irgendwo (`find_mentioned`). Ein Haus mit mehreren Einheiten bleibt offen. Vorrang hat die Einheit, an der das Dokument hängt |
 | Beginn, Ende | Datum hinter „beginn…“; „Mietzeit: … bis …“, „endet am“, „befristet bis“. Kündigungsfrist, Kündigungsverzicht und Renovierungsbeginn zählen nicht |
-| Kaltmiete, Vorauszahlungen, Sonstiges, Kaution | Der erste Betrag direkt hinter dem Wort, das ihn benennt (höchstens 90 Zeichen, nichts mit „jährlich“ oder „erhöht sich“ dazwischen). „880,- €“ und „210 €“ sind Beträge, „88,00 m²“ und „3 Zimmer“ nicht |
+| Kaltmiete, Vorauszahlungen, Sonstiges, Kaution | Der erste Betrag direkt hinter dem Wort, das ihn benennt (höchstens 90 Zeichen, nichts mit „jährlich“ oder „erhöht sich“ dazwischen). „640,- €“ und „210 €“ sind Beträge, „88,00 m²“, „3 Zimmer“ und „9,00 €/m²“ nicht. Was hinter „einschließlich“ steht, benennt den Betrag nicht |
 | Personen, Vertragsnummer | „von 2 Personen“, „Mietvertrag Nr. …“ |
 
 Ein Satz endet nicht, wo das Papier umbricht: Wort und Betrag oder Datum dürfen in zwei Zeilen stehen. Stehen
@@ -254,8 +254,12 @@ aber mehrere Bezeichnungen untereinander und die Beträge danach (eine spaltenwe
 zugeordnet. Eine Miete „einschließlich Nebenkosten“ ist keine Kaltmiete; Betriebs- und Heizkosten in einem Betrag
 stehen bei den Betriebskosten, mit Hinweis; bei Staffel- und Indexmiete gilt die erste Miete, mit Hinweis.
 
-**Selbstprüfung:** Nennt der Vertrag die Gesamtmiete, müssen die gelesenen Teile sie ergeben. Sonst sagt die
-Seite, welche Summe nicht aufgeht.
+**Selbstprüfung:** Nennt der Vertrag die Gesamtmiete, müssen die gelesenen Teile sie ergeben. Fehlt etwas, sucht der
+Leser rund um die Miete nach genau diesem Betrag: einem, den kein bekanntes Wort benennt, mehreren zusammen oder einer
+Zahl, deren Eurozeichen der Scan verloren hat („Garten: 35 C“). Er steht dann unter „Sonstiges“, mit Fundstelle und
+Hinweis; ein weiterer Betrag für Betriebs- oder Heizkosten zählt zu diesen. Was nur ab und zu oder im Jahr anfällt
+(Schlüssel, Mahnung, Kleinreparatur), ist nie ein Teil der Miete, auch wenn es zufällig passt. Geht es dann nicht auf,
+steht da, wie viel fehlt oder zu viel ist. Ohne Gesamtmiete im Vertrag wird ein solcher Betrag nur genannt.
 
 Am Dokument selbst ist das Datum der Tag der Unterschrift, der Zeitraum die Mietzeit, der Kontakt der erste Mieter.
 Das Modell liest Mietverträge noch nicht mit.
@@ -266,6 +270,10 @@ eines gespeicherten Dokuments, dann die Verknüpfungen; erst danach zählt das G
 gewählten Kontakte entspricht, kommt als neuer Mieter dazu; heißt jemand ähnlich wie ein vorhandener Kontakt, sagt die
 Seite das. Gibt es für die Einheit in dieser Zeit schon einen Vertrag, wird er zuerst angeboten. `needs_lease` sagt, ob
 ein Mietvertrag noch auf seinen Vertrag wartet; `finish_lease` und `file_only` beenden das.
+
+**Danach** zeigt die Seite des Dokuments, was am Mietvertrag steht, und nicht, was gelesen wurde
+(`web/pages_leases.agreed_forms`). Geändert wird nur dort (`leases.put_agreed`), eine zweite Fassung der Werte gibt es
+nicht. Der gespeicherte Text wird bei jedem Aufruf neu ausgewertet: Ein besserer Leser wirkt auch bei alten Dokumenten.
 
 ### Das Modell
 

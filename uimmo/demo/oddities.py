@@ -535,6 +535,26 @@ class Oddities(Steps):
         self.expect('bestätigt' in self.paper_row('torhaus'), f"Nach dem Speichern steht am Dokument {self.paper_row('torhaus')}.")
         self.expect('Torwächter, Gesa' in self.open(f'/properties?id={house}').plain(), 'Am Torhaus steht der Mietvertrag nicht.')
 
+    @case('Ein Betrag im Mietvertrag ist nicht zu lesen und wird neben dem Dokument ergänzt')
+    def amount_lost_in_the_scan(self) -> None:
+        unit = self.unit('Mühle-Remise', 'Mühle', Name='Wohnung in der Remise', LivingArea='52')
+        page = self.upload_contract('remise', 'Mietvertrag Rabenau.pdf', sheet(
+            'Mietvertrag', f'Vermieter: {OWNERS}', 'Mieterin: Tilda Rabenau, Neuer Weg 6, 54321 Beispielstadt', f'Mietbeginn: 01.06.{YEAR}',
+            '1) Grundmiete: 455 EUR', '2) Betriebskosten: 85 EUR', '3) Nutzung des Gartens: Z4 FUR', 'Gesamtmiete: 564 EUR', 'Kaution: 910 EUR'),
+            f'/properties?id={unit}')
+        self.expect('Es fehlen 24,00 €.' in page.plain(), 'Beim Anlegen steht nicht, dass ein Teil der Miete fehlt.')
+        self.ids['lease']['remise'] = self.id_in(self.send(page.form('/leases/save'), button='Mietvertrag speichern'))     # in a hurry
+        self.expect('910,00 €' not in self.paper_row('remise'), f"In der Liste steht die Kaution als Betrag: {self.paper_row('remise')}")
+        self.expect('Es fehlen 24,00 €.' in self.paper('remise').plain(), 'Am Dokument steht nicht, dass ein Teil der Miete fehlt.')
+        done = self.save_beside('remise', OtherCents='24')
+        self.expect('Die Beträge ergeben die Gesamtmiete des Vertrags: 564,00 €' in done.plain(), 'Die Miete stimmt noch immer nicht mit dem Vertrag.')
+        due = self.tenant_account('remise', YEAR).get(f'Juni {YEAR}', (0,))[0]
+        self.expect(due == 56400, f'Fällig sind im Mieterkonto {due} Cent.')
+        # a year later: the new rent is typed in wrong and corrected, not deleted
+        self.rent_from('remise', f'{YEAR + 1}-06-01', 74500, 8500, other=2400)
+        page = self.change_rent('remise', f'{YEAR + 1}-06-01', ColdRentCents='475')
+        self.expect('584,00 €' in page.plain() and '854,00 €' not in page.plain(), 'Die berichtigte Miethöhe steht nicht beim Mietvertrag.')
+
     @case('Zwei Mieter, die nur im hochgeladenen Vertrag stehen')
     def tenants_named_by_the_contract(self) -> None:
         unit = self.unit('Mühle-Süd', 'Mühle', Name='Wohnung Süd', LivingArea='55')

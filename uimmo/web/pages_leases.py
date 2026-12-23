@@ -4,7 +4,8 @@
 """Page *Mietverträge*: leases with their tenants, the history of the rent and the tenant account.
 
 A new lease is typed in or filled from an uploaded tenancy agreement (``receipts.contract``): the paper stands
-beside the form then, and under each field what it says.
+beside the form then, and under each field what it says. The other way round the page of that document shows what its
+lease holds, to be put right there (``agreed_forms``).
 """
 import datetime
 
@@ -13,9 +14,10 @@ from ..choices import SALUTATIONS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..receipts.contract import COLUMNS
+from ..receipts.lease import STEPPED
 from ..util import MONTH_NAMES, fmt_date, to_date
 from . import blocks, forms, layout, pages_tenancies
-from .html import join, tag
+from .html import Safe, join, tag
 from .http import Request, redirect, route
 
 TERM_FIELDS = [
@@ -99,27 +101,33 @@ def _list(req: Request, selected, odd: dict):
 
 
 def _terms_box(req: Request, lease):
+    """The rents of a lease with the form for a new one or, opened by its ✏️, for one that is there."""
     back = f"/leases?id={lease['ID']}"
-    lines = []
-    for term in leases.terms(req.db, lease['ID']):
+    lines, terms, opened = [], leases.terms(req.db, lease['ID']), None
+    for term in terms:
         cells = [(fmt_date(term['ValidFrom']), 'nowrap'), (money.fmt(term['ColdRentCents']), 'num'),
                  (money.fmt(term['OperatingAdvanceCents']), 'num'), (money.fmt(term['HeatingAdvanceCents']), 'num'),
                  (money.fmt(term['OtherCents']), 'num'), (money.fmt(leases.total_of(term)), 'num'),
                  (term['Persons'], 'num')]
         if layout.need_write(req):
-            cells.append(layout.post_button('✖', '/leases/term/delete', {'id': term['ID'], 'back': back}, icon=True,
-                                            confirm=t('Diese Miethöhe löschen?')))
+            opened = term if term['ID'] == req.q_id('term') else opened
+            day = fmt_date(term['ValidFrom'])
+            cells.append(([layout.icon_link('✏️', f"{back}&term={term['ID']}#terms", f"{t('Miethöhe ab')} {day} {t('ändern')}"),
+                           layout.post_button('✖', '/leases/term/delete', {'id': term['ID'], 'back': back}, icon=True,
+                                              title=f"{t('Miethöhe ab')} {day} {t('löschen')}", confirm=t('Diese Miethöhe löschen?'))], 'nowrap'))
         lines.append(layout.row(cells))
     parts = [layout.table(['Gültig ab', ('Kaltmiete', 'num'), ('BK-VZ', 'num'), ('HK-VZ', 'num'), ('Sonstiges', 'num'),
                            ('Gesamt', 'num'), ('Pers.', 'num'), ''], lines, cls='plainTable',
                           empty='Noch keine Miethöhe eingetragen.')]
     if layout.need_write(req):
-        parts.append(tag('details', tag('summary', t('Neue Miethöhe eintragen (Mietanpassung)')),
-                         tag('form', forms.hidden(lease=lease['ID'], back=back),
-                             forms.render(TERM_FIELDS, {'Persons': 1}, prefix='term_'),
+        title = f"{t('Miethöhe ab')} {fmt_date(opened['ValidFrom'])} {t('ändern')}" if opened else t('Neue Miethöhe eintragen (Mietanpassung)')
+        parts.append(tag('details', tag('summary', title),
+                         tag('form', forms.hidden(id=opened['ID'] if opened else None, lease=lease['ID'], back=back),
+                             forms.render(TERM_FIELDS, opened or {'Persons': 1}, prefix='term_'),
                              layout.button('Miethöhe speichern', 'blue', small=True),
-                             method='post', action='/leases/term/save')))
-    return layout.box(parts, title='Miethöhe im Zeitverlauf')
+                             layout.link_button('Abbrechen', back, 'gray', small=True) if opened else None,
+                             method='post', action='/leases/term/save'), open=bool(opened)))
+    return layout.box(parts, title='Miethöhe im Zeitverlauf', id='terms')
 
 
 def _account_box(req: Request, lease):
@@ -160,9 +168,10 @@ def _drafted(draft) -> dict:
     return values
 
 
-def _read_below(db, reading, values: dict) -> dict:
+def _read_below(db, reading, values: dict, only_same: bool = False) -> dict:
     """What stands under the fields of the form: the words of the contract, and what was read in them where
-    the form says something else - because the user knew better, or because one of the two is wrong."""
+    the form says something else - because the user knew better, or because one of the two is wrong. ``only_same``: the
+    contract is that of several leases, and what does not agree may be said about another one."""
     below = {}
     if reading.tenant_text:
         below['Tenant1'] = tag('span', f"{t('Im Vertrag als Mieter genannt')}: „{reading.tenant_text}“", cls='quote')
@@ -171,11 +180,11 @@ def _read_below(db, reading, values: dict) -> dict:
         if not found:
             continue
         quote = found['quote'] if name == 'property_id' else f"„{found['quote']}“"
-        if values.get(column) != found['value']:
+        if values.get(column) == found['value']:
+            below[column] = tag('span', quote, cls='quote')
+        elif not only_same:
             said = f"{t('Im Vertrag gelesen')}: {blocks.read_value(db, name, found['value'])}"
             below[column] = tag('span', tag('span', said, cls='warnColor'), ' – ', quote, cls='quote')
-        else:
-            below[column] = tag('span', quote, cls='quote')
     return below
 
 
@@ -197,6 +206,88 @@ def _head_from_document(doc, draft, linked: list, db) -> list:
                                  + t('Wird mit dem Mietvertrag angelegt, so wie es im Formular steht.')))
     return parts + (blocks.reading_notes(draft.notes, draft.reading) if draft.reading else [])
 
+
+# ── the lease beside its contract, on the page of the document ───────────────
+
+BESIDE = 'lease_'               # prefix of its fields there: the form of the document has some of the same names
+
+
+def _agreed_fields(db) -> list:
+    """What a contract says and its lease holds, in the order of the form of a new one. The unit and the tenants are chosen
+    at the lease itself."""
+    return [field for field in _fields(db, True) if field.name in COLUMNS.values() and field.name != 'PropertyID']
+
+
+def _rent_line(rents: list, stated, write: bool) -> Safe:
+    """Whether the leases of a contract come to the whole rent that was read in it: one of them alone or all together."""
+    whole = sum(rents)
+    if stated is None:
+        return layout.hint(f"{t('Miete zusammen')}: {money.fmt(whole)}")
+    if stated in (whole, *rents):
+        return tag('p', f"{t('Die Beträge ergeben die Gesamtmiete des Vertrags')}: {money.fmt(stated)}", cls='successColor')
+    away = money.fmt(abs(stated - whole))
+    return tag('p', f"{t('Zusammen')} {money.fmt(whole)}. {t('Als Gesamtmiete wurde im Vertrag gelesen')}: {money.fmt(stated)}. "
+               + (f"{t('Es fehlen')} {away}." if whole < stated else f"{away} {t('sind zu viel.')}")
+               + (f" {t('Bitte unten ergänzen, zum Beispiel unter „Sonstiges“.')}" if write and whole < stated else ''), cls='warnColor')
+
+
+def agreed_forms(req: Request, doc, reading, lease_ids: list, back: str, refused: tuple = None) -> list:
+    """What the leases of a contract hold of that which it says, to be put right beside the paper. The values live at the
+    lease and nowhere else, so nothing here can contradict it; under each field stand the words of the contract.
+
+    What the reader could not decide is not asked again: who rents which unit was chosen with the lease, and whether the
+    amounts add up is asked of the lease. ``refused``: ``(lease ID, values, errors)`` of a form that could not be saved."""
+    db, write, several = req.db, layout.need_write(req), len(lease_ids) > 1
+    fields, rents, drawn, no_steps = _agreed_fields(db), [], [], False
+    for lease_id in lease_ids:
+        lease, terms = leases.get(db, lease_id), leases.terms(db, lease_id)
+        values, errors = {**lease, **(terms[0] if terms else {})}, None
+        if refused and refused[0] == lease_id:
+            _, values, errors = refused
+        rents.append(sum(values.get(column) or 0 for column, _ in leases.COMPONENTS))
+        no_steps = no_steps or len(terms) < 2
+        below = _read_below(db, reading, values, only_same=several)
+        doubt = pages_tenancies.start_hint(doc, values.get('StartDate'))
+        if doubt:
+            below['StartDate'] = join([doubt, ' ', below.get('StartDate')])
+        name = leases.label(db, lease)
+        link = tag('a', name, href=f'/leases?id={lease_id}')
+        later = f" {t('Die Beträge gelten ab')} {fmt_date(terms[0]['ValidFrom'])}, {t('spätere Miethöhen stehen beim Mietvertrag.')}" \
+            if len(terms) > 1 else None
+        save_button = layout.button('Im Mietvertrag speichern', aria_label=f"{t('Im Mietvertrag speichern')}: {name}" if several else None)
+        drawn.append(tag('form', forms.hidden(document=doc['ID'], lease=lease_id, back=back),
+                         tag('p', link if several else None, later) if several or later else None,
+                         tag('div', save_button, cls='rowWithObjects') if write else None,
+                         forms.render(fields, values, errors, BESIDE, below),
+                         method='post', action='/documents/lease/save', aria_label=f"{t('Mietvertrag')} {name}"))
+    said = [tag('p', STEPPED, cls='warnColor')] if STEPPED in reading.notes and no_steps else []
+    if not reading.fields:
+        said.append(layout.hint(t('Im Dokument ließ sich dazu nichts lesen, deshalb stehen hier keine Fundstellen.')))
+    return [layout.hint([t('Das steht in den Mietverträgen') if several else [t('Das steht im Mietvertrag'), ' ', link],
+                         f", {t('darunter jeweils die Stelle im Dokument.')}",
+                         f" {t('Eine Änderung hier ändert den Mietvertrag.')}" if write else None]),
+            _rent_line(rents, reading.total_cents, write), said, drawn]
+
+
+def save_agreed(req: Request, lease_id: int) -> tuple:
+    """Store such a form. Returns ``(values, errors)``, the errors empty when it is stored; either way the message is set."""
+    fields = _agreed_fields(req.db)
+    values, errors = forms.parse(fields, req, BESIDE)
+    if not errors:
+        try:
+            leases.put_agreed(req.db, lease_id, values)
+        except ValidationError as error:
+            errors[error.field or '_'] = error.message
+    if errors:
+        req.flash(forms.first_error(errors, fields), 'error')
+    else:
+        files.refresh_names_of(req.db, 'Lease', lease_id)
+        req.flash(t('Im Mietvertrag gespeichert.')
+                  + (f" {t('Bitte noch ein Datum prüfen.')}" if lease_id in lease_dates.questions(req.db) else ''))
+    return values, errors
+
+
+# ── a contract whose lease is there already ──────────────────────────────────
 
 def _existing_box(req: Request, doc, draft):
     """The lease may be there already - typed in before its paper was found. Then the paper is only put to it."""
@@ -382,7 +473,7 @@ def term_save(req: Request):
         if field.kind == 'money':
             values[field.name] = values[field.name] or 0
     values['Persons'] = values['Persons'] if values['Persons'] is not None else 1
-    leases.save_term(req.db, req.f_id('lease'), None, values)
+    leases.save_term(req.db, req.f_id('lease'), req.f_id(), values)
     req.flash(t('Miethöhe gespeichert.'))
     return redirect(req.back('/leases'))
 

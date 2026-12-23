@@ -12,7 +12,8 @@ cautious in the way of ``rules``: an amount counts only directly behind the word
 tenants are offered only if they are known contacts and stand where the contract names its
 tenants, and whatever is doubtful is said in a note. Where the contract states the whole rent,
 the amounts that were read must add up to it - the check ``statement`` makes with the sums of a
-property manager's paper.
+property manager's paper. If they fall short, an amount beside them that no known word names, but
+that is exactly what is missing, belongs to the rent too.
 """
 import re
 from dataclasses import asdict, dataclass, field
@@ -25,11 +26,16 @@ HEAD_LINES = 60                 # the parties of a contract stand at its top
 MAX_GAP = 90                    # characters between the word for an amount and the amount
 MAX_BLOCK = 400                 # characters the naming of the tenants may take
 MAX_CENTS = 100_000_000
+NEAR = 4                        # lines around the parts of the rent in which another part may stand
+NEAR_TOTAL = 12                 # lines between the parts of the rent and the whole rent, if it stands with them
 
 _NUMBER = re.compile(r'(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,7})(,\d{2}(?!\d)|[.,][-–—]{1,2})?(?![\d.]\d)')
 _CURRENCY_BEFORE = re.compile(r'(?:€|eur|euro)\s*$')
 _CURRENCY_AFTER = re.compile(r'\s*(?:€|eur\b|euro\b)')
 _NO_MONEY_AFTER = re.compile(r'\s*(?:m²|m2\b|qm\b|m³|%|v\.\s?h|prozent|kwh)')
+# "9,00 €/m² x 60 m² = 540 €": a price for a square metre is no amount of the lease, what comes of it is
+_PER_AREA = re.compile(r'(?:(?:€|euro?)\s*)?(?<![\d.,])\d[\d.,]*\s*(?:€|euro?)?\s*(?:/|(?<!\w)(?:je|pro)(?!\w))\s*(?:m[²2]?(?!\w)|qm|quadratmeter)')
+_IN_BRACKETS = re.compile(r'\([^()]{0,200}\)')
 _WORD = r'(?<![a-zäöüß])'
 _END = r'(?![a-zäöüß])'
 _FOR = r'(?:auf|f(?:ü|ue)r)\s+(?:die\s+)?'
@@ -46,27 +52,43 @@ _LABELS = [(kind, rank, re.compile(pattern)) for kind, rank, pattern in (
     ('cold', 0, r'(?:netto\s*-?\s*kaltmiete|kaltmiete|grundmiete|nettomiete)' + _END),
     ('cold', 1, _WORD + r'(?:monats|wohnungs)?miete' + _END),
     ('other', 0, r'(?:tief)?garagen?\w*|stellpl(?:a|ä|ae)tz\w*|carport\w*|zuschl(?:a|ä|ae)g\w*|einbauk(?:ü|ue)che\w*'),
-    ('total', 0, r'gesamtmiete|gesamtbetrag|gesamtsumme|bruttomiete|warmmiete|insgesamt|' + _WORD + r'gesamt' + _END
-                 + r'|' + _WORD + r'summe' + _END),
+    ('total', 0, r'(?:gesamtmiete|gesamtbetrag|gesamtsumme|bruttomiete|warmmiete)' + _END),
+    ('total', 1, r'insgesamt|' + _WORD + r'(?:gesamt|summe)' + _END),            # of what, says the word before it
     ('deposit', 0, r'(?:miet)?kaution\w*|mietsicherheit\w*|sicherheitsleistung\w*'),
 )]
 # words between the name of an amount and the amount that make it something else
-_NOT_THIS = re.compile(r'j(?:ä|ae)hrlich|pro jahr|im jahr|vorjahr|erh(?:ö|oe)h|je m|pro m|;')
+_NOT_THIS = re.compile(r'j(?:ä|ae)hrlich|pro jahr|im jahr|vorjahr|erh(?:ö|oe)h|(?:je|pro) (?:m[²2]?(?!\w)|qm|quadratmeter)|;')
 _INCLUSIVE = re.compile(r'einschlie(?:ß|ss)lich|inklusive|inkl\.|pauschalmiete|warm')
+_INCLUDING = re.compile(r'(?<!\w)(?:einschlie(?:ß|ss)lich|inklusive|inkl\.?|incl\.?)')
+_JOINED = re.compile(r'[,/+&]|(?<!\w)(?:und|sowie|plus|zuz(?:ü|ue)glich|zzgl)(?!\w)')
+_FULL_STOP = re.compile(r'(?<!zzgl)[.;]\s')
 _STEPPED = re.compile(r'staffelmiete|staffelmietvereinbarung|indexmiete')
+# an amount beside the rent that may be paid every month as well, and one that is paid now and then, by the year or never
+_RUNNING = re.compile(r'sonstig|weiter|zus(?:ä|ae)tzlich|anschluss|internet|kabel|antenne|strom|gas|wasser|m(?:ö|oe)bl|nutzung|pauschal|'
+                      r'umlage|reinigung|garten|keller|kosten|geb(?:ü|ue)hr')
+_ONCE = re.compile(r'schl(?:ü|ue)ssel|mahn|verzug|repara|sch(?:a|ä|ae)den|einmal|h(?:ö|oe)chst|bis zu|zinsen|einzelfall|jahr|j(?:ä|ae)hrlich|'
+                   r'(?:bei|beim|vor|nach) (?:dem )?(?:ein|aus)zug')
+_MONTHLY = re.compile(r'monatlich|mtl|(?:je|pro|im|jeden) monat')
+_NUMBERED = re.compile(r'(?:nr|nummer)\.?\s*$')
 
 _TENANT = re.compile(_WORD + r'(?:haupt)?mieter(?:\(?/?-?in(?:nen)?\)?|n)?' + _END)
 _LANDLORD = re.compile(r'vermieter(?:\(?/?-?in(?:nen)?\)?|n)?' + _END)
 _NO_NAME = frozenset({'den', 'dem', 'eheleuten', 'genannt', 'nachfolgend', 'sowie', 'geb', 'geboren', 'wohnhaft'})
+_AND = r'(?:und|sowie|&)'
+_STARTS_WITH_AND = re.compile(r'[\W_]*(?:genannt[\W_]*)?' + _AND + r'(?!\w)', re.IGNORECASE)
+_ENDS_WITH_AND = re.compile(r'(?<!\w)' + _AND + r'(?:\s+(?:der|die|dem|den|als))*[\W_]*$', re.IGNORECASE)
+_AROUND_NAMES = re.compile(r'^[\s,;:.\-–—()„“"]*(?:genannt\W*)?(?:und\s+)?|[\s,;:\-–—(„“"]*(?:nachfolgend|im folgenden)?[\s„“"(\-–—]*$',
+                           re.IGNORECASE)
+_HEADING = re.compile(r'miet|vertrag|zwischen')
 _SALUTATIONS = {'herr': 'Herr', 'herrn': 'Herr', 'frau': 'Frau', 'familie': 'Familie', 'firma': 'Firma'}
-_BEFORE_A_NAME = frozenset({'den', 'dem', 'der', 'die', 'an', 'eheleute', 'eheleuten', 'mieter', 'mieterin', 'mietern'})
+_BEFORE_A_NAME = frozenset({'den', 'dem', 'der', 'die', 'an', 'eheleute', 'eheleuten', 'mieter', 'mieterin', 'mietern', 'name'})
 _TITLE = re.compile(r'(?:dr|prof|dipl|ing|med|jur|rer|nat|phil)\.(?:-?\w+\.)*', re.IGNORECASE)
 _PARTICLES = frozenset({'von', 'vom', 'van', 'der', 'den', 'dem', 'de', 'zu', 'zum', 'zur', 'ten', 'ter', 'da', 'di', 'del',
                         'della', 'dos', 'du', 'la', 'le'})
 _COMPANY = re.compile(r'(?<!\w)(?:GmbH|GMBH|mbH|AG|UG|KG|OHG|oHG|GbR|SE|eG|e\.\s?K\.?|e\.\s?V\.?|e\.\s?Kfm\.|e\.\s?Kfr\.)(?!\w)')
 _AFTER_A_NAME = re.compile(r',|\(|\b(?:geb|geboren|wohnhaft|bisher|derzeit|vertreten|beide)\b', re.IGNORECASE)
 _NEXT_NAME = re.compile(r'\s+(?:und|sowie)\s+|\s*[&;]\s*|(?<![\w.])\d\.\s+(?=[^\W\d_])')
-_NO_PERSON = re.compile(r'^(?:am|an|auf|bei|im|in|unter)$|(?:stra(?:ß|ss)e|str\.?|weg|platz|gasse|allee)$', re.IGNORECASE)
+_NO_PERSON = re.compile(r'^(?:am|an|auf|bei|im|in|unter)$|(?:stra(?:ß|ss)e|str\.?|weg|platz|gasse|allee|name|mieter|parteien)$', re.IGNORECASE)
 # "Beispielstadt, den 12.12.2023"; without "den" only one word may stand before the day, or it is a name with a birthday
 _SIGNED = re.compile(r'^(?:ort,?\s*datum\s*:?\s*)?(?:[^\W\d_][^\d,:]{1,40}?(?:,\s*(?:den|am)\s+|\s+den\s+)|'
                      r'[^\W\d_][^\W\d_.-]{2,40},\s*)(?=\d)', re.IGNORECASE)
@@ -84,6 +106,8 @@ _REFERENCE = re.compile(r'(?:miet)?vertrags?\s*[-.]?\s*(?:nummer|nr)\.?\s*:?\s*(
 #: notes that no longer hold once the form names the tenants and the unit
 NAMED = 'Als Mieter genannt: '
 CHOOSE_UNIT = 'Welche Einheit vermietet ist, bitte selbst wählen.'
+#: a note that holds until the later rents are entered at the lease
+STEPPED = 'Der Vertrag enthält eine Staffel- oder Indexmiete. Spätere Miethöhen bitte selbst eintragen.'
 
 FIELD_LABELS = {'tenants': 'Mieter', 'property_id': 'Einheit', 'reference': 'Vertragsnummer', 'start': 'Mietbeginn',
                 'end': 'Mietende', 'cold_rent': 'Kaltmiete', 'operating_advance': 'Betriebskosten-Vorauszahlung',
@@ -117,7 +141,7 @@ def _money_in(low: str) -> list:
     """``(start, end, cents)`` of every amount of money in a lower-cased line.
 
     ``790,00`` is one, with or without a currency. A number without cents is one only with a
-    currency or the dash of "880,-": "3 Zimmer" and "§ 5" are none, and neither is "88,00 m²"."""
+    currency or the dash of "640,-": "3 Zimmer" and "§ 5" are none, and neither is "88,00 m²"."""
     out = []
     for found in _NUMBER.finditer(low[:2000]):
         cents, tail = found.group(2), low[found.end():found.end() + 8]
@@ -135,15 +159,16 @@ def _money_in(low: str) -> list:
     return out
 
 
-def _without_brackets(low: str) -> str:
-    """The line with what stands in round brackets blanked out, same length: "(inkl. Heizkosten)"
-    explains the word before it and names no amount of its own."""
-    return re.sub(r'\([^()]{0,200}\)', lambda found: ' ' * len(found.group(0)), low)
+def _without(pattern, low: str) -> str:
+    """The line with what the pattern finds blanked out; everything else stays in its place."""
+    return pattern.sub(lambda found: ' ' * len(found.group(0)), low)
 
 
 def _labels_in(low: str) -> list:
-    """``(start, end, kind, rank)`` of the words for amounts in a line, the longer word where two overlap."""
-    found = [(m.start(), m.end(), kind, rank) for kind, rank, pattern in _LABELS for m in pattern.finditer(low[:2000])]
+    """``(start, end, kind, rank)`` of the words for amounts in a line, the longer word where two overlap. What stands in
+    round brackets, "(inkl. Heizkosten)", explains the word before it and names no amount of its own."""
+    open_part = _without(_IN_BRACKETS, low[:2000])
+    found = [(m.start(), m.end(), kind, rank) for kind, rank, pattern in _LABELS for m in pattern.finditer(open_part)]
     out = []
     for hit in sorted(found, key=lambda hit: (hit[0] - hit[1], hit[0])):          # the longest first
         if not any(hit[0] < other[1] and other[0] < hit[1] for other in out):
@@ -151,98 +176,263 @@ def _labels_in(low: str) -> list:
     return sorted(out)
 
 
+@dataclass
+class _Word:
+    """A word that names an amount (``_LABELS``) and what it is said to include. ``reach``: how far that goes."""
+    kind: str
+    rank: int
+    start: int
+    end: int
+    line: str
+    includes: set = field(default_factory=set)
+    reach: int = 0
+
+    def __post_init__(self):
+        self.reach = self.reach or self.end
+
+
+@dataclass
+class _Amount:
+    """An amount of money in a contract: where it stands and what the word before it calls it, '' if none does."""
+    line: int
+    at: int
+    cents: int
+    quote: str
+    kind: str = ''
+    rank: int = 1
+
+
+def _near(between: str) -> bool:
+    return len(between) <= 40 and not _FULL_STOP.search(between)
+
+
+def _with_word(words: list, new: _Word, low: str) -> list:
+    """The words for the next amount when another one follows them; the last one names it.
+
+    What stands behind "einschließlich" is part of the amount and does not name it. And "insgesamt" sums up what stands
+    before it: only if that is the rent, or nothing, the amount is the whole rent."""
+    if not words or (new.kind, new.rank) == ('total', 0):
+        return [new]
+    last = words[-1]
+    said = _INCLUDING.search(low, last.end, new.start)
+    if said and _near(low[max(said.end(), last.reach):new.start]):
+        last.includes.add(new.kind)
+        last.reach = new.end
+        return words
+    if new.kind != 'total':
+        return words + [new]
+    together = [last]
+    for word in reversed(words[:-1]):
+        between = low[word.reach:together[-1].start]
+        if not (_near(between) and _JOINED.search(between)):
+            break
+        together.append(word)
+    kinds = {word.kind for word in together}
+    if len(kinds) == 1 and (last.kind, last.rank) != ('cold', 1):
+        new.kind, new.rank = last.kind, last.rank
+    elif kinds <= {'operating', 'heating', 'both'}:
+        new.kind, new.rank = 'both', 0
+    elif 'deposit' in kinds or 'cold' not in kinds:
+        new.kind = ''
+    return [new]
+
+
+def _amounts_in(lines: list) -> tuple:
+    """``(amounts, inclusive)``: the amounts of money in a contract, each with what the word directly before it calls
+    it. ``inclusive``: a rent was left out because the running costs are in it."""
+    out, inclusive = [], False
+    waiting, stacked = None, False            # a word at the end of the line before, still without its amount
+    for number, line in enumerate(lines):
+        low = _without(_PER_AREA, line.lower())
+        events = sorted([(start, end, _Word(kind, rank, start, end, line)) for start, end, kind, rank in _labels_in(low)]
+                        + [(start, end, cents) for start, end, cents in _money_in(low)], key=lambda event: event[:2])
+        words, since = [waiting] if waiting and not stacked else [], 0
+        carried, has_money = bool(words), False
+        for start, end, found in events:
+            if isinstance(found, _Word):
+                words, carried = _with_word([] if carried else words, found, low), False
+                continue
+            word, has_money = words[-1] if words else None, True
+            gap, said = low[word.reach if word else since:start], f'{word.line} {line}' if carried else line
+            if '(' in gap and ')' not in gap:           # it explains the word; its amount comes behind the bracket
+                continue
+            words, since, carried = [], end, False
+            if _NOT_THIS.search(gap):
+                continue
+            amount = _Amount(number, start, found, line)
+            if word and word.kind and len(gap) <= MAX_GAP:
+                costs = word.includes & {'operating', 'heating', 'both'}
+                # "Miete einschließlich Stellplatz" is the rent, "Miete einschließlich Nebenkosten" more than that
+                if word.kind == 'cold' and (costs or word.rank == 1 and len(_INCLUSIVE.findall(low)) > bool(word.includes)):
+                    inclusive = True
+                    continue
+                amount.kind = 'both' if costs - {word.kind} and word.kind in ('operating', 'heating') else word.kind
+                amount.rank, amount.quote = word.rank, said
+            elif number and not re.search(r'[^\W\d_]{2}', low[:start]) and not _money_in(lines[number - 1].lower()):
+                amount.quote = f'{lines[number - 1]} {line}'           # the paper broke the line right before the amount
+            out.append(amount)
+        ends_with_word = bool(words) and not carried
+        stacked = ends_with_word and waiting is not None      # word below word: a table read column by column
+        # the line had amounts of its own: nothing is carried on
+        waiting = _Word(words[-1].kind, words[-1].rank, 0, 0, line, words[-1].includes) if ends_with_word and not has_money else None
+    return out, inclusive
+
+
+def _is_once(said: str) -> bool:
+    """Whether the words around an amount speak of what is not paid month by month: a lost key, a repair, a yearly fee."""
+    return bool(_ONCE.search(said.lower())) and not _MONTHLY.search(said.lower())
+
+
+def _place(used: list, total) -> tuple:
+    """The first and the last line of the parts of the rent, with the whole rent if it stands with them."""
+    first, last = min(a.line for a in used), max(a.line for a in used)
+    if total and first - NEAR_TOTAL <= total.line <= last + NEAR_TOTAL:
+        return min(first, total.line), max(last, total.line)
+    return first, last
+
+
+def _beside(found: list, used: list, first: int, last: int) -> list:
+    """The amounts that may belong to the rent as well: near its parts, called nothing or like one of them, and not
+    only what is counted already said once more. Those between the parts come first."""
+    known = {a.cents for a in used}
+    rows = [a for a in found if first - NEAR <= a.line <= last + NEAR and a.kind not in ('deposit', 'total') and a.cents not in known
+            and not _is_once(a.quote)]
+    return sorted(rows, key=lambda a: not first <= a.line <= last)
+
+
+def _making_up(missing: int, beside: list, inside: int) -> list:
+    """Which amounts are exactly what is missing to the whole rent: one of them, or all together, first of those
+    between its parts (``inside``: how many). Nothing else is tried - of many numbers some always fit."""
+    for amount in beside:
+        if amount.cents == missing:
+            return [amount]
+    return next((group for group in (beside[:inside], beside) if group and sum(a.cents for a in group) == missing), [])
+
+
+def _without_sign(missing: int, lines: list, first: int, last: int) -> list:
+    """The missing part of the rent where a scan has lost the euro sign ("Garten: 35 C"): the very number that is missing,
+    behind a colon or "beträgt", in a line near the rent that speaks of something to be paid."""
+    euros, cents = divmod(missing, 100)
+    number = re.compile(r'(?:[:=]|betr(?:a|ä|ae)g\w*)\s*(' + re.escape(f'{euros:,}'.replace(',', '.')) + (f',{cents:02d}' if cents else '(?:,00)?')
+                        + r')(?![\d.,]*\d)(?!\s*(?:%|m[²³23]?(?!\w)|qm|cbm|kwh|tag|woche|monat|jahr|person|zimmer|uhr))')
+    for place in range(max(0, first - NEAR), min(len(lines), last + NEAR + 1)):
+        low = lines[place].lower()
+        found = number.search(low)
+        if not found or _is_once(low) or _NUMBERED.search(low[:found.start()]):
+            continue
+        kind = next((kind for *_, kind, _ in reversed(_labels_in(low[:found.start(1)]))), '')
+        if kind in ('operating', 'heating', 'both', 'other') or kind in ('', 'cold') and _RUNNING.search(low):
+            return [_Amount(place, found.start(1), missing, lines[place], kind)]
+    return []
+
+
 def _amounts(lines: list, out: LeaseReading) -> None:
     """The amounts of the lease: each the first amount directly behind the word that names it."""
-    candidates, inclusive = [], False
-    waiting, stacked = None, False            # a word at the end of the line before, still without its amount
-    for line in lines:
-        low = line.lower()
-        labels = _labels_in(_without_brackets(low))
-        events = sorted([(start, 'label', (end, kind, rank)) for start, end, kind, rank in labels]
-                        + [(start, 'money', (end, cents)) for start, end, cents in _money_in(low)])
-        current, since = (waiting, 0) if waiting and not stacked else (None, 0)
-        carried = current is not None
-        for start, what, data in events:
-            if what == 'label':
-                current, since, carried = (data[1], data[2], line), data[0], False
-                continue
-            if current is None:
-                continue
-            kind, rank, label_line = current
-            gap = low[since:start]
-            current = None
-            if len(gap) > MAX_GAP or _NOT_THIS.search(gap) or '(' in gap and ')' not in gap:
-                continue
-            if kind == 'cold' and rank == 1 and _INCLUSIVE.search(low):
-                inclusive = True
-                continue
-            candidates.append((kind, rank, data[1], line if not carried else f'{label_line} {line}'))
-        ends_with_word = current is not None and not carried
-        stacked = ends_with_word and waiting is not None      # word below word: a table read column by column
-        waiting = current if ends_with_word else None
-        if ends_with_word and any(what == 'money' for _, what, _ in events):
-            waiting = None                                    # the line had amounts of its own: nothing is carried on
+    found, inclusive = _amounts_in(lines)
 
-    def best(kind):
-        found = [c for c in candidates if c[0] == kind]
-        return min(found, key=lambda c: c[1]) if found else None
+    def best(kind) -> list:
+        hits = [a for a in found if a.kind == kind]
+        rank = min((a.rank for a in hits), default=0)
+        return [a for a in hits if a.rank == rank]
 
-    for kind, name in (('cold', 'cold_rent'), ('operating', 'operating_advance'), ('heating', 'heating_advance'),
-                       ('deposit', 'deposit')):
-        hit = best(kind)
-        if hit:
-            out.set(name, hit[2], hit[3])
-    both = best('both')
-    if both:
-        out.fields.pop('heating_advance', None)
-        out.set('operating_advance', both[2], both[3])
+    parts = {'cold_rent': best('cold')[:1], 'operating_advance': best('operating')[:1], 'heating_advance': best('heating')[:1],
+             'other': list({(a.quote, a.at): a for a in found if a.kind == 'other'}.values())}
+    if best('both'):
+        parts['operating_advance'], parts['heating_advance'] = best('both')[:1], []
         out.notes.append('Betriebs- und Heizkosten stehen im Vertrag in einem Betrag. Er steht hier bei den Betriebskosten.')
-    extras = {}
-    for kind, _, cents, quote in candidates:
-        if kind == 'other':
-            extras.setdefault(quote, cents)
-    if extras:
-        out.set('other', sum(extras.values()), ' | '.join(extras))
-    total = best('total')
-    cold = out.get('cold_rent')
-    if cold is None and inclusive:
+    used = [a for chosen in parts.values() for a in chosen]
+    rent = sum(a.cents for a in used)
+    total = next((a for a in best('total') if a.cents == rent), None) or next(iter(best('total')), None)
+    first, last = _place(used, total) if parts['cold_rent'] else (0, 0)
+    beside = _beside(found, used, first, last) if parts['cold_rent'] else []
+    if total and parts['cold_rent'] and rent < total.cents:
+        made_up = _making_up(total.cents - rent, beside, sum(first <= a.line <= last for a in beside)) \
+            or _without_sign(total.cents - rent, lines, first, last)
+        for amount in made_up:
+            parts[{'operating': 'operating_advance', 'both': 'operating_advance', 'heating': 'heating_advance'}.get(
+                amount.kind, 'other')].append(amount)
+        rent += sum(a.cents for a in made_up)
+        nameless = sum(a.cents for a in made_up if a.kind in ('', 'cold'))
+        if nameless:
+            out.notes.append(f'Unter „Sonstiges“ steht der Betrag, der zur Gesamtmiete noch fehlte: {money.fmt(nameless)}. Ist er '
+                             'eine Vorauszahlung, gehört er zu den Betriebs- oder Heizkosten.')
+    elif total and rent > total.cents:
+        twice = [a for a in parts['other'] if a.cents == rent - total.cents and sum(b.cents == a.cents for b in parts['other']) > 1]
+        if twice:                                               # the same parking space, named in two places
+            parts['other'].remove(twice[-1])
+            rent = total.cents
+    for name, chosen in {**parts, 'deposit': best('deposit')[:1]}.items():
+        out.set(name, sum(a.cents for a in chosen) or None, ' | '.join(dict.fromkeys(a.quote for a in chosen)))
+    if not parts['cold_rent'] and inclusive:
         out.notes.append('Die Miete steht im Vertrag einschließlich Nebenkosten. Die Kaltmiete bitte selbst eintragen.')
     if total:
-        out.total_cents = total[2]
-        parts = sum(out.get(name, 0) for name in ('cold_rent', 'operating_advance', 'heating_advance', 'other'))
-        if cold is None:
-            if not inclusive:
-                out.notes.append(f'Gelesen wurde nur die Gesamtmiete ({money.fmt(total[2])}). Wie sie sich aufteilt, '
-                                 'bitte selbst eintragen.')
-        elif parts == total[2]:
-            out.sums_ok = True
-        else:
-            out.sums_ok = False
-            out.notes.append(f'Die Gesamtmiete des Vertrags ({money.fmt(total[2])}) ist nicht die Summe der gelesenen '
-                             f'Beträge ({money.fmt(parts)}). Bitte prüfen.')
+        out.total_cents = total.cents
+        if parts['cold_rent']:
+            out.sums_ok = rent == total.cents
+            if not out.sums_ok:
+                away = money.fmt(abs(total.cents - rent))
+                out.notes.append(f'Die Gesamtmiete des Vertrags ({money.fmt(total.cents)}) ist nicht die Summe der gelesenen Beträge '
+                                 f'({money.fmt(rent)}). ' + (f'Es fehlen {away}.' if rent < total.cents else f'{away} sind zu viel.')
+                                 + ' Bitte prüfen.')
+        elif not inclusive:
+            out.notes.append(f'Gelesen wurde nur die Gesamtmiete ({money.fmt(total.cents)}). Wie sie sich aufteilt, '
+                             'bitte selbst eintragen.')
+    if beside and (not total or rent < total.cents):
+        further = [a.quote for a in beside if a.cents <= parts['cold_rent'][0].cents and (
+            a.kind in ('operating', 'heating', 'both') or not a.kind and _RUNNING.search(a.quote.lower()))]
+        if further:
+            out.notes.append(f"Bei der Miete steht im Vertrag noch: „{'“, „'.join(dict.fromkeys(further))}“. Ist das jeden Monat zu "
+                             'zahlen, bitte selbst eintragen.')
     if any(_STEPPED.search(line.lower()) for line in lines):
-        out.notes.append('Der Vertrag enthält eine Staffel- oder Indexmiete. Spätere Miethöhen bitte selbst eintragen.')
+        out.notes.append(STEPPED)
 
 
-def _tenant_block(head: str) -> str:
-    """The part of the top of a contract that names the tenants, or ''.
+def _behind(head: str, low: str, begin: int) -> str:
+    """The text behind a word, up to where the contract goes on to something else."""
+    stop = _BLOCK_END.search(low, begin)
+    return head[begin:min(stop.start() if stop else len(head), begin + MAX_BLOCK)]
 
-    Either behind the word ("Mieter: Ida Brandt, …") or before it, between the landlords and the
-    word ("… - Vermieter - und Ida Brandt, … - Mieter -")."""
+
+def _names_above(text: str) -> bool:
+    """Whether the lines that end here name somebody, before a heading ends them."""
+    for line in reversed(text.split('\n')[-4:]):
+        if people_in(_bare(re.split('zwischen', line, flags=re.IGNORECASE)[-1])):
+            return True
+        if _HEADING.search(line.lower()):
+            return False
+    return False
+
+
+def _tenant_blocks(head: str):
+    """The parts of the top of a contract that may name the tenants, mention by mention: ``(text, whether each line
+    stands for itself, whether its place alone says that these are the tenants)``.
+
+    The word stands before the names ("Mieter: Ida Brandt, …", or as a heading above them) or behind them
+    ("… - Vermieter - und Ida Brandt, … - Mieter -"). What it is here shows the "und" between the parties, or whether
+    somebody is named before the landlord's word. The first mention need not be the one: "Vermieter bzw. Mieter füllen
+    die grauen Felder aus" names nobody."""
     low = head.lower()
-    tenant = _TENANT.search(low)
-    if not tenant:
-        return ''
-    landlord = _LANDLORD.search(low)
-    after = re.match(r'\s*[:]\s*', low[tenant.end():])
-    starts_line = not low[:tenant.start()].rsplit('\n', 1)[-1].strip(' \t-–—(„"0123456789.)')
-    if starts_line and after:
-        begin = tenant.end() + after.end()
-        stop = _BLOCK_END.search(low, begin)
-        return head[begin:min(stop.start() if stop else len(head), begin + MAX_BLOCK)]
-    if landlord and landlord.end() <= tenant.start() and tenant.start() - landlord.end() <= MAX_BLOCK:
-        return head[landlord.end():tenant.start()]
-    return ''
+    for word in _TENANT.finditer(low):
+        before = low[:word.start()].rsplit('\n', 1)[-1]
+        colon = re.match(r'\s*:\s*', low[word.end():])
+        if colon and not before.strip(' \t-–—(„"0123456789.)'):
+            yield _behind(head, low, word.end() + colon.end()), True, True
+            continue
+        landlord = next(reversed(list(_LANDLORD.finditer(low, 0, word.start()))), None)
+        between = head[landlord.end():word.start()] if landlord and word.start() - landlord.end() <= MAX_BLOCK else ''
+        starts, ends = _STARTS_WITH_AND.match(between), _ENDS_WITH_AND.search(between)
+        is_heading = not before.strip(' \t0123456789.)') and re.match(r'[ \t]*\n', low[word.end():])
+        if starts and not ends:
+            yield between, False, True
+        if is_heading or ends:
+            yield _behind(head, low, word.end()), bool(is_heading), bool(is_heading)
+        if between and not starts and not ends and _names_above(head[:landlord.start()]):
+            yield between, False, True
+
+
+def _bare(block: str) -> str:
+    """A part of the contract as one line, without what only links it to the words around it."""
+    return ' '.join(_AROUND_NAMES.sub('', block).split())[:200]
 
 
 def _name_of(part: str):
@@ -312,32 +502,56 @@ def signing_day(text: str) -> tuple:
     return None, ''
 
 
-def _tenants(lines: list, ctx, out: LeaseReading) -> None:
-    block = _tenant_block('\n'.join(lines[:HEAD_LINES]))
-    shown = ' '.join(re.sub(r'^[\s,;:.\-–—()„“"]*(?:genannt\W*)?(?:und\s+)?|[\s,;:\-–—(„“"]*(?:nachfolgend|im folgenden)?'
-                            r'[\s„“"(\-–—]*$', '', block, flags=re.IGNORECASE).split())[:200]
-    if len(tokens(shown)) < 1:
-        out.notes.append('Wer mietet, steht nicht an erkennbarer Stelle im Vertrag. Die Mieter bitte selbst wählen.')
-        return
-    out.tenant_text, out.people = shown, people_in(shown)
+def _people_of(block: str, by_line: bool, ctx) -> list:
+    """:func:`people_in` for a part of the contract, without the owners: whatever the words say, they are the landlord."""
+    found = people_in(_bare(block))
+    if by_line:             # a form: the address stands below the name, and no comma between them
+        lines = re.sub(r'\n\s*(und|sowie)\s*\n', r' \1 ', block.strip()).split('\n')
+        apart = people_in(_bare(', '.join(lines)))
+        found = apart if len(apart) >= len(found) else found
+    own = [set(name.split()) for name in ctx.own_names]
+    return [person for person in found if not any(set(fold(f"{person['FirstName']} {person['LastName']}").split()) <= name for name in own)]
+
+
+def _contacts_in(block: str, ctx) -> list:
+    """The contacts a part of the contract names, in its order. An owner is the landlord, whatever the words say."""
     words, plain = tokens(block), f' {fold(block)} '
     found = []
     for contact in ctx.contacts:
         name = fold(contacts.display_name(contact))
         if not contact['Tokens'] or name in ctx.own_names:
-            continue                                        # an owner is the landlord, whatever the block says
+            continue
         if (len(contact['Tokens']) >= 2 and contact['Tokens'] <= words) or f' {name} ' in plain:
             last = fold(contact['Company'] or contact['LastName']).split()
             first = fold(contact['FirstName']).split()
             at = min((plain.find(f' {word} ') for word in first + last if f' {word} ' in plain), default=0)
-            found.append((at, contact['ID']))
-    if found:
-        out.set('tenants', [contact_id for _, contact_id in sorted(found)][:3], shown)
-        known = set().union(*(c['Tokens'] for c in ctx.contacts if c['ID'] in {contact_id for _, contact_id in found}))
-        if tokens(shown.split(',')[0]) - known - _NO_NAME:
-            out.notes.append(f'{NAMED}„{shown}“. Nicht zu jedem Namen gibt es einen Kontakt.')
+            found.append((at, contact['ID'], contact))
+    return [contact for *_, contact in sorted(found, key=lambda entry: entry[:2])]
+
+
+def _tenants(lines: list, ctx, out: LeaseReading) -> None:
+    unclear = None
+    for block, by_line, is_sure in _tenant_blocks('\n'.join(lines[:HEAD_LINES])):
+        found, people = _contacts_in(block, ctx), _people_of(block, by_line, ctx)
+        if found or people:
+            break
+        if is_sure and unclear is None and any(word[0].isupper() for word in _bare(block).split()):
+            unclear = block
     else:
+        if unclear is None:
+            out.notes.append('Wer mietet, steht nicht an erkennbarer Stelle im Vertrag. Die Mieter bitte selbst wählen.')
+            return
+        block, by_line, found, people = unclear, False, [], []
+    shown = out.tenant_text = _bare(block)
+    out.people = people
+    if not found:
         out.notes.append(f'{NAMED}„{shown}“. Dazu gibt es noch keinen Kontakt.')
+        return
+    out.set('tenants', [contact['ID'] for contact in found][:3], shown)
+    known = set().union(*(contact['Tokens'] for contact in found)) | _NO_NAME
+    names = (block.strip().split('\n')[0] if by_line else shown).split(',')[0]
+    if tokens(names) - known or any(tokens(f"{person['FirstName']} {person['LastName']}") - known for person in people):
+        out.notes.append(f'{NAMED}„{shown}“. Nicht zu jedem Namen gibt es einen Kontakt.')
 
 
 def _unit(lines: list, ctx, out: LeaseReading) -> None:

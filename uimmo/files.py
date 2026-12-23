@@ -32,7 +32,7 @@ from pathlib import Path
 
 from . import contacts
 from .choices import DOCUMENT_TYPES as DOCUMENT_LABELS
-from .choices import BILL_TYPES, LINK_TARGETS, PICTURE_TYPES
+from .choices import BILL_TYPES, LINK_TARGETS, PICTURE_TYPES, PRICED_TYPES
 from .errors import NotFound, ValidationError
 from .util import fold, now, parse_date, safe_name_part, sha256_bytes, squeeze, tokens
 
@@ -435,6 +435,20 @@ PAYMENT_LINKS = ('Transaction', 'Booking')          # what a payment is: a movem
 BILL = '(' + ' OR '.join(f"instr(',' || d.DocumentTypes || ',', ',{code},') > 0" for code in sorted(BILL_TYPES)) + ')'
 PAYMENTS = "(SELECT COUNT(*) FROM DocumentLinks p WHERE p.DocumentID = d.ID AND p.EntityType IN ('Transaction', 'Booking'))"
 UNPAID = f'({BILL} AND d.IsFiledOnly = 0 AND {PAYMENTS} = 0)'
+
+
+def as_typed(doc) -> dict:
+    """A document without what its types do not have.
+
+    The columns may hold more: an early version took the largest number of a tenancy agreement, its deposit, for an amount
+    to pay, and a paper that was a bill before keeps its values in case it becomes one again. Its form hides them, so
+    whatever lists, compares or hands on documents must not go by them either."""
+    out, types = dict(doc), set((doc['DocumentTypes'] or '').split(','))
+    if not PRICED_TYPES & types:
+        out.update(AmountCents=None, CostTypeID=None)
+        if 'lease' in types:                    # its parties stand at the lease; a letter has a sender
+            out.update(CounterpartyName='', CounterpartyIBAN='')
+    return out
 
 
 def describe_links(db, kind: str, row_id: int) -> str:

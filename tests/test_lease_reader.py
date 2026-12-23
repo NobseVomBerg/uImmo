@@ -289,6 +289,250 @@ def test_the_reading_can_be_shown_as_a_dict(stock):
     assert data['total_cents'] == 106500
 
 
+# ── amounts the reader has no word for ───────────────────────────────────────
+
+NAMELESS = 'Für den Anschluss zahlt der Mieter: 35 € |'
+RENT = PARTIES + f'''§ 3 Miete
+Grundmiete: 540 € |
+Vorauszahlung auf die Betriebskosten: 95 € i|
+{NAMELESS}
+Gesamtmiete: 670 €
+Kaution: 1.080,00 €
+'''
+AMOUNTS = ('cold_rent', 'operating_advance', 'heating_advance', 'other')
+
+
+def amounts(found) -> tuple:
+    return tuple(found.get(name) for name in AMOUNTS)
+
+
+def test_an_amount_missing_to_the_whole_rent_stands_under_other_costs(stock):
+    """Found by the owner of a stock: the contract listed a third amount under a name of its own. It was passed
+    over without a word, and the sum did not fit."""
+    found = read(stock, RENT)
+    assert amounts(found) == (54000, 9500, None, 3500)
+    assert found.fields['other']['quote'] == NAMELESS
+    assert found.sums_ok is True and found.total_cents == 67000
+    assert [note for note in found.notes if 'Gesamtmiete' in note] == [
+        'Unter „Sonstiges“ steht der Betrag, der zur Gesamtmiete noch fehlte: 35,00 €. Ist er eine Vorauszahlung, gehört er zu '
+        'den Betriebs- oder Heizkosten.']
+
+
+@pytest.mark.parametrize('lines, expected', [
+    ('Anschluss: 20 €\nGartennutzung: 15 €', (54000, 9500, None, 3500)),                       # together they are what is missing
+    ('Nebenkosten für den Anschluss: 35 €', (54000, 13000, None, None)),                       # a second advance adds to the first
+    ('Die Heizung wird über einen eigenen Zähler abgerechnet, der im Keller des Hauses hängt und vom Mieter selbst abgelesen wird: 35 €',
+     (54000, 9500, None, 3500)),                                                               # too far behind the word to be named by it
+])
+def test_other_ways_to_say_the_missing_amount(stock, lines, expected):
+    found = read(stock, RENT.replace(NAMELESS, lines))
+    assert amounts(found) == expected
+    assert found.sums_ok is True
+
+
+@pytest.mark.parametrize('line, expected', [
+    ('Sonstige Kosten: 35 C |', (54000, 9500, None, 3500)),
+    ('Sonstige Kosten betragen 35 ie|', (54000, 9500, None, 3500)),
+    ('Verwaltungskosten: 35', (54000, 9500, None, 3500)),
+    ('Kabelanschluss = 35,- &', (54000, 9500, None, 3500)),
+    ('Stellplatz: 35 C', (54000, 9500, None, 3500)),
+    ('Heizkosten: 35 C', (54000, 9500, 3500, None)),
+])
+def test_the_missing_amount_is_found_without_its_euro_sign(stock, line, expected):
+    """A scan makes anything of a euro sign. The number alone would be a guess, but it is the very one that is missing."""
+    found = read(stock, RENT.replace(NAMELESS, line))
+    assert amounts(found) == expected and found.sums_ok is True
+    assert any(entry['quote'] == line for entry in found.fields.values())
+    # without the whole rent of the contract nothing says so
+    assert amounts(read(stock, RENT.replace(NAMELESS, line).replace('Gesamtmiete: 670 €\n', ''))) == (54000, 9500, None, None)
+
+
+def test_an_amount_alone_on_its_line_is_shown_with_the_words_above_it(stock):
+    found = read(stock, RENT.replace(NAMELESS, 'Für den Anschluss an das Netz zahlt der Mieter jeden Monat\n35 €'))
+    assert found.get('other') == 3500
+    assert found.fields['other']['quote'] == 'Für den Anschluss an das Netz zahlt der Mieter jeden Monat 35 €'
+
+
+@pytest.mark.parametrize('line, expected', [
+    ('Grundmiete: 9,00 €/m² x 60 m² = 540 €', (54000, None, None, None)),
+    ('Grundmiete (60 m²): 9,00 EUR je qm, monatlich 540,00 EUR', (54000, None, None, None)),
+    ('Grundmiete 9,00 € pro Quadratmeter', (None, None, None, None)),
+    ('Betriebskosten: 1,50 €/m² = 90,00 €', (None, 9000, None, None)),
+])
+def test_a_price_for_a_square_metre_is_no_rent(stock, line, expected):
+    assert amounts(read(stock, PARTIES + line + '\n')) == expected
+
+
+def test_what_an_amount_consists_of_does_not_take_its_name(stock):
+    found = read(stock, PARTIES + 'Kaltmiete 540 €\nNebenkosten (Betriebskosten 60 €, Heizkosten 70 €) 130 €\nWarmmiete 670 €\n')
+    assert amounts(found) == (54000, 13000, None, None) and found.sums_ok is True
+    assert found.fields['operating_advance']['quote'].endswith('130 €')
+
+
+def test_the_whole_rent_may_stand_above_its_parts(stock):
+    text = RENT.replace('Gesamtmiete: 670 €\n', '').replace('Grundmiete:', 'Die Gesamtmiete beträgt 670 € und besteht aus:\nGrundmiete:')
+    assert amounts(read(stock, text)) == (54000, 9500, None, 3500)
+
+
+@pytest.mark.parametrize('lines', [
+    'Für den Anschluss zahlt der Mieter: 40 €',                                    # another amount
+    'Anschluss: 20 €\nGartennutzung: 25 €',                                        # neither one nor both
+    'Grundsteuer jährlich 35 €',
+    'Die Vormieter zahlten zuletzt (Anschluss 35 €) weniger.',
+    'Für den Anschluss zahlt der Mieter noch nichts.' + '\nHausordnung' * 14 + '\nMeldung an die Hausverwaltung: 35 €',
+    'Für jeden verlorenen Schlüssel zahlt der Mieter 35 €.',                       # exactly what is missing, but paid once
+    'Für jeden verlorenen Schlüssel zahlt der Mieter\n35 € innerhalb eines Monats.',
+    'Kleinreparaturen trägt der Mieter bis 35 €.',
+    'Je Mahnung: 35 €',
+    'Schornsteinfeger 35 € jährlich',
+    'Stromzähler Nr.: 35',                                                         # a number, but no amount
+    'Wohnung Nr.: 35',
+    'Kabelanschluss: 35 Tage nach Einzug',
+    'Gartenanteil: 35 m²',
+])
+def test_what_does_not_make_up_the_rent_is_not_taken_for_a_part_of_it(stock, lines):
+    text = RENT.replace(NAMELESS + '\nGesamtmiete: 670 €', 'Gesamtmiete: 670 €\n' + lines)
+    found = read(stock, text)
+    assert amounts(found) == (54000, 9500, None, None)
+    assert found.sums_ok is False
+    assert any('(670,00 €)' in note and 'Es fehlen 35,00 €.' in note for note in found.notes)
+
+
+def test_an_amount_that_is_counted_already_is_not_counted_again(stock):
+    text = RENT.replace(NAMELESS, 'Stellplatz 35 €\nZahlbar jeden Monat: 35 €').replace('670 €', '715 €')
+    found = read(stock, text)
+    assert found.get('other') == 3500 and found.sums_ok is False
+    assert any('Es fehlen 45,00 €.' in note for note in found.notes)
+
+
+def test_too_much_is_named_too(stock):
+    found = read(stock, RENT.replace(NAMELESS, 'Stellplatz 35 €').replace('670 €', '650 €'))
+    assert found.sums_ok is False
+    assert any('20,00 € sind zu viel' in note for note in found.notes)
+
+
+def test_a_further_amount_is_named_where_the_contract_states_no_whole_rent(stock):
+    """Nothing tells whether it belongs to the rent, so it is not filled in - and not passed over either."""
+    text = RENT.replace('Gesamtmiete: 670 €\n', '')
+    found = read(stock, text.replace(NAMELESS, 'Sonstige Kosten 35 €'))
+    assert amounts(found) == (54000, 9500, None, None) and found.sums_ok is None
+    assert any('„Sonstige Kosten 35 €“' in note for note in found.notes)
+    found = read(stock, text.replace(NAMELESS, 'Nebenkosten für den Anschluss: 35 €'))
+    assert amounts(found) == (54000, 9500, None, None)
+    assert any('„Nebenkosten für den Anschluss: 35 €“' in note for note in found.notes)
+    found = read(stock, RENT.replace(NAMELESS, 'Sonstige Kosten 40 €'))
+    assert any('Es fehlen 35,00 €.' in note for note in found.notes) and any('„Sonstige Kosten 40 €“' in note for note in found.notes)
+    for harmless in ('Kleinreparaturen trägt der Mieter bis 100,00 EUR.', 'Für jede Mahnung zahlt der Mieter 35 €',
+                     'Die Betriebskosten von 95 € sind mit der Miete zu zahlen.', 'Die Nebenkosten betrugen zuletzt 1.140,00 EUR.'):
+        assert read(stock, text.replace(NAMELESS, harmless)).notes == [], harmless
+
+
+def test_the_same_extra_in_two_places_counts_once(stock):
+    text = RENT.replace(NAMELESS, 'Stellplatz Nr. 4: 35 €\nEinbauküche 25 €') + 'Der Stellplatz kostet 35 €.\n'
+    found = read(stock, text.replace('670 €', '695 €'))
+    assert found.get('other') == 6000 and found.sums_ok is True
+    found = read(stock, text.replace('küche 25 €', 'küche 25 €, Garage 30 €').replace('670 €', '725 €'))
+    assert found.get('other') == 9000 and found.sums_ok is True                             # two extras in one line are two
+
+
+def test_a_rent_per_month_is_a_rent(stock):
+    """ "pro Monat" and "je Monat" were taken for "je m²", and the amount was left out."""
+    found = read(stock, PARTIES + 'Grundmiete pro Monat 540,00 EUR\nBetriebskosten je Monat: 95 €\nMiete je m²: 9,50 €\n')
+    assert amounts(found) == (54000, 9500, None, None) and found.notes == []
+
+
+@pytest.mark.parametrize('line, name, cents', [
+    ('Die Kaution beträgt insgesamt 1.080,00 EUR.', 'deposit', 108000),
+    ('Kaltmiete insgesamt 540,00 EUR', 'cold_rent', 54000),
+    ('Nebenkosten insgesamt 130,00 EUR', 'operating_advance', 13000),
+    ('Betriebskosten und Heizkosten insgesamt 130,00 EUR', 'operating_advance', 13000),
+    ('Garage gesamt 35,00 EUR', 'other', 3500),
+])
+def test_the_sum_of_something_else_is_not_the_whole_rent(stock, line, name, cents):
+    found = read(stock, PARTIES + line + '\n')
+    assert found.get(name) == cents
+    assert found.total_cents is None and found.sums_ok is None
+
+
+@pytest.mark.parametrize('line', [
+    'Die Miete beträgt insgesamt 670,00 EUR.', 'Miete, Nebenkosten und Stellplatz insgesamt 670,00 EUR', 'Insgesamt 670,00 EUR',
+    'Die Gesamtmiete inklusive Nebenkosten beträgt 670,00 EUR.'])
+def test_the_whole_rent_in_other_words(stock, line):
+    found = read(stock, PARTIES + line + '\n')
+    assert found.total_cents == 67000 and amounts(found) == (None, None, None, None)
+
+
+def test_the_sum_of_deposit_and_rent_is_neither(stock):
+    found = read(stock, PARTIES + 'Vor dem Einzug sind Kaution und Miete, insgesamt 1.750,00 EUR, zu zahlen.\n')
+    assert found.total_cents is None and found.get('deposit') is None and amounts(found) == (None, None, None, None)
+
+
+def test_a_sum_on_the_way_is_not_the_whole_rent(stock):
+    text = PARTIES + ('Betriebskosten 95,00 EUR\nHeizkosten 60,00 EUR\nVorauszahlungen insgesamt 155,00 EUR\nGrundmiete 540,00 EUR\n'
+                      'Gesamtmiete 695,00 EUR\n')
+    found = read(stock, text)
+    assert found.total_cents == 69500 and found.sums_ok is True
+
+
+@pytest.mark.parametrize('line, expected', [
+    ('Grundmiete einschließlich Stellplatz 540,00 EUR', (54000, None, None, None)),
+    ('Die Miete einschließlich Stellplatz beträgt 540,00 EUR.', (54000, None, None, None)),
+    ('Grundmiete inkl. Garage und Einbauküche: 540 €', (54000, None, None, None)),
+    ('Betriebskostenvorauszahlung einschließlich Heizkosten 240,00 EUR', (None, 24000, None, None)),
+    ('Die Miete beträgt einschließlich Nebenkosten 950,00 EUR.', (None, None, None, None)),
+    ('Grundmiete einschließlich Betriebskosten 950,00 EUR', (None, None, None, None)),
+])
+def test_what_an_amount_includes_does_not_name_it(stock, line, expected):
+    found = read(stock, PARTIES + line + '\n')
+    assert amounts(found) == expected
+    if expected == (None, None, None, None):
+        assert any('einschließlich' in note for note in found.notes)
+
+
+# ── where the tenants stand ──────────────────────────────────────────────────
+
+NEW_TENANT = 'Carla Neumann, Lindenweg 3, 54323 Altbach'
+
+
+@pytest.mark.parametrize('head', [
+    'Vermieter bzw. Mieter füllen die grauen Felder aus.\n1. Vermieter: Jana Sommer, Am Hang 4\n2. Mieter: {}',
+    'Vertrag zwischen Vermieter und Mieter\nVermieter: Jana Sommer\nMieter: {}',
+    'Vermieter/Mieter\nVermieter: Jana Sommer\nMieter:\n{}',
+    'zwischen\nVermieter\nJana Sommer, Am Hang 4, 54321 Beispielstadt\nund\nMieter\n{}',
+    'Vermieter\nKarl Huber, Am Hang 4, 54321 Beispielstadt\nMieter\n{}',
+    'zwischen dem Vermieter Karl Huber und der Mieterin {}',
+    'zwischen\nKarl Huber, Am Hang 4, 54321 Beispielstadt\n(Vermieter)\nund\n{}\n(Mieter)',
+    'Karl Huber, Am Hang 4, 54321 Beispielstadt\n(Vermieter)\n{}\n(Mieter)',
+])
+def test_the_tenants_are_found_wherever_the_contract_names_them(stock, head):
+    """The first "Mieter" of a contract may be part of a heading, and the words for the parties may stand above the
+    names or behind them. The landlord is never taken for the tenant."""
+    _, ids = stock
+    end = '\nwird folgender Mietvertrag geschlossen.\n§ 1 Mietsache\n'
+    found = read(stock, 'Mietvertrag\n' + head.format(NEW_TENANT) + end)
+    assert [(p['FirstName'], p['LastName']) for p in found.people] == [('Carla', 'Neumann')]
+    assert any(note.startswith(lease.NAMED) and 'Carla Neumann' in note for note in found.notes)
+    assert read(stock, 'Mietvertrag\n' + head.format('Ida Brandt, Lindenweg 3') + end).get('tenants') == [ids['brandt']]
+
+
+def test_a_tenant_whose_address_stands_below_the_name(stock):
+    found = read(stock, 'Mietvertrag\nVermieter:\nJana Sommer\nAm Hang 4\nMieter:\nCarla Neumann\nLindenweg 3\n54323 Altbach\n§ 1 Mietsache\n')
+    assert [(p['FirstName'], p['LastName']) for p in found.people] == [('Carla', 'Neumann')]
+    found = read(stock, 'Mietvertrag\nVermieter: Jana Sommer\nMieter:\nName: Carla Neumann\nAnschrift: Lindenweg 3\n§ 1 Mietsache\n')
+    assert [(p['FirstName'], p['LastName']) for p in found.people] == [('Carla', 'Neumann')]
+
+
+@pytest.mark.parametrize('head', [
+    'Vermieter bzw. Mieter\n§ 1 Der Vermieter übergibt die Schlüssel, der Mieter prüft sie.',
+    'Vermieter und Mieter vereinbaren:\nDer Vermieter Jana Sommer übergibt dem Mieter die Wohnung.',
+    'Hinweise für Mieter und Vermieter\nMieter und Vermieter erhalten je eine Ausfertigung.',
+])
+def test_a_contract_that_names_no_tenant_says_so(stock, head):
+    found = read(stock, f'Mietvertrag\n{head}\n')
+    assert found.get('tenants') is None and found.people == []
+    assert any('Wer mietet' in note for note in found.notes)
+
+
 # ── who the tenants are, for those who are no contact yet ────────────────────
 
 @pytest.mark.parametrize('named, people', [

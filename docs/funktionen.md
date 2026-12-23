@@ -78,7 +78,7 @@ Einheit, bis zu drei Mieter, Kennung, Beginn, Ende, Kaution, Zahltag; bei einem 
 Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anrede, Vorname und Name mit angelegt.
 
 - **Miethöhe im Zeitverlauf:** Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung, Sonstiges, Personen,
-  jeweils „gültig ab“. Eine Mietanpassung ist ein neuer Eintrag.
+  jeweils „gültig ab“. Eine Mietanpassung ist ein neuer Eintrag; ✏️ berichtigt einen vorhandenen.
 - **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (die für diesen Monat
   gebuchten Mieten) und Differenz. Eine Mietzahlung ist eine Buchung „Miete“, gleich wie hoch sie ist. Geht ihr
   Zeitraum über mehrere Monate (zwei Mieten auf einmal, eine Jahrespacht), zählt sie für jeden davon.
@@ -194,12 +194,16 @@ Mehrere Typen je Dokument sind möglich; es zählt die erste Gruppe, aus der ein
 Rechts zum gewählten Dokument: Öffnen, Herunterladen, „Neu lesen“, „Mit Modell lesen“ (wenn eingerichtet); die
 Felder; „Speichern und bestätigen“. Die Felder folgen dem Typ sofort: Betrag, Nummer, Aussteller, IBAN, Kostenart
 und Kostenträger haben alle Rechnungen und aus der zweiten Gruppe alles außer dem Mietvertrag, den Lohnanteil nur
-Rechnungen. Was ausgeblendet ist, bleibt beim Speichern unangetastet. Bei einem Mietvertrag ohne Vertrag heißt der
-Knopf „Speichern und weiter zum Mietvertrag“. **„Nur ablegen“** behält ein Papier, das auf nichts warten soll: einen
-Mietvertrag ohne Vertrag, eine alte oder privat bezahlte Rechnung. Darunter:
+Rechnungen. Was ausgeblendet ist, bleibt beim Speichern unangetastet und steht auch in keiner Liste. Bei einem
+Mietvertrag ohne Vertrag heißt der Knopf „Speichern und weiter zum Mietvertrag“. **„Nur ablegen“** behält ein Papier,
+das auf nichts warten soll: einen Mietvertrag ohne Vertrag, eine alte oder privat bezahlte Rechnung. Darunter:
 
-- **Mietvertrag: gelesene Angaben** bei einem Mietvertrag, mit Fundstellen. Über den Feldern steht, zu welchem
-  Vertrag er gehört oder dass der noch fehlt (siehe Mietverträge).
+- **Mietvertrag: gelesene Angaben** bei einem Mietvertrag. Gehört das Dokument zu einem Vertrag, stehen hier dessen
+  Werte zum Ändern (Kennung, Beginn, Ende, Kaution, erste Miethöhe, Personen), unter jedem die Stelle im Dokument und,
+  wo es etwas anderes sagt, was dort gelesen wurde. Darüber steht, ob die Beträge die Gesamtmiete des Vertrags ergeben
+  und sonst, wie viel fehlt. „Im Mietvertrag speichern“ ändert den Vertrag; Einheit, Mieter und spätere Miethöhen
+  stehen dort. Fehlt der Vertrag noch, sind es die Vorschläge für sein Formular. Über den Feldern des Dokuments steht,
+  zu welchem Vertrag es gehört oder dass der noch fehlt (siehe Mietverträge).
 - **Kontobewegungen:** was auf das Dokument gezahlt wurde, mit Summe. Weicht sie vom Betrag des Dokuments ab, steht
   der daneben: Eine Jahresrechnung nennt meist nur den Rest, die Abschläge kommen dazu. Bei einem Mietvertrag
   stehen die gebuchten Mieten seines Mietverhältnisses schon da, und „Ansehen und buchen“ führt zu den offenen

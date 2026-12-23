@@ -21,9 +21,9 @@ from uimmo.web.pages_documents import PRICE_FIELDS
 BILL_FIELDS = (*PRICE_FIELDS, 'LaborCents')
 ONLY_FOR = {**dict.fromkeys(PRICE_FIELDS, PRICED_TYPES), 'LaborCents': BILL_TYPES}
 
-CONTRACT = ('Mietvertrag\nzwischen Marta Eigner - Vermieter - und Ida Brandt - Mieter -\nMietbeginn: 01.11.2021\n'
+CONTRACT = ('Mietvertrag\nzwischen Marta Eigner - Vermieter - und Ida Brandt - Mieter -\nMietbeginn: 01.04.2022\n'
             'Vermietet wird die Wohnung EG rechts, verwaltet von der Hausverwaltung Beispiel GmbH, Marktplatz 9.\n'
-            'Kaltmiete 1.000,00 EUR\nBetriebskostenvorauszahlung 300,00 EUR\nGesamtmiete 1.300,00 EUR\n'
+            'Kaltmiete 940,00 EUR\nBetriebskostenvorauszahlung 300,00 EUR\nGesamtmiete 1.240,00 EUR\n'
             'Schönheitsreparaturen und Instandhaltung trägt der Mieter. Lohnkosten 80,00 EUR je Stunde.\n')
 INVOICE = ('Malerbetrieb Pinsel GmbH\nRechnung Nr. 2025-044\nRechnungsdatum: 14.03.2025\nReparatur Treppenhaus\n'
            'Lohnkosten 300,00 EUR\nRechnungsbetrag 476,00 EUR\n')
@@ -81,9 +81,9 @@ def test_the_ground_floor_is_no_company(writer, site):
 
 
 def test_the_name_of_the_upload_describes_a_document_the_reading_knows_less_about(writer, site):
-    _read(site.a, '20211031 Mietvertrag Maier, Schulz.pdf', CONTRACT)
-    assert rows(site.a, 'SELECT Description, DocumentDate FROM Documents') == [('Mietvertrag Maier, Schulz', '2021-10-31')]
-    assert value(site.a, 'SELECT FileName FROM Documents') == '20211031 - ohne Zuordnung - Mietvertrag Maier, Schulz - 1.pdf'
+    _read(site.a, '20220318 Mietvertrag Maier, Schulz.pdf', CONTRACT)
+    assert rows(site.a, 'SELECT Description, DocumentDate FROM Documents') == [('Mietvertrag Maier, Schulz', '2022-03-18')]
+    assert value(site.a, 'SELECT FileName FROM Documents') == '20220318 - ohne Zuordnung - Mietvertrag Maier, Schulz - 1.pdf'
 
 
 def test_the_form_of_a_contract_hides_what_only_a_bill_has(writer, site):
@@ -107,7 +107,7 @@ def test_saving_a_contract_neither_checks_nor_changes_the_fields_of_a_bill(write
     document = _read(site.a, 'scan.pdf', INVOICE)
     before = rows(site.a, f"SELECT {', '.join(BILL_FIELDS)} FROM Documents")
     response = writer.post('/documents/save', {
-        'id': document, 'DocumentTypes': ['lease'], 'DocumentDate': '2021-10-31',
+        'id': document, 'DocumentTypes': ['lease'], 'DocumentDate': '2022-03-18',
         'Description': 'Mietvertrag Brandt', 'AmountCents': 'viel', 'CounterpartyIBAN': 'DE00 keine IBAN',
         'LaborCents': '-1', 'CostTypeID': '99999', 'CostBearer': 'niemand', 'InvoiceNumber': 'x' * 500})
     assert response.status == 303
@@ -128,10 +128,10 @@ def test_saving_a_bill_checks_them_as_before(writer, site):
 
 def test_a_contract_can_be_made_a_bill_and_then_takes_the_fields(writer, site):
     document = _read(site.a, 'scan.pdf', CONTRACT)
-    response = writer.post('/documents/save', {'id': document, 'DocumentTypes': ['invoice'], 'DocumentDate': '2021-10-31',
-                                              'AmountCents': '1.300,00'})
+    response = writer.post('/documents/save', {'id': document, 'DocumentTypes': ['invoice'], 'DocumentDate': '2022-03-18',
+                                              'AmountCents': '1.240,00'})
     assert response.status == 303
-    assert value(site.a, 'SELECT AmountCents FROM Documents') == 130000
+    assert value(site.a, 'SELECT AmountCents FROM Documents') == 124000
     page = writer.get(f'/documents?id={document}&year=all').text
     assert ' hidden' not in _row(page, 'AmountCents')
 

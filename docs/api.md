@@ -27,4 +27,5 @@ Fehler kommen als `{"error": "Satz für den Nutzer"}` mit passendem Status (400,
 | `GET /file/document?id=1` | Die Datei; `&dl=1` als Download |
 | `GET /file/picture?id=1&size=s` | Bild oder Vorschau (`s`, `m`) |
 
-Beträge sind Cent als Ganzzahl (`AmountCents`), Daten `JJJJ-MM-TT`.
+Beträge sind Cent als Ganzzahl (`AmountCents`), Daten `JJJJ-MM-TT`. Bei einem Mietvertrag und bei Unterlagen sind
+`AmountCents` und `CostTypeID` leer (`null`): Diese Typen haben keinen Betrag.

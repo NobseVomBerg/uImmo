@@ -30,7 +30,7 @@ from .contract import (file_only, finish_lease, is_contract, lease_documents, le
 from .payments import (Payee, attach, booked_as, contracts_of, documents_for, matching_transactions, movements_for, pay_in_cash,
                        payment, payments_of, rents_of)
 
-__all__ = ['read_document', 'read_new', 'model_settings', 'reading_of', 'statement_of',
+__all__ = ['read_document', 'read_new', 'model_settings', 'reading_of', 'shown_reading', 'statement_of',
            'is_contract', 'lease_of', 'lease_documents', 'lease_draft', 'leases_of', 'needs_lease', 'finish_lease',
            'file_only', 'Payee', 'attach', 'booked_as', 'contracts_of', 'documents_for', 'matching_transactions', 'movements_for', 'pay_in_cash',
            'payment', 'payments_of', 'rents_of']
@@ -46,6 +46,8 @@ _COLUMNS = {'date': 'DocumentDate', 'amount': 'AmountCents', 'invoice_number': '
 DECLARED = 'beim Hochladen so angegeben'
 #: what only a bill has; read from any other kind of document it is a number that means something else
 _BILL_ONLY = ('amount', 'cost_type_id', 'labor')
+#: what the rules for bills may find in a tenancy agreement and ``lease`` knows better
+_OF_LEASE = ('invoice_number', 'counterparty_name', 'counterparty_iban', 'period_from', 'period_to')
 _EMPTY = {'AmountCents': None, 'InvoiceNumber': '', 'CounterpartyName': '', 'CounterpartyIBAN': '',
           'ContactID': None, 'PropertyID': None, 'CostTypeID': None, 'PeriodFrom': None, 'PeriodTo': None,
           'LaborCents': 0}
@@ -61,6 +63,21 @@ def reading_of(doc) -> dict:
         return json.loads(doc['Reading']) if doc['Reading'] else {}
     except ValueError:
         return {}
+
+
+def shown_reading(doc) -> dict:
+    """The reading of a document without what its types do not have: a tenancy agreement was read as a bill once, and its
+    deposit is no amount to pay. What a contract does say is read anew each time (``lease_of``); of the stored reading only
+    what a model found adds to it."""
+    reading, types = reading_of(doc), set((doc['DocumentTypes'] or '').split(','))
+    if not reading or PRICED_TYPES & types:
+        return reading
+    of_lease = _OF_LEASE if is_contract(doc) else ()
+    return {**reading,
+            'fields': {name: found for name, found in reading.get('fields', {}).items()
+                       if name not in _BILL_ONLY and (name not in of_lease or found.get('source') == 'model')},
+            # an early version spoke of a "Beleg" in them
+            'notes': [note for note in reading.get('notes', []) if note.replace('Belegs', 'Dokuments') not in rules.AMOUNT_NOTES]}
 
 
 def statement_of(db, doc):
@@ -206,7 +223,7 @@ def _as_lease(reading, content: str, ctx) -> list:
     found = lease.read(content, ctx)
     for name in _BILL_ONLY:
         reading.fields.pop(name, None)
-    for name in ('invoice_number', 'counterparty_name', 'counterparty_iban', 'contact_id', 'period_from', 'period_to'):
+    for name in (*_OF_LEASE, 'contact_id'):
         if reading.fields.get(name, {}).get('source') != 'model':
             reading.fields.pop(name, None)
     day, line = lease.signing_day(content)

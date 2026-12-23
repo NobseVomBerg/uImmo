@@ -29,7 +29,7 @@ def _pick(row, keys) -> dict:
 
 def _document(row) -> dict:
     """``Group``: 'bill', 'standing' or 'file', what its types make of a document (``choices.DOCUMENT_GROUPS``)."""
-    return {**_pick(row, DOC_KEYS), 'Group': document_group(row['DocumentTypes'])}
+    return {**_pick(files.as_typed(row), DOC_KEYS), 'Group': document_group(row['DocumentTypes'])}
 
 
 @route('GET', '/api/v1/session', client=False)
