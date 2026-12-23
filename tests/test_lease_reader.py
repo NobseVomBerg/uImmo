@@ -285,5 +285,48 @@ def test_very_long_and_strange_texts_do_not_stop_the_reader(stock):
 
 def test_the_reading_can_be_shown_as_a_dict(stock):
     data = read(stock, TABLE).as_dict()
-    assert set(data) == {'fields', 'notes', 'sums_ok', 'tenant_text', 'total_cents'}
+    assert set(data) == {'fields', 'notes', 'people', 'sums_ok', 'tenant_text', 'total_cents'}
     assert data['total_cents'] == 106500
+
+
+# ── who the tenants are, for those who are no contact yet ────────────────────
+
+@pytest.mark.parametrize('named, people', [
+    ('Frau Lena Vogt und Herr Max Reiter, Lindenweg 3, 54323 Altbach', [('Frau', 'Lena', 'Vogt'), ('Herr', 'Max', 'Reiter')]),
+    ('Herrn Max Reiter, geb. 01.02.1990, und Lena Vogt, geboren am 03.04.1991, beide wohnhaft Lindenweg 3',
+     [('Herr', 'Max', 'Reiter'), ('', 'Lena', 'Vogt')]),
+    ('den Eheleuten Anke und Paul Riedel', [('', 'Anke', 'Riedel'), ('', 'Paul', 'Riedel')]),
+    ('Svenja Albrecht & Jörg Albrecht', [('', 'Svenja', 'Albrecht'), ('', 'Jörg', 'Albrecht')]),
+    ('Frau Dr. Cäcilie van der Berg-Müller', [('Frau', 'Dr. Cäcilie', 'van der Berg-Müller')]),
+    ('Anna Maria Vogel', [('', 'Anna Maria', 'Vogel')]),
+    ('LENA VOGT', [('', 'Lena', 'Vogt')]),
+    ('Familie Yılmaz, Neuer Weg 2', [('Familie', '', 'Yılmaz')]),
+    ('Müller & Söhne GmbH, vertreten durch Karl Müller, Marktplatz 3', [('Firma', '', 'Müller & Söhne GmbH')]),
+    ('Blumen Winter e.K.', [('Firma', '', 'Blumen Winter e.K.')]),
+    ('1. Max Reiter, geb. 01.02.1990 2. Lena Vogt', [('', 'Max', 'Reiter'), ('', 'Lena', 'Vogt')]),
+])
+def test_the_names_of_the_tenants_are_taken_apart(named, people):
+    assert [(p['Salutation'], p['FirstName'], p['LastName']) for p in lease.people_in(named)] == people
+
+
+@pytest.mark.parametrize('named', [
+    '', 'Lindenweg 3, 54323 Altbach', 'Lena Vogt Neuer Weg 2 54323 Altbach', '~~ ,.- 79o,oo', 'siehe Anlage', 'der Unterzeichner',
+    'Mustermann, Max', 'Vogt', 'Am Mühlrad', 'die unterzeichnenden Personen dieses Vertrags sowie deren Kinder'])
+def test_what_is_no_clear_name_is_left_to_the_user(named):
+    assert lease.people_in(named) == []
+
+
+def test_the_reading_names_everybody_the_contract_names(stock):
+    found = read(stock, TABLE.replace('Frau Ida Brandt, geb.', 'Frau Ida Brandt und Herrn Carl Neumann, geb.'))
+    assert [(p['FirstName'], p['LastName']) for p in found.people] == [('Ida', 'Brandt'), ('Carl', 'Neumann')]
+
+
+@pytest.mark.parametrize('end, day', [
+    ('Beispielstadt, den 12.12.2023\n(Vermieter)  (Mieter)', '2023-12-12'),
+    ('Ort, Datum: Beispielstadt, 12.12.2023', '2023-12-12'),
+    ('Beispielstadt, 12.12.2023        Altbach, 14.12.2023', '2023-12-12'),
+    ('Übergabe der Wohnung am 28.12.2023.', None),
+    ('Ida Brandt, 03.04.1988', None),
+    ('', None)])
+def test_the_day_a_contract_was_signed(end, day):
+    assert lease.signing_day(TABLE + end)[0] == day

@@ -40,6 +40,7 @@ class Field:
     short: bool = False
     empty_label: str = '–'          # label of the empty option of a select; None for no empty option
     only_for: tuple = None          # (name of a select of the form, value): the row shows only while that is chosen
+    sub: bool = False               # belongs to the field above it: its label is indented
 
 
 def parse(fields: list, req, prefix: str = '') -> tuple:
@@ -163,15 +164,17 @@ def control(field: Field, value, prefix: str = '', error: bool = False) -> Safe:
                autocomplete='off')
 
 
-def render(fields: list, values: dict, errors: dict = None, prefix: str = '') -> Safe:
-    """The fields as rows of a form table (label left, input right, error and help below)."""
-    errors = errors or {}
+def render(fields: list, values: dict, errors: dict = None, prefix: str = '', below: dict = None) -> Safe:
+    """The fields as rows of a form table (label left, input right, error and help below). ``below``:
+    what else to say under a field, by its name."""
+    errors, below = errors or {}, below or {}
     rows = []
     for field in fields:
         value = values.get(field.name) if values else None
         cell = [control(field, value, prefix, field.name in errors)]
         if field.name in errors:
             cell.append(tag('span', errors[field.name], cls='fieldError'))
+        cell.append(below.get(field.name))
         if field.help:
             cell.append(tag('small', t(field.help)))
         label = t(field.label) + (' *' if field.required else '')
@@ -180,7 +183,8 @@ def render(fields: list, values: dict, errors: dict = None, prefix: str = '') ->
             # the script shows and hides the row when the select changes; the server never trusts that
             only = f'{prefix}{field.only_for[0]}={field.only_for[1]}'
             hidden = str((values or {}).get(field.only_for[0]) or '') != field.only_for[1]
-        rows.append(tag('tr', tag('td', label), tag('td', cell), data_only_for=only, hidden=hidden))
+        rows.append(tag('tr', tag('td', label), tag('td', cell), data_only_for=only, hidden=hidden,
+                        cls='sub' if field.sub else None))
     return tag('table', rows, cls='form-table')
 
 

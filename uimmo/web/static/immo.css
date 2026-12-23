@@ -61,6 +61,9 @@ small, .hint			{ opacity: .8; font-size: .9em; }
 .appName strong			{ color: var(--head); }
 .menuRight				{ display: flex; align-items: center; gap: 12px; flex: none; }
 .menuRight select		{ max-width: 15em; }
+@media (max-width: 1400px) {
+	.menu2 select		{ max-width: 12em; }
+}
 @media (max-width: 1250px) {
 	.menu1				{ font-size: 1em; gap: 8px; }
 	.menuLinks, .menuRight	{ gap: 9px; }
@@ -92,6 +95,8 @@ a.pill					{ display: inline-block; padding: 1px 7px; border: 1px solid var(--bo
 	.gridRightCol		{ max-height: none; }
 }
 .rectRounded			{ padding: 10px; border-radius: 5px; background: var(--panel); }
+.rectRounded.attention	{ border-left: 5px solid #d98200; }
+.gridLeftCol > .rectRounded	{ margin-bottom: 10px; }
 .rowWithObjects			{ display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 
 /* Lists */
@@ -115,6 +120,7 @@ tr.sum td				{ font-weight: 700; border-top: 2px solid #888; }
 .form-table tr[hidden]		{ display: none; }
 .form-table td			{ padding: 4px 8px 4px 0; }
 .form-table td:first-child	{ white-space: nowrap; width: 1%; }
+.form-table tr.sub td:first-child	{ padding-left: 16px; }
 .form-table input:not([type=checkbox]):not([type=radio]):not([type=file]), .form-table select, .form-table textarea	{ width: 100%; box-sizing: border-box; }
 .form-table .fieldError	{ display: block; color: #d22; font-size: .9em; }
 .form-table input.short	{ width: 9em !important; }

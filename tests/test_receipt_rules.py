@@ -2,6 +2,8 @@
 # SPDX-FileCopyrightText: 2026 unsix IT Engineering
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Fixed receipt rules: ``rules.read_text`` on invented receipt texts and a small client database."""
+import pytest
+
 from uimmo import banking, contacts, properties
 from uimmo.receipts import rules
 from uimmo.util import fmt_iban, make_iban
@@ -394,3 +396,39 @@ def test_very_long_text_is_cut(db):
     """Only MAX_LINES lines are read: an amount after that is not seen."""
     text = 'Rechnung\n' + 'x\n' * rules.MAX_LINES + 'Gesamtbetrag 10,00 EUR\n'
     assert 'amount' not in read(db, text).fields
+
+
+# ── a paper about a lease is not the lease ───────────────────────────────────
+
+TENANCY = 'Wohnraummietvertrag\nzwischen Jana Sommer und Ida Brandt\n§ 1 Mieträume\n§ 2 Kündigung\nAnlage: Übergabeprotokoll\n'
+
+
+@pytest.mark.parametrize('text, kind', [
+    (TENANCY, 'lease'),
+    ('Untermietvertrag\nzwischen Ida Brandt und Carl Neumann', 'lease'),
+    ('Hausverwaltung Kranich GmbH, Marktplatz 9\nMietvertrag Nr. 12\nMieter: Ida Brandt', 'lease'),
+    ('Wohnungsübergabeprotokoll\nzum Mietvertrag vom 12.12.2023\nMieter: Ida Brandt', 'handover'),
+    ('Ida Brandt\nKündigung des Mietvertrags\nhiermit kündige ich zum 31.03.2026.', 'letter'),
+    ('Mieterhöhung nach § 558 BGB\nMietvertrag vom 12.12.2023', 'letter'),
+    ('Hausverwaltung Kranich GmbH\nIhr Mietvertrag Wohnung 5\nSehr geehrte Frau Brandt,\nanbei erhalten Sie die Hausordnung.', 'letter'),
+    ('Messdienst Tropf GmbH\nRechnung Nr. 4711\nGerätemietvertrag 7788, Wasserzähler\nVerbrauchserfassung\nGesamtbetrag 89,00 EUR', 'water'),
+    ('Handwerker Muster\nRechnung Nr. 4712\nlaut Mietvertrag § 8\nGesamtbetrag 89,00 EUR', 'invoice'),
+])
+def test_what_stands_first_says_whether_a_paper_is_the_lease_itself(db, text, kind):
+    """A contract leads to the form of a new lease. A notice, a protocol or a bill that names one must not."""
+    assert read(db, text).get('document_type') == kind
+
+
+@pytest.mark.parametrize('name, kind', [
+    ('20251015 Mietvertrag Lindner.pdf', 'lease'), ('Wohnraummietvertrag_EG.PDF', 'lease'), ('mietvertrag.jpg', 'lease'),
+    ('Kündigung Mietvertrag Lindner.pdf', ''), ('Übergabeprotokoll zum Mietvertrag.pdf', ''), ('scan0001.pdf', ''),
+    ('Rechnung 4711.pdf', ''), ('', '')])
+def test_the_name_of_a_file_tells_a_contract(name, kind):
+    assert rules.kind_in_name(name) == kind
+
+
+def test_a_birthday_is_not_the_day_of_a_paper(db):
+    text = 'Mietvertrag\nFrau Ida Brandt, geb. 03.04.1988, Lindenweg 3\nHerr Carl Neumann, geboren am 05.06.1987\n'
+    assert read(db, text).get('date') is None
+    assert read(db, text + 'Beispielstadt, 12.12.2023').get('date') == '2023-12-12'
+    assert read(db, 'Gebäudeversicherung Muster AG\nGebühr vom 03.04.2025').get('date') == '2025-04-03'

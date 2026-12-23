@@ -5,6 +5,9 @@
 
 Also home of the routes both documents and pictures share: serving a stored file and linking
 or unlinking it.
+
+A tenancy agreement is more than a paper: uploading or saving one leads on to the form of its lease, and until
+that is there the document counts as unfinished here, however carefully its own form was filled in.
 """
 import datetime
 import os
@@ -14,20 +17,23 @@ from ..billing import settlement
 from ..choices import BASE_TYPES, COST_BEARERS, DOCUMENT_STATUS, DOCUMENT_TYPES
 from ..errors import NotFound, ValidationError
 from ..i18n import t
+from ..receipts.contract import WAITING
 from ..util import fmt_date, fmt_iban, matching
 from . import blocks, forms, layout
 from .html import Safe, join, tag
 from .http import MAX_UPLOAD_BYTES, Request, download, json, redirect, route
 
-STATUS_FILTER = {'': 'alle', 'new': 'neu', 'read': 'gelesen', 'confirmed': 'bestätigt', 'unbooked': 'ohne Kontobewegung'}
+STATUS_FILTER = {'': 'alle', 'new': 'neu', 'read': 'gelesen', 'waiting': 'Vertrag fehlt', 'confirmed': 'bestätigt',
+                 'unbooked': 'ohne Kontobewegung'}
 ICONS = {'.pdf': '📄', '.png': '🖼', '.jpg': '🖼', '.jpeg': '🖼', '.gif': '🖼', '.webp': '🖼', '.xls': '📊',
          '.xlsx': '📊', '.ods': '📊', '.csv': '📊', '.doc': '📝', '.docx': '📝', '.odt': '📝', '.txt': '📝', '.zip': '📦'}
 READING_LABELS = {'document_type': 'Art', 'date': 'Datum', 'amount': 'Betrag', 'invoice_number': 'Nummer',
                   'counterparty_name': 'Aussteller', 'counterparty_iban': 'IBAN', 'contact_id': 'Kontakt',
                   'property_id': 'Objekt', 'cost_type_id': 'Kostenart', 'period_from': 'Zeitraum von',
                   'period_to': 'Zeitraum bis', 'labor': 'Lohnanteil'}
-SOURCES = {'rule': 'Regel', 'model': 'Modell', 'context': 'Bestand'}
+SOURCES = {'rule': 'Regel', 'model': 'Modell', 'context': 'Bestand', 'user': 'Angabe'}
 
+FILED = 'Nur abgelegt, ohne Mietvertrag. Unter „Belege“ lässt er sich später noch anlegen.'
 
 #: what only a bill has. On a contract, a plan or a letter these rows are hidden and their columns stay as they are.
 VOUCHER_FIELDS = ('AmountCents', 'InvoiceNumber', 'CounterpartyName', 'CounterpartyIBAN', 'CostTypeID', 'CostBearer',
@@ -76,8 +82,10 @@ def _query(req: Request, any_property: bool = False) -> list:
         where.append('d.BaseType = ?')
         params.append(base)
     if status in ('new', 'read', 'confirmed'):
-        where.append('d.Status = ?')
+        where.append(f'd.Status = ? AND NOT {WAITING}')         # a filter shows what its badge says, see ``_status_badges``
         params.append(status)
+    elif status == 'waiting':
+        where.append(WAITING)
     elif status == 'unbooked':
         where.append("d.BaseType = 'voucher' AND NOT EXISTS (SELECT 1 FROM DocumentLinks l WHERE l.DocumentID = d.ID "
                      "AND l.EntityType = 'Transaction')")
@@ -119,14 +127,18 @@ def _menu2(req: Request) -> Safe:
     type_form = tag('form', keep, tag('select', [tag('option', t('alle Typen'), value='')] + [
         tag('option', label, value=key, selected=key == doc_type) for key, label in DOCUMENT_TYPES.items()],
         name='type', data_autosubmit=True), method='get', action=req.view)
+    shown = {key: label for key, label in STATUS_FILTER.items()
+             if key != 'waiting' or key == status or receipts.lease_documents(req.db)}
     pills = [tag('a', t(label), href=req.url(status=key, id=None), cls='pill active' if key == status else 'pill')
-             for key, label in STATUS_FILTER.items()]
+             for key, label in shown.items()]
     return join([layout.view_toggle(req), type_form, pills, layout.property_select(req), layout.search_box(req)])
 
 
-def _status_badges(doc) -> Safe:
-    colour = {'new': 'gray', 'read': 'orange', 'confirmed': 'green'}[doc['Status']]
-    parts = [layout.badge(t(DOCUMENT_STATUS[doc['Status']]), colour)]
+STATUS_COLOURS = {'new': 'gray', 'read': 'orange', 'confirmed': 'green'}
+
+
+def _status_badges(db, doc) -> Safe:
+    parts = [blocks.contract_badge(db, doc) or layout.badge(t(DOCUMENT_STATUS[doc['Status']]), STATUS_COLOURS[doc['Status']])]
     if doc.get('TransactionCount'):
         parts.append(Safe('🏦'))
     return join(parts)
@@ -136,7 +148,7 @@ def _list(req: Request, rows: list, selected) -> Safe:
     compact = layout.is_compact(req)
     columns = {'Datum': (lambda d: d['DocumentDate'], True), 'Typ': lambda d: blocks.document_types_text(d['DocumentTypes']),
                'Beschreibung': lambda d: d['Description'] or d['OriginalName'], 'Betrag': (lambda d: d['AmountCents'], True),
-               'Status': lambda d: list(DOCUMENT_STATUS).index(d['Status'])}
+               'Status': lambda d: 1.5 if receipts.needs_lease(req.db, d) else list(DOCUMENT_STATUS).index(d['Status'])}
     if not compact:
         columns.update({'Aussteller': lambda d: d['CounterpartyName'], 'Dateiname': lambda d: d['FileName']})
     order = layout.Sorting(req, columns, '-Datum')
@@ -147,7 +159,7 @@ def _list(req: Request, rows: list, selected) -> Safe:
                  blocks.document_types_text(doc['DocumentTypes']), doc['Description'] or doc['OriginalName']]
         if not compact:
             cells += [doc['CounterpartyName'], doc['FileName']]
-        cells += [(money.fmt(doc['AmountCents']), 'num'), _status_badges(doc), layout.edit_icon(req.url(id=doc['ID']))]
+        cells += [(money.fmt(doc['AmountCents']), 'num'), _status_badges(req.db, doc), layout.edit_icon(req.url(id=doc['ID']))]
         lines.append(layout.row(cells, req.url(id=doc['ID']), doc['ID'] == selected))
     headings = ['', 'Datum', 'Typ', 'Beschreibung'] + ([] if compact else ['Aussteller', 'Dateiname']) \
         + [('Betrag', 'num'), 'Status', '']
@@ -274,18 +286,27 @@ def _statement_box(req: Request, doc):
                       title='Wirtschaftsplan: Kostentabelle' if is_budget else 'Abrechnung der Hausverwaltung: Kostentabelle')
 
 
+def _lease_line(req: Request, doc, state: str):
+    """On top of the form: the lease a document belongs to, or that a tenancy agreement still has none."""
+    db = req.db
+    linked = [tag('a', leases.label(db, leases.get(db, lease_id)), href=f'/leases?id={lease_id}')
+              for lease_id in receipts.leases_of(db, doc['ID'])]
+    if linked:
+        return tag('p', t('Gehört zum Mietvertrag'), ' ', join(linked, ', '))
+    if state == 'missing':
+        return tag('p', tag('b', t('Zu diesem Dokument gibt es noch keinen Mietvertrag.')), ' ',
+                   t('Hier stehen nur die Angaben zum Dokument. Mieter und Miete trägst du im nächsten Schritt ein, das '
+                     'Formular ist dann schon ausgefüllt.') if layout.need_write(req) else '', cls='warnColor')
+    if state == 'filed' and layout.need_write(req):
+        return layout.hint([t('Nur abgelegt, ohne Mietvertrag.'), ' ',
+                            tag('a', t('Doch einen Mietvertrag anlegen'), href=f"/leases?new=1&document={doc['ID']}")])
+    return None
+
+
 def _lease_box(req: Request, doc):
-    """What was read from a tenancy agreement, and the way to the lease it belongs to."""
+    """What was read from a tenancy agreement."""
     reading = receipts.lease_of(req.db, doc)
-    if reading is None:
-        return None
-    linked = [link for link in files.links_of(req.db, 'Documents', doc['ID']) if link['EntityType'] == 'Lease']
-    actions = [layout.link_button(f"{t('Zum Mietvertrag')} {link['Label']}", f"/leases?id={link['EntityID']}", 'gray',
-                                  small=True) for link in linked]
-    if not linked and layout.need_write(req):
-        actions.append(layout.link_button('Mietvertrag daraus anlegen', f"/leases?new=1&document={doc['ID']}", small=True))
-    return layout.box(blocks.lease_reading(req, reading), tag('div', actions, cls='rowWithObjects') if actions else None,
-                      title='Mietvertrag: gelesene Angaben')
+    return layout.box(blocks.lease_reading(req, reading), title='Mietvertrag: gelesene Angaben') if reading else None
 
 
 def _matches_box(req: Request, doc) -> Safe:
@@ -314,15 +335,6 @@ def _matches_box(req: Request, doc) -> Safe:
                       title='Passende Kontobewegungen')
 
 
-def _preview(doc) -> Safe:
-    url = f"/file/document?id={doc['ID']}"
-    if doc['MimeType'] == 'application/pdf':
-        return layout.box(tag('iframe', src=url, cls='preview', title=doc['FileName']), title='Vorschau')
-    if doc['MimeType'].startswith('image/'):
-        return layout.box(tag('img', src=url, cls='preview', alt=doc['Description']), title='Vorschau')
-    return Safe('')
-
-
 def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     db = req.db
     rows = _query(req)
@@ -333,7 +345,8 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
         right.append(layout.box(blocks.dropzone('/documents/upload', {'back': '/documents'},
                                                 'Dokumente hierher ziehen oder klicken'),
                                 layout.hint(t('Neue Dokumente werden sofort gelesen. Was die Erkennung findet, steht '
-                                              'danach im Formular und wartet auf Bestätigung.')),
+                                              'danach im Formular und wartet auf Bestätigung. Ein einzelner Mietvertrag '
+                                              'führt gleich zum Formular des Vertrags.')),
                                 title='Neue Dokumente'))
     if doc:
         if values is None:
@@ -341,15 +354,20 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
             values['DocumentTypes'] = doc['DocumentTypes'].split(',')
             values['CounterpartyIBAN'] = fmt_iban(doc['CounterpartyIBAN'])
         back = req.url()
+        state = blocks.contract_state(db, doc)
         buttons = [layout.link_button('Öffnen', f"/file/document?id={doc['ID']}", 'gray', small=True),
                    layout.link_button('Herunterladen', f"/file/document?id={doc['ID']}&dl=1", 'gray', small=True)]
         if layout.need_write(req):
             links = files.describe_links(db, 'Documents', doc['ID'])
             question = t('Dieses Dokument mit seiner Datei löschen?') + (
                 '\n' + t('Es ist verknüpft mit: ') + links if links else '')
-            buttons = [layout.button('Speichern und bestätigen'),
-                       layout.button('Löschen', 'red', formaction='/documents/delete', formnovalidate=True,
-                                     data_confirm=question)] + buttons
+            first = [layout.button('Speichern und bestätigen')]
+            if state == 'missing':
+                first = [layout.button('Speichern und weiter zum Mietvertrag'),
+                         layout.button('Nur ablegen', 'gray', name='next', value='file',
+                                       title=t('Das Dokument behalten, ohne einen Mietvertrag anzulegen'))]
+            buttons = first + [layout.button('Löschen', 'red', formaction='/documents/delete', formnovalidate=True,
+                                             data_confirm=question)] + buttons
         second = []
         if layout.need_write(req):
             second.append(layout.post_button('Neu lesen', '/documents/read', {'id': doc['ID'], 'back': back}, 'blue',
@@ -358,13 +376,13 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                 second.append(layout.post_button('Mit Modell lesen', '/documents/read',
                                                  {'id': doc['ID'], 'model': '1', 'back': back}, 'blue'))
         form = tag('form', forms.hidden(id=doc['ID'], back=back),
-                   tag('h2', doc['FileName']), tag('div', buttons, cls='rowWithObjects'),
+                   tag('h2', doc['FileName']), _lease_line(req, doc, state), tag('div', buttons, cls='rowWithObjects'),
                    tag('div', second, cls='rowWithObjects'),
-                   layout.hint(f"{t('Status')}: {t(DOCUMENT_STATUS[doc['Status']])} · {t('Original')}: {doc['OriginalName']}"),
+                   layout.hint([f"{t('Status')}: ", _status_badges(db, doc), f" · {t('Original')}: {doc['OriginalName']}"]),
                    forms.render(_fields(db), values, errors), method='post', action='/documents/save')
-        right += [layout.box(form), _statement_box(req, doc), _lease_box(req, doc), _matches_box(req, doc),
+        right += [layout.box(form, attention=state == 'missing'), _statement_box(req, doc), _lease_box(req, doc), _matches_box(req, doc),
                   _reading_box(req, doc),
-                  blocks.links(req, 'Documents', doc['ID'], back), _preview(doc)]
+                  blocks.links(req, 'Documents', doc['ID'], back), blocks.preview(doc)]
     new_count = db.val("SELECT COUNT(*) FROM Documents WHERE Status = 'new'")
     extra = layout.post_button(f"{new_count} {t('neue Dokumente lesen')}", '/documents/read-new', {}, 'blue') \
         if new_count and layout.need_write(req) else None
@@ -387,30 +405,65 @@ def _links_from_form(req: Request) -> list:
     return [(link_type, link_id)] if link_type and link_id else []
 
 
+def _on_to_the_lease(req: Request, document_id: int, is_new: bool, as_lease: bool):
+    """Where a single uploaded paper leads if it is a tenancy agreement: to the form of its lease, filled from it, or to
+    the lease it has already. None for every other paper, and for one that was put to something else on purpose
+    (a booking, a statement, an existing lease)."""
+    if req.f('link_type') not in ('', 'Property', 'Contact'):
+        return None
+    doc = req.db.get('Documents', document_id)
+    name = f"„{doc['Description'] or doc['OriginalName']}“"
+    if as_lease and (found := receipts.leases_of(req.db, document_id)):
+        req.flash(f"{name} {t('war schon abgelegt und gehört zu diesem Mietvertrag.')}", 'info')
+        return f'/leases?id={found[0]}'
+    if not as_lease and not receipts.needs_lease(req.db, doc):
+        return None
+    said = t('war schon abgelegt, ein Mietvertrag ist daraus noch nicht angelegt.') if not is_new \
+        else t('ist abgelegt.') if as_lease else t('ist abgelegt und als Mietvertrag erkannt.')
+    req.flash(f"{name} {said} {t('Bitte die Angaben prüfen: Der Vertrag entsteht erst mit dem Speichern.')}", 'info')
+    place = req.f_id('link_id') if req.f('link_type') == 'Property' else None
+    return f'/leases?new=1&document={document_id}' + (f'&property={place}' if place else '')
+
+
+def _upload_text(db, stored: list, known: list, problems: list) -> tuple:
+    """``(text, type)`` of the message after an upload that stays where it was."""
+    parts = [t('1 Dokument abgelegt und gelesen.') if len(stored) == 1
+             else t('{count} Dokumente abgelegt und gelesen.').format(count=len(stored))]
+    if known:
+        parts.append(t('1 war schon vorhanden.') if len(known) == 1
+                     else t('{count} waren schon vorhanden.').format(count=len(known)))
+    waiting = sum(receipts.needs_lease(db, db.get('Documents', document_id)) for document_id in dict.fromkeys(stored + known))
+    if waiting:
+        parts.append(t('1 davon ist ein Mietvertrag, der noch nicht angelegt ist.') if waiting == 1
+                     else t('{count} davon sind Mietverträge, die noch nicht angelegt sind.').format(count=waiting))
+    return ' '.join(parts + problems), 'warn' if problems or waiting else 'success'
+
+
 @route('POST', '/documents/upload', max_body=MAX_UPLOAD_BYTES)
 def upload(req: Request):
-    """Store uploaded documents, link them and read them. Answers JSON for the upload area."""
-    stored, known, problems, last = 0, 0, [], None
+    """Store uploaded documents, link them and read them. Answers JSON for the upload area. ``as``: the area takes
+    every paper for a tenancy agreement."""
+    as_lease = req.f('as') == 'lease'
+    stored, known, problems = [], [], []
     for part in req.files:
         try:
             document_id, is_new = files.store(req.db, 'Documents', part.filename, part.content, _links_from_form(req))
         except ValidationError as error:
             problems.append(f'{part.filename}: {error.message}')
             continue
-        last = document_id
-        if is_new:
-            stored += 1
-            receipts.read_document(req.db, document_id)
-        else:
-            known += 1
+        (stored if is_new else known).append(document_id)
+        doc = req.db.get('Documents', document_id)
+        if is_new or (as_lease and doc['Status'] != 'confirmed' and not receipts.is_contract(doc)):
+            receipts.read_document(req.db, document_id, kind='lease' if as_lease else '')
     if not req.files:
         problems.append(t('Es kam keine Datei an.'))
-    text = f"{stored} {t('Dokumente abgelegt und gelesen')}." + (
-        f" {known} {t('waren schon vorhanden')}." if known else '') + (' ' + ' '.join(problems) if problems else '')
-    req.flash(text, 'warn' if problems else 'success')
-    target = req.back('/documents')
-    if target == '/documents' and last and stored + known == 1:
-        target = f'/documents?id={last}&year=all'
+    single = (stored + known)[0] if len(stored + known) == 1 and not problems else None
+    target = _on_to_the_lease(req, single, bool(stored), as_lease) if single else None
+    if target is None:
+        req.flash(*_upload_text(req.db, stored, known, problems))
+        target = req.back('/documents')
+        if target == '/documents' and len(stored + known) == 1:
+            target = f'/documents?id={(stored + known)[0]}&year=all'
     return json({'redirect': target}) if req.wants_json() else redirect(target)
 
 
@@ -443,6 +496,8 @@ def save(req: Request):
     values['CostBearer'] = values['CostBearer'] or ''
     values['LaborCents'] = values['LaborCents'] or 0
     values['Status'] = 'confirmed'
+    if req.f('next') == 'file' and 'lease' in values['DocumentTypes'].split(','):
+        values['IsFiledOnly'] = 1
     with db.tx():
         db.update('Documents', document_id, values)
         if values['PropertyID'] and not db.one("SELECT 1 FROM DocumentLinks WHERE DocumentID = ? AND EntityType = 'Property'",
@@ -452,8 +507,20 @@ def save(req: Request):
             contacts.add_iban(db, values['ContactID'], values['CounterpartyIBAN'])
         files.refresh_name(db, 'Documents', document_id)
         db.log('update', 'Documents', document_id)
-    req.flash(t('Gespeichert und bestätigt.'))
+    if receipts.needs_lease(db, db.get('Documents', document_id)):
+        # the paper is filled in, but nobody pays rent for a paper: on to the lease
+        req.flash(t('Dokument gespeichert. Jetzt fehlt noch der Mietvertrag: bitte die Angaben prüfen und speichern.'), 'info')
+        return redirect(f'/leases?new=1&document={document_id}')
+    req.flash(t(FILED if values.get('IsFiledOnly') else 'Gespeichert und bestätigt.'))
     return redirect(req.back(f'/documents?id={document_id}'))
+
+
+@route('POST', '/documents/file-only')
+def file_only(req: Request):
+    """Keep a tenancy agreement as a paper, without a lease."""
+    receipts.file_only(req.db, req.f_id('document'))
+    req.flash(t(FILED))
+    return redirect(req.back('/documents'))
 
 
 @route('POST', '/documents/delete')

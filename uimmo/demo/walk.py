@@ -145,19 +145,11 @@ class Walk(Steps):
         self.log('Eigentümer eingetragen')
 
     def contract(self, key: str, page):
-        """Drop the written contract of a lease on the page of its unit and open the form the app
+        """Drop the written contract of a lease on the page of its unit: the app goes on to the form it
         fills from it. Counts what was filled in right. Returns the form."""
         lease, extra = world.LEASES[key], world.CONTRACTS[key]
         name, pdf = world.contract(key)
-        zone = next((index for index, (url, _) in enumerate(page.zones) if url == '/documents/upload'), None)
-        if zone is None:
-            raise WalkError('Die Seite der Einheit hat keine Ablagefläche für Dokumente.')
-        page = self.b.drop(page, [(name, pdf, 'application/pdf')], zone)
-        self.stats['forms'] += 1
-        offered = [href for text, href in page.links if text.startswith('Mietvertrag anlegen aus')]
-        if len(offered) != 1:
-            raise WalkError(f'{name}: Die Einheit bietet nicht an, den Mietvertrag aus dem Dokument anzulegen.')
-        form = self.open(offered[0]).form('/leases/save')
+        form = self.upload_contract(key, name, pdf, page.url).form('/leases/save')
         tenants = [self.ids['contact'][t] for t in lease['tenants']]
         expected = {'PropertyID': self.ids['property'][lease['unit']], 'Tenant1': tenants[0],
                     'Tenant2': tenants[1] if len(tenants) > 1 else '', 'StartDate': lease['start'], 'EndDate': '',

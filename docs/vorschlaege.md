@@ -117,14 +117,14 @@ einziges gehört, sonst das einzige Objekt des Bestands.
 
 | Feld | Wie |
 |---|---|
-| Art | Wörter im Kopf: Bescheid, Beitragsrechnung, Nebenkostenabrechnung, Wasser plus Abrechnung, Rechnung … |
-| Datum | Hinter „Rechnungsdatum“, „Belegdatum“, „Datum“; nicht aus Zeilen mit Liefer-, Leistungs- oder Fälligkeitsdatum. Sonst das erste Datum im Kopf, mit Hinweis |
+| Art | Wörter im Kopf: Bescheid, Beitragsrechnung, Nebenkostenabrechnung, Wasser plus Abrechnung, Rechnung … Kündigung, Übergabeprotokoll oder Mieterhöhung nennen einen Mietvertrag, sind aber keiner. Sagt der Text nichts, zählt ein „Mietvertrag“ im Dateinamen. Was auf der Fläche für Mietverträge landet, ist einer |
+| Datum | Hinter „Rechnungsdatum“, „Belegdatum“, „Datum“; nicht aus Zeilen mit Liefer-, Leistungs- oder Fälligkeitsdatum. Sonst das erste Datum im Kopf, mit Hinweis. Nie ein Geburtsdatum |
 | Betrag | Zeilen mit „Rechnungsbetrag“, „Gesamtbetrag“, „Zu zahlen“, „Nachzahlung“, „Jahresbetrag“ … (Rang 1) vor „Summe“, „Betrag“ (Rang 2); nie Netto, Zwischensumme, Abschlag. Innerhalb eines Rangs die letzte Zeile. Ohne Beschriftung der größte Betrag, mit Hinweis |
 | Nummer | Hinter Rechnungsnummer, Belegnummer, Kassenzeichen, Buchungszeichen, Vertragskonto, Kundennummer … Die erste dieser Reihenfolge wird die Belegnummer, alle zusammen stehen als „weitere Nummern“ |
 | Zeitraum | „Abrechnungszeitraum 01.01.2025 – 31.12.2025“ oder „Kalenderjahr 2025“ |
 | Aussteller | Kontakt über eine IBAN im Beleg, sonst über seinen Namen im Kopf oder Fuß, sonst eine Kopfzeile mit Rechtsform („EG“ in Großbuchstaben ist das Erdgeschoss, keine Genossenschaft). Eigene IBANs und Namen zählen nicht |
 | Beschreibung | Typ, Aussteller und Nummer – oder das, was der Name der hochgeladenen Datei sagte, wenn das mehr ist („Mietvertrag Maier, Schulz“ statt „Mietvertrag“); ein erkannter Typ allein ersetzt ihn nie |
-| Objekt | wie bei den Buchungsvorschlägen (`find_mentioned`) |
+| Objekt | wie bei den Buchungsvorschlägen (`find_mentioned`). Nennt der Text keines oder nur das Haus, gilt das Objekt, auf das die Datei gezogen wurde |
 | Kostenart | Bisherige Buchungen des Kontakts: eine Kostenart → diese; mehrere → die, auf die die Stichwörter zeigen. Sonst die Stichwörter allein |
 | Lohnanteil | Zeilen mit „Lohnanteil“, „Lohnkosten“, „Arbeitskosten“ |
 
@@ -169,7 +169,7 @@ was das Formular eines neuen Mietvertrags braucht – als Angebot mit Fundstelle
 
 | Angabe | Wie |
 |---|---|
-| Mieter | Die Stelle, an der der Vertrag seine Mieter nennt: hinter „Mieter:“ oder zwischen den Vermietern und dem Wort „Mieter“. Angeboten werden nur Kontakte, deren Name dort steht; Eigentümer nie. Steht dort ein Name ohne Kontakt, sagt die Seite das |
+| Mieter | Die Stelle, an der der Vertrag seine Mieter nennt: hinter „Mieter:“ oder zwischen den Vermietern und dem Wort „Mieter“. Angeboten werden Kontakte, deren Name dort steht; Eigentümer nie. Wer dort steht und kein Kontakt ist, wird mit Anrede, Vorname und Name gelesen und steht im Formular als neuer Kontakt |
 | Einheit | Wo der Vertrag sagt, was vermietet wird („Mietsache“, „Vermietet wird“), sonst irgendwo (`find_mentioned`). Ein Haus mit mehreren Einheiten bleibt offen. Vorrang hat die Einheit, an der das Dokument hängt |
 | Beginn, Ende | Datum hinter „beginn…“; „Mietzeit: … bis …“, „endet am“, „befristet bis“. Kündigungsfrist, Kündigungsverzicht und Renovierungsbeginn zählen nicht |
 | Kaltmiete, Vorauszahlungen, Sonstiges, Kaution | Der erste Betrag direkt hinter dem Wort, das ihn benennt (höchstens 90 Zeichen, nichts mit „jährlich“ oder „erhöht sich“ dazwischen). „880,- €“ und „210 €“ sind Beträge, „88,00 m²“ und „3 Zimmer“ nicht |
@@ -183,7 +183,15 @@ stehen bei den Betriebskosten, mit Hinweis; bei Staffel- und Indexmiete gilt die
 **Selbstprüfung:** Nennt der Vertrag die Gesamtmiete, müssen die gelesenen Teile sie ergeben. Sonst sagt die
 Seite, welche Summe nicht aufgeht.
 
+Am Dokument selbst ist das Datum der Tag der Unterschrift, der Zeitraum die Mietzeit, der Kontakt der erste Mieter.
 Das Modell liest Mietverträge noch nicht mit.
+
+**Vom Dokument zum Mietvertrag** (`receipts/contract.py`): `lease_draft` füllt das Formular des Vertrags. Vorrang hat,
+was der Nutzer selbst gesagt hat: die Einheit, auf die er die Datei gezogen hat, dann Objekt, Kontakt und Zeitraum
+eines gespeicherten Belegs, dann die Verknüpfungen; erst danach zählt das Gelesene. Wer im Vertrag steht und keinem der
+gewählten Kontakte entspricht, kommt als neuer Mieter dazu; heißt jemand ähnlich wie ein vorhandener Kontakt, sagt die
+Seite das. Gibt es für die Einheit in dieser Zeit schon einen Vertrag, wird er zuerst angeboten. `needs_lease` sagt, ob
+ein Mietvertrag noch auf seinen Vertrag wartet; `finish_lease` und `file_only` beenden das.
 
 ### Das Modell
 

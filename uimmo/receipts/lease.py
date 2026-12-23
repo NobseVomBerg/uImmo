@@ -58,6 +58,18 @@ _STEPPED = re.compile(r'staffelmiete|staffelmietvereinbarung|indexmiete')
 _TENANT = re.compile(_WORD + r'(?:haupt)?mieter(?:\(?/?-?in(?:nen)?\)?|n)?' + _END)
 _LANDLORD = re.compile(r'vermieter(?:\(?/?-?in(?:nen)?\)?|n)?' + _END)
 _NO_NAME = frozenset({'den', 'dem', 'eheleuten', 'genannt', 'nachfolgend', 'sowie', 'geb', 'geboren', 'wohnhaft'})
+_SALUTATIONS = {'herr': 'Herr', 'herrn': 'Herr', 'frau': 'Frau', 'familie': 'Familie', 'firma': 'Firma'}
+_BEFORE_A_NAME = frozenset({'den', 'dem', 'der', 'die', 'an', 'eheleute', 'eheleuten', 'mieter', 'mieterin', 'mietern'})
+_TITLE = re.compile(r'(?:dr|prof|dipl|ing|med|jur|rer|nat|phil)\.(?:-?\w+\.)*', re.IGNORECASE)
+_PARTICLES = frozenset({'von', 'vom', 'van', 'der', 'den', 'dem', 'de', 'zu', 'zum', 'zur', 'ten', 'ter', 'da', 'di', 'del',
+                        'della', 'dos', 'du', 'la', 'le'})
+_COMPANY = re.compile(r'(?<!\w)(?:GmbH|GMBH|mbH|AG|UG|KG|OHG|oHG|GbR|SE|eG|e\.\s?K\.?|e\.\s?V\.?|e\.\s?Kfm\.|e\.\s?Kfr\.)(?!\w)')
+_AFTER_A_NAME = re.compile(r',|\(|\b(?:geb|geboren|wohnhaft|bisher|derzeit|vertreten|beide)\b', re.IGNORECASE)
+_NEXT_NAME = re.compile(r'\s+(?:und|sowie)\s+|\s*[&;]\s*|(?<![\w.])\d\.\s+(?=[^\W\d_])')
+_NO_PERSON = re.compile(r'^(?:am|an|auf|bei|im|in|unter)$|(?:stra(?:ß|ss)e|str\.?|weg|platz|gasse|allee)$', re.IGNORECASE)
+# "Beispielstadt, den 12.12.2023"; without "den" only one word may stand before the day, or it is a name with a birthday
+_SIGNED = re.compile(r'^(?:ort,?\s*datum\s*:?\s*)?(?:[^\W\d_][^\d,:]{1,40}?(?:,\s*(?:den|am)\s+|\s+den\s+)|'
+                     r'[^\W\d_][^\W\d_.-]{2,40},\s*)(?=\d)', re.IGNORECASE)
 _BLOCK_END = re.compile(r'§|\n\s*\d+\.\s|wird folgende|schlie(?:ß|ss)en|vermieter|mietsache|mietobjekt')
 _RENTED = re.compile(r'mietsache|mietobjekt|mietgegenstand|mietr(?:ä|ae)ume|vermietet w[ie]rd|wird vermietet|'
                      r'zu wohnzwecken|vermietet (?:die|das|den|folgende)')
@@ -68,6 +80,10 @@ _TERM = re.compile(r'mietzeit|mietdauer|mietverh(?:ä|ae)ltnis|befristet|vertrag
 _PERSONS = re.compile(r'(?:von|mit|durch)\s+(\d{1,2})\s+person|(?:personen(?:zahl)?|anzahl der (?:personen|bewohner))\s*:?\s*'
                       r'(\d{1,2})(?!\d)')
 _REFERENCE = re.compile(r'(?:miet)?vertrags?\s*[-.]?\s*(?:nummer|nr)\.?\s*:?\s*([A-Za-z0-9][A-Za-z0-9/_.-]{2,29})', re.IGNORECASE)
+
+#: notes that no longer hold once the form names the tenants and the unit
+NAMED = 'Als Mieter genannt: '
+CHOOSE_UNIT = 'Welche Einheit vermietet ist, bitte selbst wählen.'
 
 FIELD_LABELS = {'tenants': 'Mieter', 'property_id': 'Einheit', 'reference': 'Vertragsnummer', 'start': 'Mietbeginn',
                 'end': 'Mietende', 'cold_rent': 'Kaltmiete', 'operating_advance': 'Betriebskosten-Vorauszahlung',
@@ -84,6 +100,7 @@ class LeaseReading:
     sums_ok: bool = None            # True: the parts give the whole rent of the contract; None: it states none
     total_cents: int = None         # the whole rent as the contract states it
     tenant_text: str = ''           # the tenants as the contract names them
+    people: list = field(default_factory=list)      # the same taken apart, see people_in; known contacts included
 
     def set(self, name: str, value, quote: str = '') -> None:
         if value not in (None, '', []):
@@ -228,6 +245,73 @@ def _tenant_block(head: str) -> str:
     return ''
 
 
+def _name_of(part: str):
+    """``(salutation, first names, last name)`` of a piece of text that names one person, or None. A single word
+    without a salutation comes back as a first name: its last name may follow ("Anke und Paul Riedel")."""
+    name = _AFTER_A_NAME.split(part)[0]
+    birthday = _DATE.search(name)
+    words = [word.strip('„“”"’‘:;-–—') for word in name[:birthday.start() if birthday else None].split()]
+    while words and fold(words[0]) in _BEFORE_A_NAME:
+        words.pop(0)
+    salutation = _SALUTATIONS.get(fold(words[0]), '') if words else ''
+    if salutation:
+        words.pop(0)
+    titles = []
+    while words and _TITLE.fullmatch(words[0]):
+        titles.append(words.pop(0))
+    # a contract typed in capitals: LENA VON DER HEIDE
+    words = [word.lower() if word.lower() in _PARTICLES and (word.islower() or word.isupper()) else
+             '-'.join(piece.capitalize() for piece in word.split('-')) if word.isupper() and len(word) > 2 else word for word in words]
+    names = [word for word in words if word not in _PARTICLES]
+    if not 1 <= len(names) <= 4 or len(words) > 6 or any(
+            not re.fullmatch(r"[^\W\d_][^\W\d_'’.\-]*(?:['’.\-]+[^\W\d_]+)*\.?", word) or not word[0].isupper()
+            or _NO_PERSON.search(word) for word in names):
+        return None
+    if len(words) == 1:
+        return (salutation, ' '.join(titles), words[0]) if salutation else ('', ' '.join(titles + words), '')
+    at = next((index for index, word in enumerate(words) if word in _PARTICLES), len(words) - 1)
+    return salutation, ' '.join(titles + words[:at]), ' '.join(words[at:])
+
+
+def people_in(text: str) -> list:
+    """The persons a text names, at most three: ``[{'Salutation', 'FirstName', 'LastName'}]``. A company stands in
+    ``LastName`` under the salutation "Firma".
+
+    Only a clear name counts. An address, a birthday or a scrap of a scan is none, and who cannot be made out is
+    left out: a missing contact is seen at once, a wrong one is not."""
+    whole = ' '.join((text or '').split())
+    firm = whole.split(',')[0].strip()
+    if _COMPANY.search(firm):
+        return [{'Salutation': 'Firma', 'FirstName': '', 'LastName': firm}] if len(firm) <= 80 else []
+    out, waiting = [], []
+    for part in _NEXT_NAME.split(whole):
+        found = _name_of(part) if part.strip() else None
+        if found is None:
+            waiting = waiting if not part.strip() else []
+            continue
+        salutation, first, last = found
+        if not last:
+            waiting.append(first)
+            continue
+        out += [{'Salutation': '', 'FirstName': name, 'LastName': last} for name in waiting]
+        out.append({'Salutation': salutation, 'FirstName': first, 'LastName': last})
+        waiting = []
+    return out[:3]
+
+
+def signing_day(text: str) -> tuple:
+    """``(ISO date, line)`` of the place and day above the signatures ("Beispielstadt, den 12.12.2023"), the last
+    ones of the contract, or ``(None, '')``. Every other date in it means something else: a birthday, the start,
+    the handing over of the keys."""
+    for line in reversed(_lines(text or '')):
+        place = _SIGNED.match(line)
+        found = _DATE.match(line, place.end()) if place else None
+        day = parse_date(found.group(0)) if found else None
+        if day:
+            return day, line
+    return None, ''
+
+
 def _tenants(lines: list, ctx, out: LeaseReading) -> None:
     block = _tenant_block('\n'.join(lines[:HEAD_LINES]))
     shown = ' '.join(re.sub(r'^[\s,;:.\-–—()„“"]*(?:genannt\W*)?(?:und\s+)?|[\s,;:\-–—(„“"]*(?:nachfolgend|im folgenden)?'
@@ -235,7 +319,7 @@ def _tenants(lines: list, ctx, out: LeaseReading) -> None:
     if len(tokens(shown)) < 1:
         out.notes.append('Wer mietet, steht nicht an erkennbarer Stelle im Vertrag. Die Mieter bitte selbst wählen.')
         return
-    out.tenant_text = shown
+    out.tenant_text, out.people = shown, people_in(shown)
     words, plain = tokens(block), f' {fold(block)} '
     found = []
     for contact in ctx.contacts:
@@ -251,9 +335,9 @@ def _tenants(lines: list, ctx, out: LeaseReading) -> None:
         out.set('tenants', [contact_id for _, contact_id in sorted(found)][:3], shown)
         known = set().union(*(c['Tokens'] for c in ctx.contacts if c['ID'] in {contact_id for _, contact_id in found}))
         if tokens(shown.split(',')[0]) - known - _NO_NAME:
-            out.notes.append(f'Als Mieter genannt: „{shown}“. Nicht zu jedem Namen gibt es einen Kontakt.')
+            out.notes.append(f'{NAMED}„{shown}“. Nicht zu jedem Namen gibt es einen Kontakt.')
     else:
-        out.notes.append(f'Als Mieter genannt: „{shown}“. Dazu gibt es noch keinen Kontakt.')
+        out.notes.append(f'{NAMED}„{shown}“. Dazu gibt es noch keinen Kontakt.')
 
 
 def _unit(lines: list, ctx, out: LeaseReading) -> None:
@@ -265,8 +349,7 @@ def _unit(lines: list, ctx, out: LeaseReading) -> None:
         if named is None:
             continue
         if any(p.get('ParentID') == named['ID'] for p in ctx.props):
-            out.notes.append(f"Im Vertrag ist das Objekt {named['Abbreviation']} genannt. Welche Einheit vermietet ist, "
-                             'bitte selbst wählen.')
+            out.notes.append(f"Im Vertrag ist das Objekt {named['Abbreviation']} genannt. {CHOOSE_UNIT}")
         else:
             out.set('property_id', named['ID'], f'im Vertrag genannt: {why}')
         return

@@ -1,12 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 unsix IT Engineering
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
-"""Page *Mietverträge*: leases with their tenants, the history of the rent and the tenant account."""
+"""Page *Mietverträge*: leases with their tenants, the history of the rent and the tenant account.
+
+A new lease is typed in or filled from an uploaded tenancy agreement (``receipts.contract``): the paper stands
+beside the form then, and under each field what it says.
+"""
 import datetime
 
 from .. import contacts, files, leases, money, properties, receipts
+from ..choices import SALUTATIONS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
+from ..receipts.contract import COLUMNS
 from ..util import MONTH_NAMES, fmt_date, to_date
 from . import blocks, forms, layout
 from .html import join, tag
@@ -22,13 +28,26 @@ TERM_FIELDS = [
 ]
 
 
+NEW = 'new'                     # the choice of a tenant who is no contact yet; his name stands in the rows below it
+
+
+def _tenant_fields(db) -> list:
+    people = [(NEW, t('neuer Kontakt …'))] + contacts.options(db)
+    fields = []
+    for name, label in (('Tenant1', 'Hauptmieter'), ('Tenant2', 'Weiterer Mieter'), ('Tenant3', 'Weiterer Mieter')):
+        fields += [forms.Field(name, label, 'select', name == 'Tenant1', people),
+                   forms.Field(f'{name}Salutation', 'Anrede', 'select', choices=[(s, s) for s in SALUTATIONS if s]),
+                   forms.Field(f'{name}FirstName', 'Vorname', max_length=80),
+                   forms.Field(f'{name}LastName', 'Name / Firma', max_length=120)]
+        for field in fields[-3:]:
+            field.only_for, field.sub = (name, NEW), True
+    return fields
+
+
 def _fields(db, new: bool) -> list:
-    people = contacts.options(db)
     fields = [
         forms.Field('PropertyID', 'Einheit', 'select', True, properties.options(db, units_only=True)),
-        forms.Field('Tenant1', 'Hauptmieter', 'select', True, people),
-        forms.Field('Tenant2', 'Weiterer Mieter', 'select', choices=people),
-        forms.Field('Tenant3', 'Weiterer Mieter', 'select', choices=people),
+        *_tenant_fields(db),
         forms.Field('IsOwnUse', 'Eigennutzung', 'bool',
                     help='Der Eigentümer nutzt die Einheit selbst. Als Hauptmieter den Eigentümer wählen. Seine '
                          'Personen zählen bei der Umlage mit; sein Anteil bleibt bei ihm, ein Anschreiben gibt es nicht.'),
@@ -41,7 +60,8 @@ def _fields(db, new: bool) -> list:
         forms.Field('Notes', 'Zusatzinfos', 'textarea', max_length=2000),
     ]
     if new:
-        fields[7:7] = [f for f in TERM_FIELDS if f.name != 'ValidFrom']
+        behind = next(index for index, field in enumerate(fields) if field.name == 'EndDate')
+        fields[behind:behind] = [f for f in TERM_FIELDS if f.name != 'ValidFrom']
     return fields
 
 
@@ -122,111 +142,140 @@ def _account_box(req: Request, lease):
                       title=f"{t('Mieterkonto')} {year}")
 
 
-# what the reader of a tenancy agreement calls a value -> the field of the form
-READ_FIELDS = {'reference': 'Reference', 'start': 'StartDate', 'end': 'EndDate', 'cold_rent': 'ColdRentCents',
-               'operating_advance': 'OperatingAdvanceCents', 'heating_advance': 'HeatingAdvanceCents',
-               'other': 'OtherCents', 'deposit': 'DepositCents', 'persons': 'Persons'}
+# ── a lease from an uploaded contract ────────────────────────────────────────
 
-
-def _unit_of(db, doc):
-    """The unit a document belongs to: the one it is linked to, else its own property - if that is
-    a unit and not a house with units. None when the document names no single unit."""
-    linked = [r['EntityID'] for r in db.q("SELECT EntityID FROM DocumentLinks WHERE DocumentID = ? AND "
-                                          "EntityType = 'Property' ORDER BY EntityID", (doc['ID'],))]
-    units = [p for p in dict.fromkeys(linked + [doc['PropertyID']]) if p and not properties.has_units(db, p)]
-    return units[0] if len(units) == 1 else None
-
-
-def _read_values(db, doc, reading) -> dict:
-    """The values a tenancy agreement puts into the form of a new lease."""
-    values = {'PropertyID': _unit_of(db, doc)}
-    if reading is None:
-        return values
-    values.update({field: reading.get(name) for name, field in READ_FIELDS.items() if name in reading.fields})
-    for position, contact_id in enumerate(reading.get('tenants', [])[:3], 1):
-        values[f'Tenant{position}'] = contact_id
-    if not values['PropertyID']:
-        values['PropertyID'] = reading.get('property_id')
+def _drafted(draft) -> dict:
+    """The values of a ``receipts.contract.Draft`` as the form has them."""
+    values = dict(draft.values)
+    for place, tenant in enumerate(draft.tenants, 1):
+        if isinstance(tenant, dict):
+            values.update({f'Tenant{place}': NEW, **{f'Tenant{place}{name}': value for name, value in tenant.items()}})
+        else:
+            values[f'Tenant{place}'] = tenant
     return values
 
 
-def _document_box(req: Request, doc, reading):
-    """Above the form of a new lease: which document fills it, and with what."""
+def _read_below(db, reading, values: dict) -> dict:
+    """What stands under the fields of the form: the words of the contract, and what was read in them where
+    the form says something else - because the user knew better, or because one of the two is wrong."""
+    below = {}
+    if reading.tenant_text:
+        below['Tenant1'] = tag('span', f"{t('Im Vertrag als Mieter genannt')}: „{reading.tenant_text}“", cls='quote')
+    for name, column in COLUMNS.items():
+        found = reading.fields.get(name)
+        if not found:
+            continue
+        quote = found['quote'] if name == 'property_id' else f"„{found['quote']}“"
+        if values.get(column) != found['value']:
+            said = f"{t('Im Vertrag gelesen')}: {blocks.read_value(db, name, found['value'])}"
+            below[column] = tag('span', tag('span', said, cls='warnColor'), ' – ', quote, cls='quote')
+        else:
+            below[column] = tag('span', quote, cls='quote')
+    return below
+
+
+def _head_from_document(doc, draft, linked: list, db) -> list:
+    """Above the form that a document fills: what it is filled from, and what the reader left to the user."""
     name = doc['Description'] or doc['OriginalName']
-    parts = [layout.hint(t('Das Formular ist aus diesem Dokument vorbelegt. Bitte jede Angabe prüfen: Gespeichert wird '
-                           'nur, was im Formular steht. Beim Speichern wird das Dokument mit dem Vertrag verknüpft.'))]
-    if reading is not None:
-        parts += blocks.lease_reading(req, reading)
-    links = [layout.link_button('Dokument öffnen', f"/file/document?id={doc['ID']}", 'gray', small=True),
-             layout.link_button('Zum Beleg', f"/documents?id={doc['ID']}&year=all", 'gray', small=True),
-             layout.link_button('Ohne Dokument anlegen', '/leases?new=1', 'gray', small=True)]
-    if reading is not None and reading.tenant_text and 'tenants' not in reading.fields and layout.need_write(req):
-        links.insert(2, layout.link_button('Kontakt anlegen', '/contacts?new=1', small=True))
-    return layout.box(parts, tag('div', links, cls='rowWithObjects'), title=f"{t('Vorbelegt aus')} „{name}“")
+    if draft.tenants or set(draft.values) - {'PropertyID'}:
+        parts = [layout.hint(f"{t('Vorbelegt aus')} „{name}“. "
+                             + t('Bitte jede Angabe prüfen: Der Mietvertrag entsteht erst mit dem Speichern.'))]
+    else:
+        parts = [layout.hint(f"{t('Zum Dokument')} „{name}“. {t('Der Mietvertrag entsteht erst mit dem Speichern.')}")]
+    for lease in linked:
+        parts.insert(0, tag('p', t('Dieses Dokument gehört schon zum Mietvertrag'), ' ',
+                            tag('a', leases.label(db, lease), href=f"/leases?id={lease['ID']}"), '. ',
+                            t('Beim Speichern entsteht ein weiterer.'), cls='warnColor'))
+    new = [contacts.display_name({'Company': '', **tenant}) for tenant in draft.tenants if isinstance(tenant, dict)]
+    if new:
+        parts.append(layout.hint(f"{t('Noch kein Kontakt')}: {' / '.join(new)}. "
+                                 + t('Wird mit dem Mietvertrag angelegt, so wie es im Formular steht.')))
+    return parts + (blocks.reading_notes(draft.notes, draft.reading) if draft.reading else [])
 
 
-def _open_documents_box(req: Request):
-    """On the empty form: the uploaded tenancy agreements that belong to no lease yet."""
-    unit = req.q_id('property')
-    scope = properties.scope_ids(req.db, unit) if unit and req.db.get('Properties', unit) else None
-    rows = receipts.lease_documents(req.db, scope)[:8]
-    if not rows:
+def _existing_box(req: Request, doc, draft):
+    """The lease may be there already - typed in before its paper was found. Then the paper is only put to it."""
+    if not draft.leases or not layout.need_write(req):
         return None
-    links = [layout.link_button(doc['Description'] or doc['OriginalName'],
-                                f"/leases?new=1&document={doc['ID']}" + (f'&property={unit}' if scope else ''), small=True)
-             for doc in rows]
-    return layout.box(layout.hint(t('Hochgeladene Mietverträge, zu denen es noch keinen Vertrag gibt. Ein Klick belegt das '
-                                    'Formular mit dem vor, was sich aus dem Dokument lesen ließ.')),
-                      tag('div', links, cls='rowWithObjects'), title='Aus einem Dokument vorbelegen')
+    lines = []
+    for lease in draft.leases:
+        lines.append(layout.row([
+            tag('a', f"{lease['Abbreviation']} – {leases.who(lease)}", href=f"/leases?id={lease['ID']}"),
+            (f"{fmt_date(lease['StartDate'])} – {fmt_date(lease['EndDate']) or t('laufend')}", 'nowrap'),
+            layout.post_button('Zu diesem Vertrag legen', '/leases/attach', {'document': doc['ID'], 'lease': lease['ID']},
+                               'green')]))
+    hint = layout.hint(t('Ist hier jemand neu eingezogen, zuerst dort das Mietende eintragen und dann den neuen Vertrag '
+                         'speichern.')) if draft.values.get('PropertyID') else None
+    return layout.box(layout.table(['Mietvertrag', 'Zeitraum', ''], lines, cls='plainTable'), hint,
+                      title='Gehört das Dokument zu einem vorhandenen Vertrag?', attention=True)
+
+
+def _upload_box(req: Request):
+    """Above the empty form: the contract itself, if there is one, saves the typing."""
+    fields = {'as': 'lease', 'back': '/leases'}
+    unit = req.q_id('property')
+    if unit and req.db.get('Properties', unit) is not None:
+        fields.update(link_type='Property', link_id=unit)
+    return layout.box(blocks.dropzone('/documents/upload', fields, 'Mietvertrag hierher ziehen oder klicken'),
+                      layout.hint(t('uImmo liest ihn und füllt das Formular aus. Ohne Datei einfach unten eintragen.')),
+                      title='Aus einem Mietvertrag')
 
 
 def _page(req: Request, selected=None, values=None, errors=None, status: int = 200, document=None):
     """``document``: the tenancy agreement a new lease is filled from."""
     db = req.db
     lease = leases.get(db, selected) if selected else None
-    doc = None
+    place = req.q_id('property')                # the page of a unit or a house that led here
+    doc, draft = None, None
     if document and not lease:
         doc = db.get('Documents', document)
         if doc is None:
             raise NotFound('document')
         doc = dict(doc)
-    reading = receipts.lease_of(db, doc) if doc else None
+        draft = receipts.lease_draft(db, doc, values['PropertyID'] if values else place)
     if values is None:
         if lease:
             values = dict(lease)
             for position, tenant in enumerate(leases.tenants(db, lease['ID'])[:3], 1):
                 values[f'Tenant{position}'] = tenant['ID']
         else:
-            values = {'PropertyID': None, 'PaymentDay': 3, 'Persons': 1}
-            if doc:
-                values.update({name: value for name, value in _read_values(db, doc, reading).items() if value is not None})
-            wanted = req.q_id('property')
-            if wanted and not (values['PropertyID'] and properties.has_units(db, wanted)):
-                values['PropertyID'] = wanted           # the page of a unit asked for it; a house leaves it to the document
-    buttons = []
+            values = {'PaymentDay': 3, 'Persons': 1, **(_drafted(draft) if draft else {'PropertyID': place})}
+    head, below, buttons = [], {}, []
+    if draft:
+        linked = [leases.get(db, lease_id) for lease_id in receipts.leases_of(db, doc['ID'])]
+        head = _head_from_document(doc, draft, linked, db)
+        below = _read_below(db, draft.reading, values) if draft.reading else {}
+        if linked:
+            draft.leases = []
     if layout.need_write(req):
-        buttons = [layout.button('Speichern')]
+        buttons = [layout.button('Speichern' if lease else 'Mietvertrag speichern')]
         if lease:
             buttons += [layout.button('Löschen', 'red', formaction='/leases/delete', formnovalidate=True,
                                       data_confirm=t('Diesen Mietvertrag wirklich löschen?')),
                         blocks.with_files_checkbox()]
+    if doc:
+        if layout.need_write(req) and receipts.needs_lease(db, doc):
+            buttons.append(blocks.file_only_button(doc['ID'], f'/properties?id={place}' if place else '/leases'))
+        buttons.append(layout.link_button('Zum Beleg', f"/documents?id={doc['ID']}&year=all", 'gray', small=True))
     form = tag('form', forms.hidden(id=lease['ID'] if lease else None, document=doc['ID'] if doc else None),
-               tag('h2', leases.label(db, lease) if lease else t('Neuer Mietvertrag')),
+               tag('h2', leases.label(db, lease) if lease else t('Neuer Mietvertrag')), head,
                tag('div', buttons, cls='rowWithObjects'),
-               forms.render(_fields(db, lease is None), values, errors),
+               forms.render(_fields(db, lease is None), values, errors, below=below),
                method='post', action='/leases/save')
+    left = [blocks.waiting_contracts(req, without=doc['ID'] if doc else None), _list(req, selected)]
     right = [layout.box(form)]
     if doc:
-        right.insert(0, _document_box(req, doc, reading))
+        left.insert(0, blocks.preview(doc))
+        right.insert(0, _existing_box(req, doc, draft))
     elif not lease and layout.need_write(req):
-        right.append(_open_documents_box(req))
+        right.insert(0, _upload_box(req))
     if lease:
         back = f"/leases?id={lease['ID']}"
         right += [_terms_box(req, lease), _account_box(req, lease),
                   blocks.documents(req, 'Lease', lease['ID'], back), blocks.pictures(req, 'Lease', lease['ID'], back)]
     menu2 = join([layout.property_select(req), tag('span', cls='spacer'),
                   layout.link_button('Neuer Mietvertrag', '/leases?new=1', small=True)])
-    return layout.page(req, 'leases', layout.two_columns(_list(req, selected), right), 'Mietverträge', menu2,
+    return layout.page(req, 'leases', layout.two_columns(left, right, even=bool(doc)), 'Mietverträge', menu2,
                        period=True, status=status)
 
 
@@ -236,6 +285,23 @@ def page(req: Request):
     if selected and req.db.get('Leases', selected) is None:
         selected = None
     return _page(req, selected, document=req.q_id('document'))
+
+
+def _chosen_tenants(db, values: dict) -> tuple:
+    """``(contact IDs, names of the new ones)`` of the tenants in the form. Who is new becomes a contact here,
+    inside the transaction that stores the lease: a refused lease leaves nobody behind."""
+    ids, added = [], []
+    for name in ('Tenant1', 'Tenant2', 'Tenant3'):
+        chosen = values[name]
+        if chosen == NEW:
+            try:
+                chosen = contacts.add_named(db, values[f'{name}Salutation'], values[f'{name}FirstName'], values[f'{name}LastName'],
+                                            'IsOwner' if values['IsOwnUse'] else 'IsTenant')
+            except ValidationError as error:
+                raise ValidationError(error.message, f'{name}LastName') from None
+            added.append(contacts.display_name(contacts.get(db, chosen)))
+        ids.append(chosen)
+    return ids, added
 
 
 @route('POST', '/leases/save')
@@ -250,24 +316,38 @@ def save(req: Request):
         row = {name: values[name] for name in ('PropertyID', 'Reference', 'StartDate', 'EndDate', 'Notes', 'IsOwnUse')}
         row['DepositCents'] = values['DepositCents'] or 0
         row['PaymentDay'] = values['PaymentDay'] or 3
-        tenants = [values['Tenant1'], values['Tenant2'], values['Tenant3']]
         try:
             with req.db.tx():
+                tenants, added = _chosen_tenants(req.db, values)
                 saved = leases.save(req.db, lease_id, row, tenants)
                 if lease_id is None:
                     leases.save_term(req.db, saved, None, {
                         'ValidFrom': row['StartDate'], 'Persons': values['Persons'] if values['Persons'] is not None else 1,
                         **{f.name: values[f.name] or 0 for f in TERM_FIELDS if f.kind == 'money'}})
                 if document:
-                    files.add_link(req.db, 'Documents', document, 'Lease', saved, rename=False)
+                    receipts.finish_lease(req.db, document, saved)
         except ValidationError as error:
             errors[{'Tenants': 'Tenant1'}.get(error.field, error.field) or '_'] = error.message
         else:
             files.refresh_names_of(req.db, 'Lease', saved)
-            req.flash(t('Gespeichert.') + (' ' + t('Das Dokument ist mit dem Vertrag verknüpft.') if document else ''))
+            said = [t('Mietvertrag angelegt.') if lease_id is None else t('Gespeichert.')]
+            if document:
+                said.append(t('Das Dokument ist mit dem Vertrag verknüpft.'))
+            if added:
+                said.append(f"{t('Neu unter „Kontakte“')}: {' / '.join(added)}.")
+            req.flash(' '.join(said))
             return redirect(f'/leases?id={saved}')
     req.flash(forms.first_error(errors, fields), 'error')
     return _page(req, lease_id, values, errors, 400, document=document)
+
+
+@route('POST', '/leases/attach')
+def attach(req: Request):
+    """Put an uploaded contract to the lease that is there already."""
+    lease_id = req.f_id('lease')
+    receipts.finish_lease(req.db, req.f_id('document'), lease_id)
+    req.flash(t('Das Dokument ist mit dem Vertrag verknüpft.'))
+    return redirect(f'/leases?id={lease_id}')
 
 
 @route('POST', '/leases/delete')

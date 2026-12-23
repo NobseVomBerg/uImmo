@@ -363,6 +363,24 @@ class Steps:
             self.ids['document'][key] = self.id_in(done)
         return done
 
+    def upload_contract(self, key: str, name: str, data: bytes, page: str = '/leases') -> Page:
+        """Drop a tenancy agreement: the user must end up on the form of its lease, filled from it."""
+        done = self.drop(self.open(page), '/documents/upload', [(name, data, 'application/pdf')])
+        found = re.match(r'/leases\?new=1&document=(\d+)', done.url)
+        if not found:
+            raise WalkError(f'{name}: Der hochgeladene Vertrag führt nicht zum Formular des Mietvertrags, sondern zu {done.url}.')
+        self.ids['document'][key] = int(found.group(1))
+        return done
+
+    def paper_row(self, key: str) -> list:
+        """The line of a document in the list of all papers, as texts."""
+        page = self.open('/documents?year=all&status=&type=&property=&search=')
+        wanted = f"id={self.ids['document'][key]}"
+        found = [row for row, target in zip(self.rows(page), self.targets(page)) if wanted in re.split('[?&]', target)]
+        if len(found) != 1:
+            raise WalkError(f'Das Dokument „{key}“ steht {len(found)}-mal in der Liste der Belege.')
+        return found[0]
+
     def settle(self, key: str, first: str, last: str) -> int:
         """A new statement for an object by the button on its page."""
         house = self.open(f"/properties?id={self.ids['property'][key]}")

@@ -126,6 +126,25 @@ def save(db, contact_id, values: dict, iban_list=None) -> int:
     return contact_id
 
 
+def add_named(db, salutation: str, first_name: str, last_name: str, role: str) -> int:
+    """A new contact from the name alone, as the form of a lease has it for a new tenant. ``role``: one of the
+    flags. The salutation "Firma" makes it a company. Somebody of this name who is there already is to be
+    chosen, not entered a second time."""
+    whole = ' '.join(part for part in (first_name, last_name) if part)
+    if salutation == 'Firma':
+        values = {'ContactType': 'Company', 'Salutation': salutation, 'Company': whole}
+    else:
+        values = {'ContactType': 'Person', 'Salutation': salutation, 'FirstName': first_name, 'LastName': last_name}
+    if not values.get('Company') and not values.get('LastName'):
+        raise ValidationError('Der Name des neuen Kontakts fehlt.', 'LastName')
+    name = fold(display_name({**_EMPTY, **values}))
+    same = next((contact for contact in list_all(db) if fold(display_name(contact)) == name), None)
+    if same:
+        raise ValidationError(f'Den Kontakt „{display_name(same)}“ gibt es schon. Bitte in der Liste wählen; wer nur gleich heißt, '
+                              'wird unter „Kontakte“ angelegt.', 'LastName')
+    return save(db, None, {**values, role: 1})
+
+
 _EMPTY = {'Company': '', 'LastName': '', 'FirstName': ''}
 
 

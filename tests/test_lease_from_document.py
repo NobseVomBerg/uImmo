@@ -69,6 +69,7 @@ def test_the_form_of_a_new_lease_is_filled_from_the_contract(writer, site):
     ids = _stock(site.a)
     page = writer.get(f"/leases?new=1&document={ids['doc']}").text
     assert 'Vorbelegt aus „Mietvertrag Brandt“' in page
+    assert 'Mietvertrag speichern' in page and f'src="/file/document?id={ids["doc"]}#' in page        # the paper beside the form
     expected = {'PropertyID': str(ids['B']), 'Tenant1': str(ids['tenant']), 'Tenant2': '', 'Reference': 'MV-2024-01',
                 'StartDate': '2024-02-01', 'EndDate': '', 'ColdRentCents': '700,00', 'OperatingAdvanceCents': '150,00',
                 'HeatingAdvanceCents': '90,00', 'OtherCents': '', 'DepositCents': '2100,00', 'Persons': '2',
@@ -97,7 +98,7 @@ def test_saving_links_the_document_to_the_lease(writer, site):
     assert rows(site.a, 'SELECT ColdRentCents, OperatingAdvanceCents, HeatingAdvanceCents, Persons FROM LeaseTerms') \
         == [(70000, 15000, 9000, 2)]
     page = writer.get(response.header('Location'))
-    assert flash(page)[0] == 'Gespeichert. Das Dokument ist mit dem Vertrag verknüpft.'
+    assert flash(page)[0] == 'Mietvertrag angelegt. Das Dokument ist mit dem Vertrag verknüpft.'
     assert 'Mietvertrag Brandt' in page.text                      # in the documents of the lease
 
 
@@ -117,7 +118,7 @@ def test_the_pages_that_lead_to_the_filled_form(writer, reader, site):
     assert f"{address}&amp;property={ids['B']}" in writer.get(f"/properties?id={ids['B']}").text       # the flat
     assert f"{address}&amp;property={ids['house']}" in writer.get(f"/properties?id={ids['house']}").text
     assert address not in writer.get(f"/properties?id={ids['A']}").text                                # another flat
-    assert f'{address}"' in writer.get(f"/documents?id={ids['doc']}&year=all").text                    # the document
+    assert 'Speichern und weiter zum Mietvertrag' in writer.get(f"/documents?id={ids['doc']}&year=all").text   # the document
     assert f'{address}"' in writer.get('/leases?new=1').text                                           # the empty form
     for page in (f"/properties?id={ids['B']}", f"/documents?id={ids['doc']}&year=all", '/leases?new=1'):
         assert address not in reader.get(page).text, page
@@ -166,11 +167,12 @@ def test_a_scan_without_text_still_becomes_the_document_of_the_lease(writer, sit
     assert 'keinen lesbaren Text' in writer.get(f"/documents?id={ids['doc']}&year=all").text
 
 
-def test_a_tenant_without_a_contact_leads_to_the_contact_form(writer, site):
+def test_a_tenant_without_a_contact_is_said_and_filled_in_as_a_new_one(writer, site):
     ids = _stock(site.a, CONTRACT.replace('Ida Brandt', 'Carla Neumann'))
     page = writer.get(f"/leases?new=1&document={ids['doc']}").text
-    assert 'Als Mieter genannt: „Frau Carla Neumann, Lindenweg 3, 54323 Altbach“' in page
-    assert 'href="/contacts?new=1"' in page and _field(page, 'Tenant1') == ''
+    assert 'Im Vertrag als Mieter genannt: „Frau Carla Neumann, Lindenweg 3, 54323 Altbach“' in page
+    assert 'Noch kein Kontakt: Neumann, Carla.' in page
+    assert (_field(page, 'Tenant1'), _field(page, 'Tenant1FirstName'), _field(page, 'Tenant1LastName')) == ('new', 'Carla', 'Neumann')
 
 
 def test_another_kind_of_document_fills_nothing_but_can_be_linked(writer, site):

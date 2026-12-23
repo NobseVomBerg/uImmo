@@ -160,8 +160,10 @@ def two_columns(left, right, even: bool = False) -> Safe:
                cls=('grid2Even' if even else 'grid2Cols') + ' gridMain')
 
 
-def box(*children, title: str = '', id: str = None) -> Safe:
-    return tag('div', tag('h2', t(title)) if title else None, children, cls='rectRounded', id=id)
+def box(*children, title: str = '', id: str = None, attention: bool = False) -> Safe:
+    """A box of the page. ``attention``: something is left to do here; its edge says so."""
+    return tag('div', tag('h2', t(title)) if title else None, children,
+               cls='rectRounded attention' if attention else 'rectRounded', id=id)
 
 
 def badge(text: str, colour: str = 'gray') -> Safe:

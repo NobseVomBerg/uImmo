@@ -7,7 +7,7 @@ Each block is the third part of a form column: an upload area, the files that ar
 and small buttons to open, download, edit and unlink them. They work the same for properties,
 contacts and leases - the record is named by its entity type and ID.
 """
-from .. import banking, contacts, files, money, properties
+from .. import banking, contacts, files, money, properties, receipts
 from ..choices import BASE_TYPES, DOCUMENT_TYPES, PICTURE_TYPES
 from ..i18n import t
 from ..receipts.lease import FIELD_LABELS
@@ -32,6 +32,18 @@ def thumb(picture, group: str = None) -> Safe:
     return tag('img', src=picture_url(picture['ID'], 's'), cls='thumb', loading='lazy',
                alt=picture['Description'] or PICTURE_TYPES.get(picture['PictureType'], ''),
                data_lightbox=group, data_full=picture_url(picture['ID']) if group else None)
+
+
+def preview(doc) -> Safe:
+    """A document to look at, if the browser can show it."""
+    url = f"/file/document?id={doc['ID']}"
+    if doc['MimeType'] == 'application/pdf':
+        # the page as wide as the frame and no thumbnails beside it: it is there to be read
+        return layout.box(tag('iframe', src=url + '#navpanes=0&view=FitH', cls='preview', title=doc['FileName']),
+                          title='Vorschau')
+    if doc['MimeType'].startswith('image/'):
+        return layout.box(tag('img', src=url, cls='preview', alt=doc['Description']), title='Vorschau')
+    return Safe('')
 
 
 def document_types_text(codes: str) -> str:
@@ -73,7 +85,7 @@ def documents(req, entity_type: str, entity_id: int, back: str) -> Safe:
                 icon=True, title=t('Verknüpfung lösen'), confirm=t('Die Verknüpfung zu diesem Dokument lösen?')))
         lines.append(layout.row([
             (fmt_date(doc['DocumentDate']), 'nowrap'),
-            document_types_text(doc['DocumentTypes']) + (' ↑' if doc['Inherited'] else ''),
+            [document_types_text(doc['DocumentTypes']) + (' ↑ ' if doc['Inherited'] else ' '), contract_badge(req.db, doc)],
             tag('a', doc['Description'] or doc['OriginalName'], href=f"/file/document?id={doc['ID']}", target='_blank'),
             (join(actions), 'nowrap')]))
     parts = []
@@ -85,34 +97,84 @@ def documents(req, entity_type: str, entity_id: int, back: str) -> Safe:
     return layout.box(parts, title='Dokumente')
 
 
+# ── tenancy agreements ───────────────────────────────────────────────────────
+
+def contract_state(db, doc) -> str:
+    """How far a tenancy agreement is on its way to the lease: 'missing' while its lease is still to be
+    made, 'filed' when it is only kept, '' once it has one - and for every other document."""
+    if receipts.needs_lease(db, doc):
+        return 'missing'
+    return 'filed' if doc['IsFiledOnly'] and receipts.is_contract(doc) and not receipts.leases_of(db, doc['ID']) else ''
+
+
+CONTRACT_BADGES = {'missing': ('Vertrag fehlt', 'orange'), 'filed': ('nur abgelegt', 'gray')}
+
+
+def contract_badge(db, doc):
+    state = contract_state(db, doc)
+    return layout.badge(t(CONTRACT_BADGES[state][0]), CONTRACT_BADGES[state][1]) if state else None
+
+
+def file_only_button(document_id: int, back: str) -> Safe:
+    return layout.post_button('Nur ablegen', '/documents/file-only', {'document': document_id, 'back': back},
+                              title=t('Das Dokument behalten, ohne einen Mietvertrag anzulegen'))
+
+
+def waiting_contracts(req, property_id: int = None, without: int = None):
+    """The uploaded tenancy agreements whose lease is still missing, with the way there: all of them, or those of
+    a property. It stands on top of the page: whoever looks for the lease must not have to know that it is
+    made on another one. ``without``: the document whose form is open."""
+    scope = properties.scope_ids(req.db, property_id) if property_id else None
+    rows = [doc for doc in receipts.lease_documents(req.db, scope) if doc['ID'] != without]
+    if not rows:
+        return None
+    back = f'/properties?id={property_id}' if property_id else '/leases'
+    lines = []
+    for doc in rows[:8]:
+        cells = [(fmt_date(doc['DocumentDate']), 'nowrap'),
+                 tag('a', doc['Description'] or doc['OriginalName'], href=f"/documents?id={doc['ID']}&year=all")]
+        if layout.need_write(req):
+            place = f'&property={property_id}' if property_id else ''
+            cells.append(([layout.link_button('Mietvertrag anlegen', f"/leases?new=1&document={doc['ID']}{place}",
+                                              'green', small=True), file_only_button(doc['ID'], back)], 'nowrap'))
+        lines.append(layout.row(cells))
+    more = layout.hint(t('… und {count} weitere unter „Belege“.').format(count=len(rows) - 8)) if len(rows) > 8 else None
+    return layout.box(layout.hint(t('Zu diesen Dokumenten gibt es noch keinen Mietvertrag. Erst mit ihm stehen Mieter und '
+                                    'Miete an der Einheit.')),
+                      layout.table(['Datum', 'Dokument', ''], lines, cls='plainTable'), more,
+                      title='Mietvertrag hochgeladen, aber noch nicht angelegt', attention=True)
+
+
+def read_value(db, name: str, value) -> str:
+    """A value of a ``receipts.lease.LeaseReading`` as text."""
+    if name == 'tenants':
+        people = [db.get('Contacts', contact_id) for contact_id in value]
+        return ' / '.join(contacts.display_name(person) for person in people if person)
+    if name == 'property_id':
+        unit = db.get('Properties', value)
+        return properties.label(unit) if unit else '?'
+    if name in ('start', 'end'):
+        return fmt_date(value)
+    return str(value) if name in ('reference', 'persons') else money.fmt(value)
+
+
+def reading_notes(notes: list, reading) -> list:
+    """What the reader could not decide, and whether the amounts add up."""
+    out = [tag('p', note, cls='warnColor') for note in notes]
+    if reading.sums_ok:
+        out.append(tag('p', f"{t('Die gelesenen Beträge ergeben die Gesamtmiete des Vertrags')}: "
+                            f"{money.fmt(reading.total_cents)}", cls='successColor'))
+    return out
+
+
 def lease_reading(req, reading) -> list:
     """What was read from a tenancy agreement (``receipts.lease.LeaseReading``): each value with
     the line it was taken from, then what the reader could not decide."""
-    db = req.db
-    lines = []
-    for name, label in FIELD_LABELS.items():
-        found = reading.fields.get(name)
-        if not found:
-            continue
-        value = found['value']
-        if name == 'tenants':
-            people = [db.get('Contacts', contact_id) for contact_id in value]
-            value = ' / '.join(contacts.display_name(person) for person in people if person)
-        elif name == 'property_id':
-            unit = db.get('Properties', value)
-            value = properties.label(unit) if unit else '?'
-        elif name in ('start', 'end'):
-            value = fmt_date(value)
-        elif name != 'reference' and name != 'persons':
-            value = money.fmt(value)
-        lines.append(layout.row([t(label), [str(value), tag('span', found['quote'], cls='quote')]]))
-    facts = []
-    if reading.sums_ok:
-        facts.append(tag('p', f"{t('Die gelesenen Beträge ergeben die Gesamtmiete des Vertrags')}: "
-                              f"{money.fmt(reading.total_cents)}", cls='successColor'))
+    lines = [layout.row([t(label), [read_value(req.db, name, reading.fields[name]['value']),
+                                    tag('span', reading.fields[name]['quote'], cls='quote')]])
+             for name, label in FIELD_LABELS.items() if name in reading.fields]
     return [layout.table(['Feld', 'Gelesen (mit Fundstelle)'], lines, cls='plainTable',
-                         empty='Aus dem Vertrag wurde nichts gelesen.'),
-            [tag('p', note, cls='warnColor') for note in reading.notes], facts]
+                         empty='Aus dem Vertrag wurde nichts gelesen.'), reading_notes(reading.notes, reading)]
 
 
 def bank_accounts(req, entity_type: str, entity_id: int, back: str) -> Safe:

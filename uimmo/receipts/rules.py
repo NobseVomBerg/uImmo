@@ -12,6 +12,7 @@ The rules are deliberately cautious. A field that cannot be read with some confi
 empty, and everything doubtful is said in ``notes``. An empty field costs the user a few
 keystrokes; a wrong amount that looks right costs trust.
 """
+import os
 import re
 from dataclasses import dataclass, field
 
@@ -44,7 +45,7 @@ _KINDS = [
     ('weg_statement', ('hausgeldabrechnung', 'jahresabrechnung der wohnungseigentuemer', 'wohngeldabrechnung'), ()),
     ('weg_statement', ('jahresabrechnung', 'einzelabrechnung'), _WEG_WORDS),
     ('budget', ('wirtschaftsplan',), ()),
-    ('lease', ('mietvertrag',), ()),
+    ('lease', ('mietvertrag',), ()),              # or a paper about one, see _about_a_lease
     ('handover', ('uebergabeprotokoll', 'wohnungsuebergabe'), ()),
     ('energy_certificate', ('energieausweis',), ()),
     ('land_register', ('grundbuchauszug', 'grundbuch von'), ()),
@@ -56,6 +57,14 @@ _KINDS = [
     ('energy', ('strom', 'erdgas', 'gasabrechnung', 'energie'), ('abrechnung', 'verbrauch', 'kwh')),
     ('invoice', ('rechnung', 'invoice', 'quittung'), ()),
 ]
+
+# Many papers name a tenancy agreement without being one: a notice, a protocol, a bill. The word that stands first
+# says what the paper is; '' leaves it to the kinds further down in _KINDS.
+_ABOUT_A_LEASE = (
+    ('handover', re.compile(r'uebergabeprotokoll|wohnungsuebergabe|abnahmeprotokoll')),
+    ('letter', re.compile(r'kuendigung|mieterhoehung|mietanpassung|mietaufhebung')),
+    ('', re.compile(r'(?<![a-z])(?:rechnung(?:s(?:nummer|nr|datum))?|quittung)(?![a-z])')),
+)
 
 # Lines that name the amount to pay. Rank 1 beats rank 2; within a rank the last line wins,
 # because totals stand below their parts.
@@ -74,6 +83,14 @@ _DATE_LABELS = ('rechnungsdatum', 'belegdatum', 'bescheiddatum', 'ausstellungsda
                 'datum des bescheids', 'datum')
 _NOT_DOCUMENT_DATE = ('liefer', 'leistung', 'faellig', 'zahlbar', 'valuta', 'geburt', 'zeitraum', 'bis zum',
                       'beginn', 'ablauf', 'gueltig')
+_BORN = re.compile(r'(?<![a-z])geb(?:oren)?(?![a-z])')          # "geb. 03.04.1988", but no "Gebäude"
+NOTE_DATE = 'Das Datum ist das erste Datum im Kopf des Belegs, es stand ohne Bezeichnung da.'
+_NOTE_SEVERAL = 'Mehrere Zeilen kommen als Gesamtbetrag in Frage. Genommen wurde die letzte.'
+_NOTE_WEAK = 'Der Betrag stand ohne eindeutige Bezeichnung da (nur „Summe“ oder „Betrag“).'
+_NOTE_LARGEST = 'Kein beschrifteter Gesamtbetrag gefunden. Genommen wurde der größte Betrag des Belegs.'
+_NOTE_NEGATIVE = 'Der Betrag ist negativ: Gutschrift oder Guthaben.'
+#: what is said about the amount of a bill; at a paper that is none it would only confuse
+AMOUNT_NOTES = frozenset({_NOTE_SEVERAL, _NOTE_WEAK, _NOTE_LARGEST, _NOTE_NEGATIVE})
 _NUMBER_LABELS = [
     r'rechnungs?[\s.-]*(?:nummer|nr)\.?', r'rechnung\s+nr\.?', r'beleg[\s.-]*(?:nummer|nr)\.?',
     r'bescheid[\s.-]*(?:nummer|nr)\.?', r'kassenzeichen', r'buchungszeichen', r'aktenzeichen',
@@ -155,12 +172,35 @@ def _amounts(line: str) -> list:
     return found
 
 
+def _about_a_lease(folded: str) -> tuple:
+    """``(type code, the word that says it)`` of a folded text that holds the word "Mietvertrag": the agreement
+    itself, or a paper about one (see ``_ABOUT_A_LEASE``). Nobody is greeted in an agreement, so "Sehr geehrte"
+    makes it a letter wherever it stands."""
+    at = folded.find('mietvertrag')
+    hits = [(found.start(), code, found.group(0)) for code, pattern in _ABOUT_A_LEASE if (found := pattern.search(folded))]
+    first = min((hit for hit in hits if hit[0] < at), default=None)
+    if first:
+        return first[1], first[2]
+    return ('letter', 'sehr geehrte') if 'sehr geehrte' in folded else ('lease', 'mietvertrag')
+
+
+def kind_in_name(filename: str) -> str:
+    """'lease' when the name of a file calls it a tenancy agreement ("Mietvertrag Lindner.pdf"), else ''.
+    For a scan that nobody could read: its owner has said what it is."""
+    folded = fold(os.path.splitext(filename or '')[0])
+    return 'lease' if 'mietvertrag' in folded and _about_a_lease(folded)[0] == 'lease' else ''
+
+
 def _kind(reading: Reading, lines: list) -> None:
     head = fold(' '.join(lines[:HEAD_LINES]))
     everything = fold(' '.join(lines))
     for code, near_top, anywhere in _KINDS:
         hit = next((word for word in near_top if word in head), None)
         if hit and (not anywhere or any(word in everything for word in anywhere)):
+            if code == 'lease':
+                code, hit = _about_a_lease(head)
+                if not code:
+                    continue
             if code in ('weg_statement', 'budget'):
                 # a statement may mention the budget and a budget the last statement: the title comes first
                 plan = head.find('wirtschaftsplan')
@@ -197,13 +237,13 @@ def _date(reading: Reading, lines: list) -> None:
                     return
     for line in lines[:HEAD_LINES + 10]:
         folded = fold(line)
-        if any(word in folded for word in _NOT_DOCUMENT_DATE) or _RANGE.search(line):
+        if any(word in folded for word in _NOT_DOCUMENT_DATE) or _BORN.search(folded) or _RANGE.search(line):
             continue
         for match in _DATE.finditer(line):
             iso = parse_date(match.group(0))
             if iso:
                 reading.set('date', iso, line)
-                reading.notes.append('Das Datum ist das erste Datum im Kopf des Belegs, es stand ohne Bezeichnung da.')
+                reading.notes.append(NOTE_DATE)
                 return
 
 
@@ -227,17 +267,17 @@ def _total(reading: Reading, lines: list) -> None:
         ranked = [c for c in candidates if c[0] == best]
         _, value, line = ranked[-1]
         if len({c[1] for c in ranked}) > 1:
-            reading.notes.append('Mehrere Zeilen kommen als Gesamtbetrag in Frage. Genommen wurde die letzte.')
+            reading.notes.append(_NOTE_SEVERAL)
         if best == 2:
-            reading.notes.append('Der Betrag stand ohne eindeutige Bezeichnung da (nur „Summe“ oder „Betrag“).')
+            reading.notes.append(_NOTE_WEAK)
     else:
         everything = [(value, line) for line in lines for value in _amounts(line)]
         if not everything:
             return
         value, line = max(everything, key=lambda pair: abs(pair[0]))
-        reading.notes.append('Kein beschrifteter Gesamtbetrag gefunden. Genommen wurde der größte Betrag des Belegs.')
+        reading.notes.append(_NOTE_LARGEST)
     if value < 0:
-        reading.notes.append('Der Betrag ist negativ: Gutschrift oder Guthaben.')
+        reading.notes.append(_NOTE_NEGATIVE)
     reading.set('amount', abs(value), line)
 
 

@@ -23,10 +23,10 @@ findet das nichts, zählen Zeilen, in denen alle Wörter vorkommen („Jan Müll
 
 ## Übersicht `/`
 
-Kennzahlen des Bestands; „Zu erledigen“ (offene Kontobewegungen, unbestätigte Belege, Belege ohne
-Kontobewegung); Mietrückstände des laufenden Jahres (Soll gegen Ist); Einnahmen und Ausgaben des gewählten
-Zeitraums nach Gruppen; Stand der Nebenkostenabrechnung des Vorjahres je Objekt. Bei leerem Bestand eine Liste
-der ersten Schritte.
+Kennzahlen des Bestands; „Zu erledigen“ (offene Kontobewegungen, unbestätigte Belege, Belege ohne Kontobewegung,
+hochgeladene Mietverträge ohne angelegten Vertrag); Mietrückstände des laufenden Jahres (Soll gegen Ist);
+Einnahmen und Ausgaben des gewählten Zeitraums nach Gruppen; Stand der Nebenkostenabrechnung des Vorjahres je
+Objekt. Bei leerem Bestand eine Liste der ersten Schritte.
 
 ## Objekte `/properties`
 
@@ -74,7 +74,7 @@ Objekte und Verträge des Kontakts, Bankkonten, Bilder, Dokumente.
 
 Liste der Verträge, die den gewählten Zeitraum berühren, mit Status (aktiv, beendet, künftig). Formular:
 Einheit, bis zu drei Mieter, Kennung, Beginn, Ende, Kaution, Zahltag; bei einem neuen Vertrag gleich die erste
-Miethöhe.
+Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anrede, Vorname und Name mit angelegt.
 
 - **Miethöhe im Zeitverlauf:** Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung, Sonstiges, Personen,
   jeweils „gültig ab“. Eine Mietanpassung ist ein neuer Eintrag.
@@ -82,12 +82,17 @@ Miethöhe.
   gebuchten Mieten) und Differenz. Eine Mietzahlung ist eine Buchung „Miete“, gleich wie hoch sie ist. Geht ihr
   Zeitraum über mehrere Monate (zwei Mieten auf einmal, eine Jahrespacht), zählt sie für jeden davon.
 - Je Einheit dürfen sich zwei Verträge nicht überschneiden.
-- **Aus einem hochgeladenen Mietvertrag:** Zu einem Dokument vom Typ „Mietvertrag“, das noch an keinem Vertrag
-  hängt, bieten die Seite des Objekts, der Beleg und das leere Formular „Mietvertrag anlegen aus …“ an. Das
-  Formular ist dann vorbelegt mit dem, was sich lesen ließ (Mieter, Einheit, Beginn, Ende, Kaltmiete,
-  Vorauszahlungen, Sonstiges, Kaution, Personen, Vertragsnummer); darüber steht jede Angabe mit ihrer Fundstelle
-  und was offen blieb. Gespeichert wird nur, was im Formular steht; beim Speichern wird das Dokument mit dem
-  Vertrag verknüpft. Ohne lesbaren Text (Scan ohne Texterkennung) bleibt es bei Einheit und Verknüpfung.
+- **Aus einem hochgeladenen Mietvertrag:** Ein einzelner Mietvertrag, auf ein Objekt, einen Kontakt, unter „Belege“
+  oder auf die Fläche über dem leeren Formular gezogen, führt gleich zum Formular des Vertrags. Links steht das
+  Papier, rechts das Formular, vorbelegt mit dem, was bekannt ist: zuerst die Einheit, auf die es gezogen wurde, und
+  was am Beleg eingetragen ist (Kontakt, Objekt, Zeitraum), dann, was sich lesen ließ (Mieter, Einheit, Beginn,
+  Ende, Kaltmiete, Vorauszahlungen, Sonstiges, Kaution, Personen, Vertragsnummer). Unter jedem Feld steht die
+  Fundstelle, und wo das Formular etwas anderes sagt als der Vertrag, auch das. Mieter ohne Kontakt stehen als
+  „neuer Kontakt …“ da. Gespeichert wird nur, was im Formular steht; damit ist das Dokument verknüpft und bestätigt.
+- **Vertrag fehlt:** Solange es zu einem hochgeladenen Mietvertrag keinen Vertrag gibt, gilt das Dokument nicht als
+  erledigt, auch wenn es gespeichert ist. Es trägt „Vertrag fehlt“ statt „bestätigt“ und steht mit „Mietvertrag
+  anlegen“ oben auf dieser Seite und an seinem Objekt. „Nur ablegen“ behält das Papier ohne Vertrag, etwa das eines
+  früheren Mieters. Gibt es den Vertrag schon, bietet das Formular an, das Dokument zu ihm zu legen.
 - **Eigennutzung:** Wohnt der Eigentümer selbst in einer Einheit, wird das wie ein Vertrag eingetragen, mit dem
   Eigentümer als Nutzer und dem Haken „Eigennutzung“. Seine Personen zählen bei der Umlage mit; sein Anteil
   bleibt bei ihm, es gibt kein Anschreiben und keinen Rückstand.
@@ -143,19 +148,21 @@ Ziel (Kostenart, Objekt, Kontakt). Alle angegebenen Merkmale müssen zutreffen.
 
 ## Belege `/documents`
 
-Filter: Typ, Status (neu, gelesen, bestätigt, ohne Kontobewegung), Objekt, Suche (auch im Text der Dokumente),
-Zeitraum. Neue Dokumente werden beim Hochladen sofort gelesen.
+Filter: Typ, Status (neu, gelesen, Vertrag fehlt, bestätigt, ohne Kontobewegung), Objekt, Suche (auch im Text der
+Dokumente), Zeitraum. Neue Dokumente werden beim Hochladen sofort gelesen. Was auf ein Objekt gezogen wurde, gehört
+zu ihm, solange der Text kein anderes nennt.
 
 Rechts zum gewählten Dokument: Öffnen, Herunterladen, „Neu lesen“, „Mit Modell lesen“ (wenn eingerichtet);
-Felder (Typen, Grundtyp, Datum, Beschreibung, Kontakt, Objekt, Zeitraum); „Speichern und bestätigen“. Nur beim
-Grundtyp „Beleg“ kommen Betrag, Nummer, Aussteller, IBAN, Kostenart, Kostenträger und Lohnanteil dazu: Ein
-Mietvertrag, ein Plan oder ein Schreiben hat sie nicht, und die Erkennung liest sie dort auch nicht. Die Zeilen
-folgen der Auswahl sofort; beim Speichern als Basisdokument bleiben ihre Werte unangetastet. Darunter:
+Felder (Typen, Grundtyp, Datum, Beschreibung, Kontakt, Objekt, Zeitraum); „Speichern und bestätigen“, bei einem
+Mietvertrag ohne Vertrag „Speichern und weiter zum Mietvertrag“ oder „Nur ablegen“. Nur beim Grundtyp „Beleg“
+kommen Betrag, Nummer, Aussteller, IBAN, Kostenart, Kostenträger und Lohnanteil dazu: Ein Mietvertrag, ein Plan
+oder ein Schreiben hat sie nicht, und die Erkennung liest sie dort auch nicht. Die Zeilen folgen der Auswahl
+sofort; beim Speichern als Basisdokument bleiben ihre Werte unangetastet. Darunter:
 
-- **Mietvertrag: gelesene Angaben** bei einem Mietvertrag, mit Fundstellen, und der Knopf zum vorbelegten
-  Formular des Vertrags (siehe Mietverträge).
+- **Mietvertrag: gelesene Angaben** bei einem Mietvertrag, mit Fundstellen. Über den Feldern steht, zu welchem
+  Vertrag er gehört oder dass der noch fehlt (siehe Mietverträge).
 - **Passende Kontobewegungen** mit Bewertung und „Verknüpfen und buchen“.
-- **Erkennung:** jedes gelesene Feld mit Fundstelle und Quelle (Regel, Modell, Bestand), dazu Hinweise.
+- **Erkennung:** jedes gelesene Feld mit Fundstelle und Quelle (Regel, Modell, Bestand, Angabe), dazu Hinweise.
 - **Kostentabelle** bei einer Hausgeldabrechnung oder einem Wirtschaftsplan: jede gelesene Zeile mit Fundstelle,
   Kosten des Hauses, Schlüssel, Anteil, was davon umlagefähig ist, und der Kostenart; ob die Summen des Papiers
   zu den gelesenen Zeilen passen; Hausgeld und Ergebnis. Beim Wirtschaftsplan das neue Hausgeld je Monat mit

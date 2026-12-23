@@ -265,6 +265,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
     right = [layout.box(form)]
     if prop:
         back = f"/properties?id={prop['ID']}"
+        right.insert(0, blocks.waiting_contracts(req, prop['ID']))
         right += [_owners_box(req, prop), _leases_box(req, prop), blocks.bank_accounts(req, 'Property', prop['ID'], back),
                   blocks.pictures(req, 'Property', prop['ID'], back), blocks.documents(req, 'Property', prop['ID'], back)]
     return layout.page(req, 'properties', layout.two_columns(_list(req, selected), right), 'Objekte',

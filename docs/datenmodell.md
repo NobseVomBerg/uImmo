@@ -68,7 +68,7 @@ Eine Kontobewegung ist `booked`, wenn ihre Buchungen ihren Betrag ergeben. Das p
 
 | Tabelle | Zweck und wichtige Spalten |
 |---|---|
-| `Documents` | Abgelegte Datei mit `DocumentTypes` (Liste von Codes), `BaseType` (`basic` oder `voucher` = buchungsrelevant), `CostBearer`, `DocumentDate`, `FileName` (von der App vergeben), `Sha256` (gegen doppeltes Ablegen). Für Belege: `AmountCents`, `InvoiceNumber`, Aussteller, `ContactID`, `CostTypeID`, `PropertyID`, Zeitraum, `LaborCents`. `Status`: `new`, `read` (gelesen, unbestätigt), `confirmed`. `Reading` ist das Ergebnis der Erkennung als JSON mit Fundstellen |
+| `Documents` | Abgelegte Datei mit `DocumentTypes` (Liste von Codes), `BaseType` (`basic` oder `voucher` = buchungsrelevant), `CostBearer`, `DocumentDate`, `FileName` (von der App vergeben), `Sha256` (gegen doppeltes Ablegen). Für Belege: `AmountCents`, `InvoiceNumber`, Aussteller, `ContactID`, `CostTypeID`, `PropertyID`, Zeitraum, `LaborCents`. `Status`: `new`, `read` (gelesen, unbestätigt), `confirmed`. `Reading` ist das Ergebnis der Erkennung als JSON mit Fundstellen. `IsFiledOnly`: ein Mietvertrag, der ohne `Leases` nur abgelegt bleiben soll |
 | `DocumentTexts` | Der ausgelesene Text, für Suche und erneutes Lesen |
 | `DocumentLinks` | Woran ein Dokument hängt: `EntityType` + `EntityID`. Die Verknüpfung mit einer Kontobewegung macht aus dem Dokument deren Beleg |
 | `Pictures`, `PictureLinks` | Bilder mit `PictureType` (Hauptansicht, Grundriss, Lageplan, sonstige); Vorschauen liegen in `thumbs/` |

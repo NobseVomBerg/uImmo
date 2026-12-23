@@ -19,12 +19,14 @@ case can be played alone, again and again, in an empty stock::
 ``ensure_demo`` plays all of them for the demo user, the tests play the same ones.
 """
 import argparse
+import datetime
 import io
 import re
 import sys
 import tempfile
 import zipfile
 
+from .. import pdfgen
 from ..util import make_iban
 from . import papers
 from .browser import Browser, FormError
@@ -369,12 +371,78 @@ class Oddities(Steps):
                  ('Kaputt.pdf', b'this is no pdf', 'application/pdf')]
         page = self.drop(self.open(f"/properties?id={self.ids['property']['Mühle']}"), '/documents/upload', files)
         told = page.flash[0]
-        self.expect(told.startswith('2 Dokumente') and '1 waren schon vorhanden' in told and 'Virus.exe' in told
+        self.expect(told.startswith('2 Dokumente') and '1 war schon vorhanden' in told and 'Virus.exe' in told
                     and 'Kaputt.pdf' in told, f'Meldung nach dem Ablegen: {told}')
         # by the names of the files: what the photo is called in the end depends on whether Tesseract could read it
         for words in ('Quittung Baumarkt', 'Hausordnung'):
             listing = self.open(f"/documents?year=all&property={self.ids['property']['Mühle']}&status=&type=")
             self.expect(len(self.rows(self.search(listing, words))) == 1, f'„{words}“ ist unter den Belegen des Objekts nicht zu finden.')
+
+    @case('Ein Mietvertrag, aus dem nichts zu lesen ist, wird am Beleg ergänzt')
+    def contract_completed_among_the_papers(self) -> None:
+        self.whole('Torhaus', Name='Torhaus', Street='Am Mühlrad 15', **PLACE, LandArea='300', LivingArea='60')
+        gesa = self.person('gesa', 'Gesa', 'Torwächter', IsTenant='1')
+        house = self.ids['property']['Torhaus']
+        self.upload_contract('torhaus', 'Scan vom Hausmeister.pdf', sheet(
+            'Mietvertrag', 'Vordruck, von Hand ausgefüllt. Alle Angaben stehen auf den folgenden Seiten.'), f'/properties?id={house}')
+        # the user leaves the form that opens and looks for his paper among the others
+        self.expect('Vertrag fehlt' in self.paper_row('torhaus'), f"In der Liste der Belege steht {self.paper_row('torhaus')}.")
+        form = self.open(f"/documents?id={self.ids['document']['torhaus']}&year=all").form('/documents/save')
+        page = self.send(form, {'ContactID': gesa, 'PeriodFrom': f'{YEAR}-04-01', 'PeriodTo': f'{YEAR + 2}-03-31'},
+                         button='Speichern und weiter zum Mietvertrag', expect='info')
+        form = page.form('/leases/save')
+        filled = [str(form.value(name)) for name in ('PropertyID', 'Tenant1', 'StartDate', 'EndDate')]
+        self.expect(filled == [str(house), str(gesa), f'{YEAR}-04-01', f'{YEAR + 2}-03-31'],
+                    f'Was am Beleg ergänzt wurde, steht nicht im Formular des Mietvertrags: {filled}')
+        saved = self.send(form, {'ColdRentCents': self.eur(48000), 'OperatingAdvanceCents': self.eur(9000)},
+                          button='Mietvertrag speichern')
+        self.ids['lease']['torhaus'] = self.id_in(saved)
+        self.expect('bestätigt' in self.paper_row('torhaus'), f"Nach dem Speichern steht am Beleg {self.paper_row('torhaus')}.")
+        self.expect('Torwächter, Gesa' in self.open(f'/properties?id={house}').plain(), 'Am Torhaus steht der Mietvertrag nicht.')
+
+    @case('Zwei Mieter, die nur im hochgeladenen Vertrag stehen')
+    def tenants_named_by_the_contract(self) -> None:
+        unit = self.unit('Mühle-Süd', 'Mühle', Name='Wohnung Süd', LivingArea='55')
+        page = self.upload_contract('sued', f'{YEAR}0220 Mietvertrag Moosbach.pdf', sheet(
+            'Wohnraummietvertrag', 'zwischen', f"{OWNERS}, {', '.join(OWNER_ADDRESS)}", '- Vermieter -', 'und',
+            'Frau Runa Moosbach und Herrn Silas Farnkraut, Neuer Weg 2, 54321 Beispielstadt', '- Mieter -',
+            '§ 1 Vermietet wird die Wohnung Süd im Haus Am Mühlrad 1 in 54321 Beispielstadt.',
+            f'§ 2 Das Mietverhältnis beginnt am 01.04.{YEAR} und läuft auf unbestimmte Zeit.',
+            '§ 3 Grundmiete 510,00 EUR, Betriebskostenvorauszahlung 110,00 EUR, Gesamtmiete 620,00 EUR monatlich.',
+            f'Beispielstadt, den 20.02.{YEAR}'))
+        form = page.form('/leases/save')
+        people = [form.value(f'Tenant{place}{name}') for place in (1, 2) for name in ('', 'Salutation', 'FirstName', 'LastName')]
+        self.expect(people == ['new', 'Frau', 'Runa', 'Moosbach', 'new', 'Herr', 'Silas', 'Farnkraut'],
+                    f'Die Mieter aus dem Vertrag stehen nicht im Formular: {people}')
+        self.expect(str(form.value('PropertyID')) == str(unit) and form.value('ColdRentCents') == '510,00',
+                    'Einheit und Miete aus dem Vertrag stehen nicht im Formular.')
+        saved = self.send(form, button='Mietvertrag speichern')
+        self.ids['lease']['sued'] = self.id_in(saved)
+        self.expect('Moosbach, Runa' in saved.flash[0] and 'Farnkraut, Silas' in saved.flash[0], f'Gemeldet wird: {saved.flash[0]}')
+        for name in ('Moosbach', 'Farnkraut'):
+            listing = self.search(self.click(self.open('/contacts?role='), 'Mieter'), name)
+            self.expect(len(self.rows(listing)) == 1, f'{name} steht nicht unter den Mietern.')
+        self.open('/contacts?role=')
+
+    @case('Ein Vertrag kommt zum Mietverhältnis nach, ein alter bleibt nur Papier')
+    def contracts_found_in_the_attic(self) -> None:
+        unit = self.unit('Mühle-Speicher', 'Mühle', Name='Speicherwohnung', LivingArea='48')
+        self.person('ole', 'Ole', 'Hufschmied', 'Herr', IsTenant='1')
+        self.lease('speicher', 'Mühle-Speicher', ['ole'], '2019-07-01', rent=39000, advance=8000)
+        page = self.upload_contract('ole', 'Mietvertrag Hufschmied.pdf', sheet(
+            'Mietvertrag', f'Vermieter: {OWNERS}', 'Mieter: Ole Hufschmied', 'Mietbeginn: 01.07.2019', 'Kaltmiete 390,00 EUR'),
+            f'/properties?id={unit}')
+        done = self.press(page, 'Zu diesem Vertrag legen')
+        self.expect(self.id_in(done) == self.ids['lease']['speicher'] and 'Mietvertrag Hufschmied' in done.plain(),
+                    'Der nachgereichte Vertrag liegt nicht am Mietverhältnis.')
+        page = self.upload_contract('frida', 'Mietvertrag Altmann.pdf', sheet(
+            'Mietvertrag', f'Vermieter: {OWNERS}', 'Mieter: Frida Altmann', 'Mietbeginn: 01.03.1998', 'Mietende: 30.06.2019'),
+            f'/properties?id={unit}')
+        waiting = 'Mietvertrag hochgeladen, aber noch nicht angelegt'
+        self.expect(waiting in self.open('/leases').plain(), 'Unter „Mietverträge“ fehlt der Hinweis auf den wartenden Vertrag.')
+        self.press(page, 'Nur ablegen')
+        self.expect('nur abgelegt' in self.paper_row('frida'), f"In der Liste der Belege steht {self.paper_row('frida')}.")
+        self.expect(waiting not in self.open('/leases').plain(), 'Der abgelegte Vertrag wird noch immer angemahnt.')
 
     @case('Zählertausch mitten im Jahr, danach zieht der Mieter aus')
     def meter_exchange(self) -> None:
@@ -531,6 +599,16 @@ def picture(text: str) -> bytes:
     out = io.BytesIO()
     image.save(out, 'PNG')
     return out.getvalue()
+
+
+def sheet(title: str, *lines) -> bytes:
+    """A page of text as PDF, the way a word processor writes one: it is read without Tesseract."""
+    doc = pdfgen.Document(title=title, author=OWNERS, created=datetime.datetime(YEAR, 1, 2, 9, 0))
+    doc.text(title, size=14, bold=True)
+    doc.space(10)
+    for line in lines:
+        doc.text(line, size=10)
+    return doc.render()
 
 
 def report(run: Oddities) -> str:

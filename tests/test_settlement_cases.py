@@ -17,7 +17,7 @@ from decimal import Decimal
 
 import pytest
 
-from uimmo import contacts, files, leases, properties
+from uimmo import contacts, files, leases, properties, receipts
 from uimmo.billing import engine, settlement
 from uimmo.db import Database, schema
 from uimmo.errors import ValidationError
@@ -302,9 +302,10 @@ def test_only_papers_of_the_house_and_the_year_are_offered(db, house, paper):
 # ── the schema before ────────────────────────────────────────────────────────
 
 def old_schema() -> str:
-    """The schema of version 1: today's without what version 2 added."""
+    """The schema of version 1: today's without what later versions added."""
     text = schema.SCHEMA
     cuts = [
+        ("    UploadedBy TEXT NOT NULL DEFAULT '',\n    IsFiledOnly INTEGER NOT NULL DEFAULT 0\n", "    UploadedBy TEXT NOT NULL DEFAULT ''\n"),
         ("    CreatedAt TEXT NOT NULL,\n    IsOwnUse INTEGER NOT NULL DEFAULT 0\n", "    CreatedAt TEXT NOT NULL\n"),
         ("    SortOrder INTEGER NOT NULL DEFAULT 0,\n    DocumentID INTEGER REFERENCES Documents(ID) ON DELETE SET NULL,\n"
          "    SourceTotalCents INTEGER,\n    SourceKey TEXT NOT NULL DEFAULT ''\n", "    SortOrder INTEGER NOT NULL DEFAULT 0\n"),
@@ -327,7 +328,7 @@ def test_a_database_of_the_schema_before_is_brought_up_to_date(tmp_path):
     con.close()
     database = Database(path)
     try:
-        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 3
+        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 4
         assert database.one('SELECT IsOwnUse, StartDate FROM Leases WHERE ID = 1')['IsOwnUse'] == 0
         assert database.val('SELECT COUNT(*) FROM PropertyCostExclusions') == 0
         columns = {row['name'] for row in database.q('PRAGMA table_info(SettlementItems)')}
@@ -353,3 +354,22 @@ def test_a_migrated_database_has_the_tables_and_columns_of_a_new_one(tmp_path):
     finally:
         old.close()
         new.close()
+
+
+def test_a_contract_confirmed_before_the_column_was_there_still_waits_for_its_lease(tmp_path):
+    """Version 0.4 can tell a contract that is only filed. One that was confirmed earlier was never asked about."""
+    con = sqlite3.connect(tmp_path / 'old.db')
+    con.executescript(old_schema())
+    for document_id, kind in ((1, 'lease'), (2, 'lease'), (3, 'invoice')):
+        con.execute("INSERT INTO Documents (ID, DocumentTypes, DocumentDate, Status, UploadedAt) VALUES (?, ?, '2024-01-15', "
+                    "'confirmed', '2025-01-01')", (document_id, kind))
+    con.execute("INSERT INTO DocumentLinks (DocumentID, EntityType, EntityID) VALUES (2, 'Lease', 1)")
+    con.execute('PRAGMA user_version = 1')
+    con.commit()
+    con.close()
+    database = Database(tmp_path / 'old.db')
+    try:
+        assert [doc['ID'] for doc in receipts.lease_documents(database)] == [1]
+        assert database.val('SELECT SUM(IsFiledOnly) FROM Documents') == 0
+    finally:
+        database.close()

@@ -46,7 +46,8 @@ def test_a_contract_is_read_as_no_bill(writer, site):
     document = _read(site.a, 'scan.pdf', CONTRACT)
     stored = rows(site.a, 'SELECT DocumentTypes, BaseType, AmountCents, CostTypeID, LaborCents, CostBearer FROM Documents')
     assert stored == [('lease', 'basic', None, None, 0, '')]
-    assert rows(site.a, 'SELECT CounterpartyName, Description FROM Documents') == [('', 'Mietvertrag')]   # nobody issued it
+    # nobody issued it; the scanner gave the file no name, so the tenant does
+    assert rows(site.a, 'SELECT CounterpartyName, Description FROM Documents') == [('', 'Mietvertrag Brandt')]
     reading = json.loads(value(site.a, 'SELECT Reading FROM Documents'))
     assert not {'amount', 'cost_type_id', 'labor', 'counterparty_name'} & set(reading['fields'])
     page = writer.get(f'/documents?id={document}&year=all').text

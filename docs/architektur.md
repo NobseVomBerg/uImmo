@@ -35,7 +35,8 @@ uimmo/
   suggest.py             Buchungsvorschläge
   importers/             Kontoauszüge: camt.py, csvbank.py -> base.Statement
   receipts/              Belegerkennung: text.py, rules.py, model.py; statement.py (Kostentabelle einer Hausverwaltung),
-                         lease.py (Mietvertrag); isolated.py und worker.py lesen im Kindprozess
+                         lease.py (Mietvertrag lesen), contract.py (vom Dokument zum Mietvertrag);
+                         isolated.py und worker.py lesen im Kindprozess
   childproc.py           Kindprozesse mit Zeit-, Speicher- und Ausgabegrenze
   billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py
   pdfgen.py              PDF-Schreiber
@@ -190,10 +191,11 @@ das das Formular nicht hat, oder ein Eintrag, den eine Auswahl nicht kennt, ist 
 einen ganzen Bestand ein und bricht ab, sobald ein Formular etwas ablehnt, das es nehmen soll. Was der Durchlauf
 gefunden hat, steht einzeln in `tests/test_form_findings.py`; `tests/test_walk.py` prüft sein Ergebnis.
 
-**Die Sonderfälle** (`oddities.py`) sind einzelne Abläufe, jeder eine Methode mit `@case`: zimmerweise Vermietung,
-Mieter gleichen Namens, Rücklastschrift, Kaution in Raten, Zählertausch, eine Rechnung für zwei Häuser, Listen
-umschalten und sortieren … Jeder gibt ein, was er braucht, und sagt mit `expect`, was ein Nutzer am Ende sieht.
-Er lässt sich deshalb allein und beliebig oft durchspielen:
+**Die Sonderfälle** (`oddities.py`) sind einzelne Abläufe, jeder eine Methode mit `@case`: zimmerweise
+Vermietung, Mieter gleichen Namens, Rücklastschrift, Kaution in Raten, Zählertausch, eine Rechnung für zwei
+Häuser, Mieter, die nur im hochgeladenen Vertrag stehen, Listen umschalten und sortieren … Jeder gibt ein, was
+er braucht, und sagt mit `expect`, was ein Nutzer am Ende sieht. Er lässt sich deshalb allein und beliebig oft
+durchspielen:
 
 ```
 python -m uimmo.demo.oddities --list              die Fälle mit ihren Namen

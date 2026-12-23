@@ -275,7 +275,8 @@ CREATE TABLE Documents (
     ReadBy TEXT NOT NULL DEFAULT '',
     Reading TEXT NOT NULL DEFAULT '',
     UploadedAt TEXT NOT NULL,
-    UploadedBy TEXT NOT NULL DEFAULT ''
+    UploadedBy TEXT NOT NULL DEFAULT '',
+    IsFiledOnly INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX DocumentsDate ON Documents(DocumentDate);
 CREATE INDEX DocumentsSha ON Documents(Sha256);
@@ -420,5 +421,10 @@ SELECT 'MIETE', 'Miete', 'income', 'rent', 0, 'direct', '', 'miete,warmmiete,ges
 WHERE NOT EXISTS (SELECT 1 FROM CostTypes WHERE Code = 'MIETE');
 UPDATE CostTypes SET Keywords = 'kaltmiete,grundmiete,nettomiete'
 WHERE Code = 'KALTMIETE' AND Keywords = 'miete,kaltmiete,grundmiete';
+""",
+    # 0.4: a tenancy agreement leads to its lease; one the user only wants to keep is marked so. Those confirmed
+    # before were never asked about and wait for their lease until the user decides.
+    4: """
+ALTER TABLE Documents ADD COLUMN IsFiledOnly INTEGER NOT NULL DEFAULT 0;
 """,
 }

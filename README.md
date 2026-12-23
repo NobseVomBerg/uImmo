@@ -79,7 +79,8 @@ wieder zum Entwurf.
 **„Demo Erbengemeinschaft Vogelsang“** (`uimmo/demo/oddities.py`) sammelt die Sonderfälle: eine alte Mühle,
 zimmerweise vermietet, zwei Mieter gleichen Namens, eine Mutter, die für ihren Sohn zahlt, Wohnung und Garage in
 einer Überweisung, eine geplatzte Lastschrift, Kaution in Raten, ein verpachteter Acker, ein Zählertausch, eine
-Rechnung für zwei Häuser. Jeder Fall lässt sich einzeln durchspielen: `python -m uimmo.demo.oddities --list`.
+Rechnung für zwei Häuser, Mieter, die nur im hochgeladenen Vertrag stehen. Jeder Fall lässt sich einzeln
+durchspielen: `python -m uimmo.demo.oddities --list`.
 
 `python -m uimmo.demo --data <Ordner>` baut die Demo in einen frischen Ordner und druckt die Auswertung.
 
@@ -90,7 +91,7 @@ Rechnung für zwei Häuser. Jeder Fall lässt sich einzeln durchspielen: `python
 | Übersicht | Offene Bewegungen und Belege, Mietrückstände, Einnahmen und Ausgaben, Stand der Abrechnungen |
 | Objekte | Ganze Objekte (Alleineigentum, WEG) und ihre Einheiten, Eigentümer, Konten, Bilder, Dokumente |
 | Kontakte | Eigentümer, Mieter, Dienstleister mit Bankverbindungen |
-| Mietverträge | Mieter, Miethöhe im Zeitverlauf, Mieterkonto (Soll gegen Ist); neuer Vertrag vorbelegt aus dem hochgeladenen Mietvertrag |
+| Mietverträge | Mieter, Miethöhe im Zeitverlauf, Mieterkonto (Soll gegen Ist); ein hochgeladener Mietvertrag führt zum vorbelegten Formular |
 | Konten | Bankkonten mit Saldo und Verknüpfungen |
 | Buchungen | Kontobewegungen mit Vorschlägen, Aufteilung, Journal, Import (CAMT, CSV), Regeln |
 | Belege | Dokumente mit Erkennung, Fundstellen und passenden Kontobewegungen |
