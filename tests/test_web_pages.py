@@ -127,6 +127,35 @@ def test_every_page_loads_only_its_own_script(demo):
     assert [s.split('?')[0] for s in sources] == ['/static/app.js']
 
 
+# ── the accounts under the master data ───────────────────────────────────────
+
+def _header_row(page: str, start: str, end: str) -> list:
+    """The links of a row of the header, and the page one is on in brackets."""
+    row = re.search(f'{re.escape(start)}(.*?){re.escape(end)}', page, re.S).group(1)
+    return [f'[{on}]' if on else link for link, on in re.findall(r'<a href="[^"]*">([^<]*)</a>|<span class="activePage">([^<]*)</span>', row)]
+
+
+def test_the_accounts_have_no_place_of_their_own_in_the_main_menu(reader):
+    """Asked for by the owner of a stock."""
+    menu = _header_row(reader.get('/accounts').text, '<nav class="menuLinks">', '</nav>')
+    assert 'Konten' not in menu and '[Stammdaten]' in menu and 'Buchungen' in menu
+    assert 'Konten' not in _header_row(reader.get('/').text, '<nav class="menuLinks">', '</nav>')
+
+
+@pytest.mark.parametrize('address, name', [('/masterdata', 'Kostenarten'), ('/accounts', 'Konten'),
+                                           ('/masterdata/keys', 'Umlageschlüssel je Objekt'), ('/masterdata/meters', 'Zähler')])
+def test_every_page_of_the_master_data_leads_to_the_others(reader, address, name):
+    names = ['Kostenarten', 'Konten', 'Umlageschlüssel je Objekt', 'Zähler']
+    assert _header_row(reader.get(address).text, '<div class="menu2">', '<div class="menu3">') \
+        == [f'[{n}]' if n == name else n for n in names]
+
+
+def test_a_refused_account_is_shown_in_the_same_place(writer):
+    page = writer.post('/accounts/save', {'Name': '', 'AccountType': 'Rent', 'IsActive': '1'})
+    assert page.status == 400
+    assert _header_row(page.text, '<div class="menu2">', '<div class="menu3">')[1] == '[Konten]'
+
+
 # ── XSS ──────────────────────────────────────────────────────────────────────
 
 def _evil_data(site) -> dict:
@@ -321,6 +350,13 @@ def test_an_upload_leads_to_a_preview_with_the_rows(writer, statement):
         assert row['Purpose'] in page.text
     assert page.text.count('bg-green">neu<') == 3
     assert 'Neue Umsätze importieren' in page.text
+
+
+def test_a_statement_of_an_unknown_account_says_where_to_enter_it(writer):
+    """The accounts are no longer in the main menu: who needs one here is led there."""
+    page = writer.get(f"/transactions/import?token={_token(_upload(writer, papers.camt_statement(IMPORT_ROWS, OTHER_IBAN, 0, 'T1')))}")
+    told = re.search(r'<p class="errorColor">(.*?)</p>', page.text).group(1)
+    assert '<a href="/accounts?new=1">Stammdaten → Konten</a>' in told
 
 
 def test_the_preview_stores_nothing(writer, statement, site):

@@ -21,7 +21,6 @@ MENU = [
     ('properties', '/properties', 'Objekte'),
     ('contacts', '/contacts', 'Kontakte'),
     ('leases', '/leases', 'Mietverträge'),
-    ('accounts', '/accounts', 'Konten'),
     ('transactions', '/transactions', 'Buchungen'),
     ('documents', '/documents', 'Dokumente'),
     ('pictures', '/pictures', 'Bilder'),

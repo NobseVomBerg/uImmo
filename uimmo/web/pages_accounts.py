@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 unsix IT Engineering
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
-"""Page *Konten*: the client's bank accounts and what they are linked to."""
+"""Page *Stammdaten → Konten*: the client's bank accounts and what they are linked to."""
 from .. import banking, contacts, money, properties
 from ..choices import ACCOUNT_TYPES, LINK_TARGETS
 from ..errors import ValidationError
 from ..i18n import t
 from ..util import fmt_iban
-from . import forms, layout
+from . import forms, layout, pages_masterdata
 from .html import join, tag
 from .http import Request, redirect, route
 
@@ -86,8 +86,9 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                tag('div', buttons, cls='rowWithObjects'), tag('div', second, cls='rowWithObjects'),
                forms.render(FIELDS, values, errors), method='post', action='/accounts/save')
     right = [layout.box(form)] + ([_links_box(req, account)] if account else [])
-    menu2 = join([tag('span', cls='spacer'), layout.link_button('Neues Konto', '/accounts?new=1', small=True)])
-    return layout.page(req, 'accounts', layout.two_columns(_list(req, selected), right), 'Konten', menu2, status=status)
+    extra = join([tag('span', cls='spacer'), layout.link_button('Neues Konto', '/accounts?new=1', small=True)])
+    return layout.page(req, 'masterdata', layout.two_columns(_list(req, selected), right), 'Konten',
+                       pages_masterdata.menu2('accounts', extra), status=status)
 
 
 @route('GET', '/accounts')

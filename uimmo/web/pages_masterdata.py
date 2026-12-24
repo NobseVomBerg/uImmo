@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 unsix IT Engineering
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
-"""Pages under *Stammdaten*: cost types, allocation keys per object, meters and their readings."""
+"""Pages under *Stammdaten*: cost types, allocation keys per object, meters and their readings.
+
+The bank accounts stand in the same submenu and have a module of their own, ``pages_accounts``.
+"""
 from .. import meters, properties
 from ..billing import letter, settlement
 from ..choices import ALLOCATION_KEYS, COST_GROUPS, COST_KINDS, METER_TYPES
@@ -12,8 +15,8 @@ from . import forms, layout
 from .html import join, tag
 from .http import Request, redirect, route
 
-SUBMENU = [('costs', '/masterdata', 'Kostenarten'), ('keys', '/masterdata/keys', 'Umlageschlüssel je Objekt'),
-           ('meters', '/masterdata/meters', 'Zähler')]
+SUBMENU = [('costs', '/masterdata', 'Kostenarten'), ('accounts', '/accounts', 'Konten'),
+           ('keys', '/masterdata/keys', 'Umlageschlüssel je Objekt'), ('meters', '/masterdata/meters', 'Zähler')]
 METER_CHOICES = [(key, f'{name} ({unit})') for key, (name, unit) in METER_TYPES.items()]
 
 COST_FIELDS = [
@@ -32,7 +35,7 @@ COST_FIELDS = [
 ]
 
 
-def _menu2(active: str, extra=None):
+def menu2(active: str, extra=None):
     return join([layout.submenu(SUBMENU, active), ' ', extra])
 
 
@@ -73,7 +76,7 @@ def _costs_page(req: Request, selected=None, values=None, errors=None, status: i
                method='post', action='/masterdata/save')
     extra = join([tag('span', cls='spacer'), layout.link_button('Neue Kostenart', '/masterdata?new=1', small=True)])
     return layout.page(req, 'masterdata', layout.two_columns(left, [layout.box(form)]), 'Kostenarten',
-                       _menu2('costs', extra), status=status)
+                       menu2('costs', extra), status=status)
 
 
 @route('GET', '/masterdata')
@@ -180,7 +183,7 @@ def keys(req: Request):
                       'teilen sich die Kosten. Das gilt für jede Abrechnung, die noch nicht abgeschlossen ist.'))
         if len(units) > 1 else None,
         title='Umlageschlüssel je Objekt'), cls='gridMain')
-    return layout.page(req, 'masterdata', body, 'Umlageschlüssel', _menu2('keys', picker))
+    return layout.page(req, 'masterdata', body, 'Umlageschlüssel', menu2('keys', picker))
 
 
 @route('POST', '/masterdata/keys/save')
@@ -278,7 +281,7 @@ def _meters_page(req: Request, selected=None, values=None, errors=None, status: 
         right.append(layout.box(parts, title='Zählerstände'))
     extra = join([layout.property_select(req), tag('span', cls='spacer'),
                   layout.link_button('Neuer Zähler', '/masterdata/meters?new=1', small=True)])
-    return layout.page(req, 'masterdata', layout.two_columns(left, right), 'Zähler', _menu2('meters', extra), status=status)
+    return layout.page(req, 'masterdata', layout.two_columns(left, right), 'Zähler', menu2('meters', extra), status=status)
 
 
 @route('GET', '/masterdata/meters')

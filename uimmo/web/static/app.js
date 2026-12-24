@@ -28,9 +28,10 @@
 
   var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
 
-  /* In a narrow window the links of the menu row scroll: keep the page one is on in sight. */
-  var activeLink = document.querySelector('.menuLinks .activePage');
-  if (activeLink && activeLink.scrollIntoView) activeLink.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  /* In a narrow window the menu and the submenu scroll: keep the page one is on in sight. */
+  document.querySelectorAll('.menuLinks .activePage, .menu2 .activePage').forEach(function (link) {
+    link.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  });
 
   /* ── messages and questions ─────────────────────────────────────────── */
 

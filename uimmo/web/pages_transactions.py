@@ -573,8 +573,9 @@ def _preview(req: Request, staged: dict) -> Safe:
         notes = [tag('p', warning, cls='warnColor') for warning in statement['warnings']]
         if account is None:
             notes.append(tag('p', t('Die IBAN des Auszugs gehört zu keinem angelegten Konto: ')
-                             + (fmt_iban(statement['iban']) or '–') + '. '
-                             + t('Lege das Konto an oder wähle beim Hochladen das Konto aus.'), cls='errorColor'))
+                             + (fmt_iban(statement['iban']) or '–') + '. ' + t('Lege das Konto unter '),
+                             tag('a', t('Stammdaten → Konten'), href='/accounts?new=1'),
+                             t(' an oder wähle es beim Hochladen aus.'), cls='errorColor'))
             parts.append(layout.box(notes, title=title))
             continue
         checked = banking.preview_import(req.db, account['ID'], statement['rows'])

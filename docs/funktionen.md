@@ -121,12 +121,6 @@ Alles, was die Mieter eines Vertrags gezahlt haben und noch nicht gebucht ist, a
 - Rechts stehen die Verträge der Mieter, ihr Mieterkonto und die Kaution, so wie sie nach dem Buchen der Liste
   aussähen. Ein Monat, für den dann noch Miete fehlt, fällt dort auf.
 
-## Konten `/accounts`
-
-Liste mit Saldo (Anfangsbestand plus Bewegungen) und Zahl offener Bewegungen. Formular: Name, Kontoart, IBAN,
-BIC, Bank, Inhaber, Anfangsbestand. Block Verknüpfungen: mit Objekten und Kontakten. Ein Konto, das zu genau
-einem Objekt gehört, schlägt dieses Objekt bei jeder Buchung vor.
-
 ## Buchungen
 
 ### Kontobewegungen `/transactions`
@@ -285,6 +279,9 @@ des Papiers erscheinen im Anschreiben. Ein zweites Übernehmen ersetzt das erste
 
 - **Kostenarten:** Bezeichnung, Art, Gruppe, umlagefähig, Standard-Schlüssel, Zählerart, Nummer nach § 2
   BetrKV, Stichwörter, Reihenfolge.
+- **Konten** `/accounts`: Liste mit Saldo (Anfangsbestand plus Bewegungen) und Zahl offener Bewegungen. Formular: Name,
+  Kontoart, IBAN, BIC, Bank, Inhaber, Anfangsbestand. Block Verknüpfungen: mit Objekten und Kontakten. Ein Konto, das
+  zu genau einem Objekt gehört, schlägt dieses Objekt bei jeder Buchung vor.
 - **Umlageschlüssel je Objekt:** je umlagefähiger Kostenart ein abweichender Schlüssel, und unter „Nimmt nicht
   teil“ die Einheiten, die von dieser Kostenart nichts tragen (eine Wohnung mit eigenem Eingang nichts von der
   Treppenhausreinigung). Mindestens eine Einheit muss übrig bleiben.
