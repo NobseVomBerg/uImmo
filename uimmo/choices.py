@@ -110,6 +110,12 @@ COST_GROUPS = {
 TRANSACTION_STATUS = {'open': 'offen', 'booked': 'gebucht', 'ignored': 'ignoriert'}
 
 SETTLEMENT_STATUS = {'draft': 'Entwurf', 'final': 'Abgeschlossen'}
+
+#: who uses a unit the owner has not let (``Leases.OwnUseKind``)
+OWN_USES = {'private': 'privat', 'business': 'eigene Firma'}
+#: what a unit is used for, in the order the overview of a year shows it (:mod:`uimmo.usage`)
+USES = {'let': 'vermietet', 'private': 'privat', 'business': 'Firma'}
+
 ADVANCE_MODES = {'paid': 'gezahlte Vorauszahlungen', 'agreed': 'vereinbarte Vorauszahlungen'}
 
 # What files and bank accounts can be attached to: entity type -> (table, German label)

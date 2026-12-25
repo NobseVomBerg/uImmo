@@ -26,6 +26,7 @@ from .http import json as json_response
 STATEMENT_FILES = '.xml,.zip,.csv,.txt'
 MAX_STATEMENT_FILES = 24            # statements one upload may hold; a year of monthly statements for two accounts
 SUBMENU = [('list', '/transactions', 'Kontobewegungen'), ('journal', '/transactions/journal', 'Journal'),
+           ('year', '/transactions/year', 'Jahresübersicht'),
            ('import', '/transactions/import', 'Import'), ('rules', '/transactions/rules', 'Regeln')]
 STATUS_FILTER = {'': 'alle', 'open': 'offen', 'booked': 'gebucht', 'ignored': 'ignoriert'}
 MAX_SUGGESTED_ROWS = 400
@@ -58,7 +59,7 @@ def _filters(req: Request):
     return int(account) if account else None, status
 
 
-def _menu2(req: Request, active: str, extra=None) -> Safe:
+def menu2(req: Request, active: str, extra=None) -> Safe:
     return join([layout.submenu(SUBMENU, active), ' ', extra])
 
 
@@ -155,7 +156,8 @@ def _line_fields(line) -> Safe:
                         property=line.get('PropertyID') or '', lease=line.get('LeaseID') or '',
                         contact=line.get('ContactID') or '', period_from=line.get('PeriodFrom') or '',
                         period_to=line.get('PeriodTo') or '', text=line.get('Text') or '',
-                        labor=money.form_value(line['LaborCents']) if line.get('LaborCents') else '')
+                        labor=money.form_value(line['LaborCents']) if line.get('LaborCents') else '',
+                        vat=money.form_value(line['VatCents']) if line.get('VatCents') else '')
 
 
 def _others_of_these_tenants(req: Request, ctx: suggest.Context, found: list):
@@ -211,11 +213,14 @@ def _editor_box(req: Request, tx, lines: list) -> Safe:
                             tag('input', name='labor', value=line['TypedLabor'] if 'TypedLabor' in line
                                 else money.form_value(line['LaborCents']) if line.get('LaborCents') else '', placeholder=t('Lohnanteil'), inputmode='decimal',
                                 title=t('Darin enthaltene Arbeitskosten (§ 35a EStG)'), aria_label=t('Lohnanteil')),
+                            tag('input', name='vat', value=line['TypedVat'] if 'TypedVat' in line
+                                else money.form_value(line['VatCents']) if line.get('VatCents') else '', placeholder=t('MwSt'),
+                                title=t('Darin enthaltene MwSt, als Betrag oder Steuersatz (19 %)'), aria_label=t('MwSt')),
                             tag('input', type='hidden', name='contact', value=line.get('ContactID') or '')),
                         tag('td', tag('button', '✖', type='button', cls='action-icon', data_remove_line=True,
                                       title=t('Zeile entfernen'), aria_label=t('Zeile entfernen')))))
     table = tag('table', tag('thead', tag('tr', [tag('th', t(h)) for h in (
-        'Betrag', 'Kostenart', 'Objekt', 'Mietvertrag', 'Zeitraum', 'Text / Lohnanteil', '')])), tag('tbody', rows),
+        'Betrag', 'Kostenart', 'Objekt', 'Mietvertrag', 'Zeitraum', 'Text / Lohnanteil / MwSt', '')])), tag('tbody', rows),
         cls='splitTable')
     controls = [tag('button', t('Zeile hinzufügen'), type='button', data_add_line=True), tag('span', data_rest=True)]
     if layout.need_write(req):
@@ -292,25 +297,27 @@ def _transactions_page(req: Request, selected=None, typed: list = None, http_sta
         right += _documents_boxes(req, 'Transaction', tx['ID'])
     right.append(statement_zone(req))                   # always there, below whatever the movement shows
     return layout.page(req, 'transactions', layout.two_columns(left, right, even=True), 'Buchungen',
-                       _menu2(req, 'list', _list_filters(req, account, status)), period=True, status=http_status)
+                       menu2(req, 'list', _list_filters(req, account, status)), period=True, status=http_status)
 
 
 def _typed_lines(req: Request) -> list:
     """The lines of a refused form as they were typed, readable or not, for the editor."""
-    names = ('amount', 'cost_type', 'property', 'lease', 'contact', 'period_from', 'period_to', 'text', 'labor')
+    names = ('amount', 'cost_type', 'property', 'lease', 'contact', 'period_from', 'period_to', 'text', 'labor', 'vat')
     columns = [req.f_all(name) for name in names]
+    columns[-1] = columns[-1] or [''] * len(columns[0])         # a page that was open before there was a field for it
     if len({len(values) for values in columns}) != 1:
         return []
     return [{'Typed': cell['amount'], 'CostTypeID': cell['cost_type'], 'PropertyID': cell['property'], 'LeaseID': cell['lease'],
              'ContactID': cell['contact'], 'PeriodFrom': cell['period_from'], 'PeriodTo': cell['period_to'],
-             'Text': cell['text'], 'TypedLabor': cell['labor']} for cell in (dict(zip(names, row)) for row in zip(*columns))]
+             'Text': cell['text'], 'TypedLabor': cell['labor'], 'TypedVat': cell['vat']} for cell in (dict(zip(names, row)) for row in zip(*columns))]
 
 
 def _form_lines(req: Request) -> list:
     """Booking lines of a submitted form. Rows without amount and cost type are skipped."""
     columns = {name: req.f_all(name) for name in ('amount', 'cost_type', 'property', 'lease', 'contact',
-                                                  'period_from', 'period_to', 'text', 'labor')}
+                                                  'period_from', 'period_to', 'text', 'labor', 'vat')}
     count = len(columns['amount'])
+    columns['vat'] = columns['vat'] or [''] * count
     if any(len(values) != count for values in columns.values()):
         raise ValidationError('Die Buchungszeilen sind unvollständig angekommen. Bitte die Seite neu laden.')
 
@@ -327,13 +334,17 @@ def _form_lines(req: Request) -> list:
             labor = money.parse(cell['labor']) if cell['labor'] else 0
         except ValueError:
             raise ValidationError(f'Zeile {index + 1}: Der Betrag ist nicht lesbar.') from None
+        try:
+            vat = money.parse_tax(cell['vat'], amount) if cell['vat'] else 0
+        except ValueError:
+            raise ValidationError(f'Zeile {index + 1}: Die MwSt bitte als Betrag oder Steuersatz angeben, zum Beispiel 19 %.') from None
         for name in ('period_from', 'period_to'):
             if cell[name] and to_date(cell[name]) is None:
                 raise ValidationError(f'Zeile {index + 1}: Das Datum des Zeitraums ist ungültig.')
         lines.append({'AmountCents': amount, 'CostTypeID': number(cell['cost_type']), 'PropertyID': number(cell['property']),
                       'LeaseID': number(cell['lease']), 'ContactID': number(cell['contact']),
                       'PeriodFrom': cell['period_from'] or None, 'PeriodTo': cell['period_to'] or None,
-                      'Text': cell['text'], 'LaborCents': abs(labor)})
+                      'Text': cell['text'], 'LaborCents': abs(labor), 'VatCents': vat})
     return lines
 
 
@@ -437,6 +448,7 @@ def _booking_fields(db) -> list:
         forms.Field('PeriodFrom', 'Zeitraum von', 'date'),
         forms.Field('PeriodTo', 'Zeitraum bis', 'date'),
         forms.Field('LaborCents', 'Lohnanteil', 'money', help='Darin enthaltene Arbeitskosten (§ 35a EStG).'),
+        forms.vat_field(),
     ]
 
 
@@ -510,7 +522,7 @@ def _journal_page(req: Request, selected=None, values=None, errors=None, status:
         layout.property_select(req),
         tag('a', t('nach Leistungszeitraum'), href=req.url(basis='period'), cls='pill active' if basis == 'period' else 'pill'),
         tag('a', t('nach Buchungsdatum'), href=req.url(basis='date'), cls='pill active' if basis == 'date' else 'pill')])
-    return layout.page(req, 'transactions', layout.two_columns(left, right), 'Journal', _menu2(req, 'journal', filters),
+    return layout.page(req, 'transactions', layout.two_columns(left, right), 'Journal', menu2(req, 'journal', filters),
                        period=True, status=status)
 
 
@@ -608,7 +620,7 @@ def import_page(req: Request):
     token = req.q('token')
     if token:
         staged = json.loads(_stage_path(req, token).read_text(encoding='utf-8'))
-        return layout.page(req, 'transactions', _preview(req, staged), 'Import', _menu2(req, 'import'))
+        return layout.page(req, 'transactions', _preview(req, staged), 'Import', menu2(req, 'import'))
     accounts = banking.account_options(db)
     upload = tag('form',
                  tag('table',
@@ -639,7 +651,7 @@ def import_page(req: Request):
                                      'Umsätze werden erkannt und nicht doppelt angelegt.')),
                        title='Kontoauszug mit Kontowahl importieren')
     return layout.page(req, 'transactions', layout.two_columns(left, [statement_zone(req), right]), 'Import',
-                       _menu2(req, 'import'))
+                       menu2(req, 'import'))
 
 
 def statement_zone(req: Request):
@@ -759,11 +771,11 @@ def _rules_page(req: Request, selected=None, values=None, errors=None, status: i
                layout.hint(t('Alle angegebenen Merkmale müssen zutreffen. Regeln schlagen nur vor; gebucht wird, was '
                              'bestätigt ist. Gelernte Regeln entstehen beim Buchen mit „Zuordnung merken“.')),
                method='post', action='/transactions/rules/save')
-    menu2 = _menu2(req, 'rules', join([tag('span', cls='spacer'),
+    entries = menu2(req, 'rules', join([tag('span', cls='spacer'),
                                        layout.link_button('Neue Regel', '/transactions/rules?new=1', small=True)]))
     left = layout.table(['Bezeichnung', 'Merkmale', 'Kostenart', 'Objekt', ('Treffer', 'num'), 'Herkunft', ''], rows,
                         empty='Noch keine Regeln. Sie entstehen beim Buchen.', sorting=order)
-    return layout.page(req, 'transactions', layout.two_columns(left, [layout.box(form)]), 'Regeln', menu2, status=status)
+    return layout.page(req, 'transactions', layout.two_columns(left, [layout.box(form)]), 'Regeln', entries, status=status)
 
 
 @route('GET', '/transactions/rules')

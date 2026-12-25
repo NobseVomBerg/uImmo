@@ -692,6 +692,32 @@ class Oddities(Steps):
         booked = self.open(f'/transactions/journal?id={rent}').form('/transactions/journal/save').value('PropertyID')
         self.expect(str(booked) == str(self.ids['property']['Scheune-EG']), 'Die gebuchte Miete ist nicht mitgegangen.')
 
+    @case('Ein Haus für drei Zwecke: selbst bewohnt, eigene Firma mit Keller, zwei Wohnungen vermietet')
+    def lived_in_worked_in_and_let(self) -> None:
+        """Adele lives on the ground floor and has her own firm in the office and the cellar; there is no lease with herself.
+        What the roof cost is split by the space each of them has, the cellar is the firm's alone."""
+        self.whole('Werkhof', Name='Werkhof', Street='Am Mühlrad 21', **PLACE, LandArea='800', LivingArea='320', UsableArea='40')
+        for name, kind, area, more in (('EG', 'Wohnung', '100', ''), ('Büro', 'Gewerbe', '80', '40'), ('OG1', 'Wohnung', '70', ''),
+                                       ('OG2', 'Wohnung', '70', '')):
+            self.unit(f'Werkhof-{name}', 'Werkhof', kind, Name=name, LivingArea=area, UsableArea=more)
+        self.person('mika', 'Mika', 'Hollerbusch', 'Herr', IsTenant='1')
+        self.person('lou', 'Lou', 'Sandner', IsTenant='1')
+        self.lease('wohnt', 'Werkhof-EG', ['adele'], '2020-01-01', persons=2, IsOwnUse=True, OwnUseKind='private')
+        self.lease('firma', 'Werkhof-Büro', ['adele'], '2020-01-01', IsOwnUse=True, OwnUseKind='business')
+        self.lease('mika', 'Werkhof-OG1', ['mika'], '2021-01-01', rent=60000, advance=10000)
+        self.lease('lou', 'Werkhof-OG2', ['lou'], '2021-01-01', rent=60000, advance=10000)
+        self.cash(f'{YEAR}-05-20', -1190000, 'INSTANDHALTUNG', 'Werkhof', text='Dach neu gedeckt', VatCents='19 %')
+        self.cash(f'{YEAR}-09-04', -595000, 'INSTANDHALTUNG', 'Werkhof-Büro', text='Kellerräume saniert', VatCents='19 %')
+        self.cash(f'{YEAR}-06-02', 70000, 'MIETE', 'Werkhof-OG1', 'mika', 'Miete Juni bar')
+        page = self.open(f"/transactions/year?property={self.ids['property']['Werkhof']}&year={YEAR}")
+        plain = page.plain()
+        self.expect('Wohn- und Nutzfläche , teils direkt -17.850,00 € -4.627,78 € -3.305,55 € -9.916,67 € 1.583,33 €' in plain,
+                    'Dach und Keller müssten sich auf vermietet, privat und Firma verteilen, mit der MwSt der Firma.')
+        self.expect('Miete direkt 700,00 € 700,00 €' in plain, 'Die Miete müsste ganz bei „vermietet“ stehen.')
+        self.expect('Eigene Firma (Vogelsang, Adele)' in plain and 'Eigennutzung (Vogelsang, Adele)' in plain,
+                    'Wohnung und Büro der Eigentümerin sind nicht zu unterscheiden.')
+        self.open('/transactions/year?property=')           # the filter would stay on
+
     @case('Der Mieter kauft das Haus')
     def tenant_becomes_owner(self) -> None:
         self.whole('Schmiede', Name='Alte Schmiede', Street='Am Mühlrad 9', **PLACE, LandArea='400', LivingArea='110')

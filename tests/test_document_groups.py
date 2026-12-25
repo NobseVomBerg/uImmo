@@ -91,8 +91,8 @@ def test_the_form_shows_the_types_in_their_groups_and_no_second_choice(writer, s
     ('lease', False, False), ('plans', False, False), ('other', False, False)])
 def test_the_rows_of_the_form_follow_from_the_types(writer, site, types, priced, labor):
     page = _page(writer, _store(site.a, DocumentTypes=types))
-    assert {name: ' hidden' not in _row(page, name) for name in (*PRICE_FIELDS, 'LaborCents')} \
-        == {**dict.fromkeys(PRICE_FIELDS, priced), 'LaborCents': labor}
+    assert {name: ' hidden' not in _row(page, name) for name in (*PRICE_FIELDS, 'LaborCents', 'VatCents')} \
+        == {**dict.fromkeys(PRICE_FIELDS, priced), 'LaborCents': labor, 'VatCents': labor}
     for name in ('DocumentDate', 'Description', 'ContactID', 'PropertyID', 'PeriodFrom', 'PeriodTo'):
         assert _row(page, name) == '<tr>', name
 
@@ -213,7 +213,14 @@ def schema_with_base_type() -> str:
     """The schema of version 0.4, where every document had a "BaseType"."""
     line = "    DocumentTypes TEXT NOT NULL DEFAULT 'other',\n"
     assert schema.SCHEMA.count(line) == 1 and 'BaseType' not in schema.SCHEMA
-    return schema.SCHEMA.replace(line, line + "    BaseType TEXT NOT NULL DEFAULT 'basic' CHECK (BaseType IN ('basic', 'voucher')),\n")
+    return without_uses(schema.SCHEMA).replace(line, line + "    BaseType TEXT NOT NULL DEFAULT 'basic' CHECK (BaseType IN ('basic', 'voucher')),\n")
+
+
+def without_uses(text: str) -> str:
+    """A schema from before it was known who uses what is not let, and what tax a cost contains."""
+    use, tax = ",\n    OwnUseKind TEXT NOT NULL DEFAULT 'private'\n", '    VatCents INTEGER NOT NULL DEFAULT 0,\n'
+    assert (text.count(use), text.count(tax)) == (1, 2)
+    return text.replace(use, '\n').replace(tax, '')
 
 
 @pytest.mark.parametrize('types, base, now', [

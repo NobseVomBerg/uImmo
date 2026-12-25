@@ -10,7 +10,7 @@ lease holds, to be put right there (``agreed_forms``).
 import datetime
 
 from .. import contacts, files, lease_dates, leases, money, properties, receipts
-from ..choices import SALUTATIONS
+from ..choices import OWN_USES, SALUTATIONS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..receipts.contract import COLUMNS
@@ -51,8 +51,11 @@ def _fields(db, new: bool) -> list:
         forms.Field('PropertyID', 'Einheit', 'select', True, properties.options(db, units_only=True)),
         *_tenant_fields(db),
         forms.Field('IsOwnUse', 'Eigennutzung', 'bool',
-                    help='Der Eigentümer nutzt die Einheit selbst. Als Hauptmieter den Eigentümer wählen. Seine '
-                         'Personen zählen bei der Umlage mit; sein Anteil bleibt bei ihm, ein Anschreiben gibt es nicht.'),
+                    help='Der Eigentümer nutzt die Einheit selbst, privat oder mit seiner Firma. Als Hauptmieter den Eigentümer '
+                         'wählen. Seine Personen zählen bei der Umlage mit; sein Anteil bleibt bei ihm, ein Anschreiben gibt es nicht.'),
+        forms.Field('OwnUseKind', 'Genutzt', 'select', choices=list(OWN_USES.items()), empty_label=None, only_for=('IsOwnUse', '1'), sub=True,
+                    help='Danach teilt die Jahresübersicht die Kosten auf. Gehört die Firma jemand anderem oder ist sie eine '
+                         'GmbH, hat sie einen Mietvertrag wie jeder Mieter.'),
         forms.Field('Reference', 'Vertragsnummer / Kennung', max_length=60,
                     help='Steht sie im Verwendungszweck, wird die Zahlung diesem Vertrag vorgeschlagen.'),
         forms.Field('StartDate', 'Mietbeginn', 'date', True),
@@ -421,6 +424,7 @@ def save(req: Request):
         row = {name: values[name] for name in ('PropertyID', 'Reference', 'StartDate', 'EndDate', 'Notes', 'IsOwnUse')}
         row['DepositCents'] = values['DepositCents'] or 0
         row['PaymentDay'] = values['PaymentDay'] or 3
+        row['OwnUseKind'] = values['OwnUseKind'] if values['IsOwnUse'] and values['OwnUseKind'] else 'private'
         try:
             with req.db.tx():
                 tenants, added = _chosen_tenants(req.db, values)

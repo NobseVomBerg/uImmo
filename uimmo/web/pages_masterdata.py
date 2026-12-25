@@ -140,17 +140,17 @@ def keys(req: Request):
     picker = tag('form', tag('select', [tag('option', label, value=value, selected=value == selected)
                                         for value, label in tops], name='property', data_autosubmit=True),
                  method='get', action='/masterdata/keys')
-    lines, units = [], []
+    lines, others, units = [], [], []
     if selected:
         own = {r['CostTypeID'] for r in db.q('SELECT CostTypeID FROM PropertyCostKeys WHERE PropertyID = ?', (selected,))}
         units = [dict(r) for r in db.q('SELECT ID, Abbreviation FROM Properties WHERE ParentID = ? '
                                        'ORDER BY Abbreviation COLLATE NOCASE, ID', (selected,))]
         prefix = properties.get(db, selected)['Abbreviation']
         left_out = settlement.exclusions(db, selected)
-        for cost_type in db.q('SELECT * FROM CostTypes WHERE IsAllocatable = 1 AND IsActive = 1 ORDER BY SortOrder'):
+        for cost_type in db.q("SELECT * FROM CostTypes WHERE (IsAllocatable = 1 OR Kind = 'expense') AND IsActive = 1 ORDER BY SortOrder"):
             key, meter_type = settlement.key_for(db, selected, cost_type)
             form_id = f"key{cost_type['ID']}"
-            cells = [cost_type['Name'], letter.key_label(cost_type['AllocationKey'], cost_type['MeterType'])]
+            cells = [cost_type['Name'], letter.key_label(*settlement.usual_key(cost_type))]
             out = left_out.get(cost_type['ID'], set())
             if layout.need_write(req):
                 own_checks = tag('div', [
@@ -172,9 +172,11 @@ def keys(req: Request):
                               method='post', action='/masterdata/keys/save', id=form_id)]
             else:
                 cells += [letter.key_label(key, meter_type), own_checks, '']
-            lines.append(layout.row(cells, cls='row-open' if cost_type['ID'] in own or out else ''))
+            (lines if cost_type['IsAllocatable'] else others).append(
+                layout.row(cells, cls='row-open' if cost_type['ID'] in own or out else ''))
+    heads = ['Kostenart', 'Standard', 'Für dieses Objekt', 'Nimmt nicht teil', '']
     body = tag('div', layout.box(
-        layout.table(['Kostenart', 'Standard', 'Für dieses Objekt', 'Nimmt nicht teil', ''], lines, cls='plainTable',
+        layout.table(heads, lines, cls='plainTable',
                      empty='Bitte zuerst ein Objekt anlegen.'),
         layout.hint(t('Hervorgehobene Zeilen weichen vom Standard ab. Der Schlüssel gilt für neue Abrechnungen dieses '
                       'Objekts; in einer Abrechnung lässt er sich je Posten noch ändern.')),
@@ -182,7 +184,12 @@ def keys(req: Request):
                       'eine Wohnung mit eigenem Eingang nichts von der Treppenhausreinigung. Die übrigen Einheiten '
                       'teilen sich die Kosten. Das gilt für jede Abrechnung, die noch nicht abgeschlossen ist.'))
         if len(units) > 1 else None,
-        title='Umlageschlüssel je Objekt'), cls='gridMain')
+        title='Umlageschlüssel je Objekt'), layout.box(
+        layout.table(heads, others, cls='plainTable'),
+        layout.hint([t('Diese Kosten trägt kein Mieter. Ihr Schlüssel sagt, wie sich Kosten am ganzen Haus in der'), ' ',
+                     tag('a', t('Jahresübersicht'), href=f'/transactions/year?property={selected}'), ' ',
+                     t('auf vermietet, privat und Firma verteilen.')]),
+        title='Nur für die Jahresübersicht') if others else None, cls='grid1Col gridMain')
     return layout.page(req, 'masterdata', body, 'Umlageschlüssel', menu2('keys', picker))
 
 
@@ -203,7 +210,8 @@ def keys_save(req: Request):
     without = [value for value in req.f_all('without') if value.isdigit()]
     with db.tx():
         db.execute('DELETE FROM PropertyCostKeys WHERE PropertyID = ? AND CostTypeID = ?', (property_id, cost_type_id))
-        if (key, meter_type) != (cost_type['AllocationKey'], cost_type['MeterType'] if key == 'consumption' else ''):
+        usual, usual_meter = settlement.usual_key(cost_type)
+        if (key, meter_type) != (usual, usual_meter if key == 'consumption' else ''):
             db.execute('INSERT INTO PropertyCostKeys (PropertyID, CostTypeID, AllocationKey, MeterType) VALUES (?, ?, ?, ?)',
                        (property_id, cost_type_id, key, meter_type))
         settlement.set_exclusions(db, property_id, cost_type_id, without)

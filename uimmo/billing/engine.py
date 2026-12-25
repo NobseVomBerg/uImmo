@@ -99,6 +99,7 @@ class Share:
 class Result:
     shares: list
     warnings: list
+    without: dict = field(default_factory=dict)            # (unit, key of an area) -> costs it has no part in for want of it
 
     def of_slot(self, slot_key: str) -> list:
         return [s for s in self.shares if s.slot_key == slot_key]
@@ -156,6 +157,12 @@ def _weights(item: Item, key: str, units: dict, slots: list, period_days: int):
     return pairs, total
 
 
+def without_area(without: dict) -> list:
+    """The sentences for ``Result.without``."""
+    return [f'{label}: ohne {AREA_KEYS[key]} und deshalb nicht beteiligt an: {", ".join(labels)}.'
+            for (label, key), labels in without.items()]
+
+
 def allocate(first: datetime.date, last: datetime.date, units: list, slots: list, items: list) -> Result:
     """Split every item across the slots. ``units`` and ``slots`` belong to one object; the
     slots of each unit must cover the period without gaps and overlaps."""
@@ -191,6 +198,4 @@ def allocate(first: datetime.date, last: datetime.date, units: list, slots: list
         for slot, part, labor_part, (_, basis) in zip(slots, cents, labor, pairs):
             if part or basis:
                 shares.append(Share(item.id, slot.key, part, labor_part, key, basis, total))
-    for (label, key), labels in without.items():
-        warnings.append(f'{label}: ohne {AREA_KEYS[key]} und deshalb nicht beteiligt an: {", ".join(labels)}.')
-    return Result(shares, warnings)
+    return Result(shares, warnings + without_area(without), without)

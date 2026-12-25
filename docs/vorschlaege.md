@@ -212,6 +212,7 @@ einziges gehört, sonst das einzige Objekt des Bestands.
 | Objekt | wie bei den Buchungsvorschlägen (`find_mentioned`). Nennt der Text keines oder nur das Haus, gilt das Objekt, auf das die Datei gezogen wurde |
 | Kostenart | Bisherige Buchungen des Kontakts: eine Kostenart → diese; mehrere → die, auf die die Stichwörter zeigen. Sonst die Stichwörter allein |
 | Lohnanteil | Zeilen mit „Lohnanteil“, „Lohnkosten“, „Arbeitskosten“ |
+| MwSt | Zeilen mit „MwSt“, „USt“, „Umsatzsteuer“, wenn ihr Betrag auf den Cent zu Gesamtbetrag und Steuersatz passt (19, 7, 16, 5 %); bei zwei Sätzen auf einer Rechnung bleibt sie leer |
 
 Ein Versorger rechnet Wasser und Strom ab, und seine Anschrift kann „Am Wasserwerk“ heißen: Zwischen
 Wasser- und Stromabrechnung entscheidet die Titelzeile. Eine „Jahresabrechnung“ ist nur dann die einer WEG,
@@ -299,7 +300,7 @@ wird das Modell unter *Einstellungen* (Endpunkt und Modellname); gelesen wird es
 **Was passt.** Zwei Stufen, und keine verknüpft oder bucht von selbst:
 
 - *Gleicher Betrag* plus mindestens ein weiteres Merkmal, mit Bewertung wie bei den Buchungsvorschlägen. „Verknüpfen
-  und buchen“ bucht eine offene Bewegung mit Kostenart, Objekt, Zeitraum und Lohnanteil der Rechnung. Umgekehrt
+  und buchen“ bucht eine offene Bewegung mit Kostenart, Objekt, Zeitraum, Lohnanteil und MwSt der Rechnung. Umgekehrt
   erscheint die Rechnung an der Kontobewegung als Vorschlag.
 - *Gleicher Empfänger* bei anderem Betrag (`movements_for`, `documents_for`): Bankverbindung, Nummer im
   Verwendungszweck oder Name. Das sind Abschläge und laufende Zahlungen; sie stehen mit dem Grund da, ohne Bewertung.
@@ -314,8 +315,8 @@ wird das Modell unter *Einstellungen* (Endpunkt und Modellname); gelesen wird es
   - Was schon als **andere Kostenart** gebucht ist, passt nicht: Viele Versorger liefern Strom und Wasser.
 
 **Wie mehrere auf einmal gebucht werden** (`attach`): alle oder keine, mit der gewählten Kostenart und dem Objekt.
-Zeitraum und Lohnanteil der Rechnung bekommt die eine Zahlung mit ihrem Betrag. Ergeben mehrere zusammen den Betrag,
-teilen sie sich den Lohnanteil, und den Zeitraum, wenn er in einem Jahr liegt. Abschläge bekommen keines von beiden:
+Zeitraum, Lohnanteil und MwSt der Rechnung bekommt die eine Zahlung mit ihrem Betrag. Ergeben mehrere zusammen den Betrag,
+teilen sie sich Lohnanteil und MwSt, und den Zeitraum, wenn er in einem Jahr liegt. Abschläge bekommen nichts davon:
 Nichts sagt, für welchen Teil des Zeitraums sie sind, und ohne Zeitraum zählt eine Buchung am Tag der Zahlung.
 
 Ein Mietvertrag bucht nie: Mieten brauchen ihren Monat und werden unter „Zahlungen der Mieter“ oder an der Kontobewegung

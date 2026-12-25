@@ -18,7 +18,7 @@ import re
 from .. import money
 from .browser import Browser, FormError, Page
 
-LINE_NAMES = ['amount', 'cost_type', 'property', 'lease', 'period_from', 'period_to', 'text', 'labor', 'contact']
+LINE_NAMES = ['amount', 'cost_type', 'property', 'lease', 'period_from', 'period_to', 'text', 'labor', 'vat', 'contact']
 
 
 class WalkError(Exception):
@@ -345,7 +345,7 @@ class Steps:
 
     def book_lines(self, page: Page, lines: list, learn: bool = True, refused: bool = False):
         """Fill the booking editor: ``lines`` are dicts with ``amount`` (cents), ``cost_type`` (code) and,
-        where needed, ``property``, ``lease`` (keys), ``from``, ``to``, ``text``, ``labor``. ``refused``: the
+        where needed, ``property``, ``lease`` (keys), ``from``, ``to``, ``text``, ``labor``, ``vat``. ``refused``: the
         app must not take them; then the page that says so is returned."""
         form = self.editor(page)
         for _ in lines[len(form.named('amount')):]:
@@ -357,7 +357,8 @@ class Steps:
             'lease': [self.ids['lease'][line['lease']] if line.get('lease') else '' for line in lines],
             'period_from': [line.get('from', '') for line in lines], 'period_to': [line.get('to', '') for line in lines],
             'text': [line.get('text', '') for line in lines],
-            'labor': [self.eur(line['labor']) if line.get('labor') else '' for line in lines], 'learn': learn}
+            'labor': [self.eur(line['labor']) if line.get('labor') else '' for line in lines],
+            'vat': [line.get('vat', '') for line in lines], 'learn': learn}
         if refused:
             return self.send(form, changes, expect='error')
         self.book(form, changes)

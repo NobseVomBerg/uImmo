@@ -100,13 +100,21 @@ def delete(db, settlement_id) -> None:
 
 # ── items ────────────────────────────────────────────────────────────────────
 
+def usual_key(cost_type) -> tuple:
+    """Allocation key and meter type of a cost type where the object has no choice of its own. A cost no tenant shares has
+    none by itself; the overview of a year splits it by all the space there is."""
+    if cost_type['AllocationKey'] == 'direct' and not cost_type['IsAllocatable']:
+        return 'total_area', ''
+    return cost_type['AllocationKey'], cost_type['MeterType']
+
+
 def key_for(db, top_id: int, cost_type) -> tuple:
-    """Allocation key and meter type of a cost type on an object: the object's own choice, else the default."""
+    """Allocation key and meter type of a cost type on an object: the object's own choice, else the usual one."""
     own = db.one('SELECT AllocationKey, MeterType FROM PropertyCostKeys WHERE PropertyID = ? AND CostTypeID = ?',
                  (top_id, cost_type['ID']))
     if own:
         return own['AllocationKey'], own['MeterType']
-    return cost_type['AllocationKey'], cost_type['MeterType']
+    return usual_key(cost_type)
 
 
 def exclusions(db, top_id) -> dict:
@@ -342,9 +350,8 @@ def _decimal(value) -> Decimal:
     return Decimal(str(value)) if value is not None else Decimal(0)
 
 
-def _person_days(db, lease, first: datetime.date, last: datetime.date) -> int:
-    """Persons times days for a lease between two days, following the persons of its terms."""
-    terms = leases.terms(db, lease['ID'])
+def person_days(terms: list, first: datetime.date, last: datetime.date) -> int:
+    """Persons times days between two days, following the persons of the terms of a lease."""
     if not terms:
         return (last - first).days + 1
     total = 0
@@ -357,11 +364,13 @@ def _person_days(db, lease, first: datetime.date, last: datetime.date) -> int:
     return total
 
 
-def _slots(db, units: list, first: datetime.date, last: datetime.date):
+def occupancies(units: list, leases_of: dict, terms_of: dict, first: datetime.date, last: datetime.date) -> tuple:
+    """Who has each unit from ``first`` to ``last``, vacancies included: the slots of the engine and ``{key of a slot: its
+    lease}``. ``leases_of``: unit ID -> its leases by their start; ``terms_of``: lease ID -> its rents."""
     slots, lease_of = [], {}
     for unit in units:
         cursor, gap = first, 0
-        for lease in leases.list_all(db, property_ids=[unit['ID']], period=(first, last)):
+        for lease in leases_of.get(unit['ID'], ()):
             shared = overlap(lease['StartDate'], lease['EndDate'], first, last)
             if not shared or shared[0] < cursor:
                 continue
@@ -370,9 +379,9 @@ def _slots(db, units: list, first: datetime.date, last: datetime.date):
                 slots.append(engine.Slot(f"V{unit['ID']}-{gap}", unit['ID'], None, cursor,
                                          shared[0] - datetime.timedelta(days=1), 0, 'Leerstand'))
             key = f"L{lease['ID']}"
-            label = f"Eigennutzung ({lease['Tenants']})" if lease['IsOwnUse'] else lease['Tenants']
             slots.append(engine.Slot(key, unit['ID'], lease['ID'], shared[0], shared[1],
-                                     _person_days(db, lease, shared[0], shared[1]), label))
+                                     person_days(terms_of[lease['ID']], shared[0], shared[1]),
+                                     leases.who(lease) if lease['IsOwnUse'] else lease['Tenants']))
             lease_of[key] = lease
             cursor = shared[1] + datetime.timedelta(days=1)
         if cursor <= last:
@@ -401,7 +410,11 @@ def compute(db, settlement_id) -> dict:
     units = [engine.Unit(row['ID'], row['Abbreviation'], _decimal(row['LivingArea']), _decimal(row['UsableArea']),
                          row['Share'] or 0, expects_area=row['ObjectType'] not in properties.NO_LIVING_AREA)
              for row in unit_rows]
-    slots, lease_of = _slots(db, unit_rows, first, last)
+    leases_of, terms_of = {}, {}
+    for lease in leases.list_all(db, property_ids=[row['ID'] for row in unit_rows], period=(first, last)):
+        leases_of.setdefault(lease['PropertyID'], []).append(lease)
+        terms_of[lease['ID']] = leases.terms(db, lease['ID'])
+    slots, lease_of = occupancies(unit_rows, leases_of, terms_of, first, last)
     abbreviation = {row['ID']: row['Abbreviation'] for row in unit_rows}
     left_out = exclusions(db, top['ID'])
     for item in all_items:

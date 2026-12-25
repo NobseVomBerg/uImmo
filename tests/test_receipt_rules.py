@@ -13,7 +13,7 @@ SUPPLIER = make_iban('DE', '200000000000000002')
 OTHER = make_iban('DE', '300000000000000003')
 
 # fields whose quote is the line of the receipt they were read from
-LINE_FIELDS = ('document_type', 'date', 'amount', 'labor', 'invoice_number', 'period_from', 'period_to',
+LINE_FIELDS = ('document_type', 'date', 'amount', 'labor', 'vat', 'invoice_number', 'period_from', 'period_to',
                'counterparty_iban')
 
 
@@ -103,6 +103,7 @@ def test_craftsman_invoice(db, cost):
     assert reading.get('date') == '2025-03-14'
     assert reading.get('amount') == 119000
     assert reading.get('labor') == 60000
+    assert reading.get('vat') == 19000
     assert reading.get('counterparty_iban') == SUPPLIER
     assert reading.get('cost_type_id') == cost('INSTANDHALTUNG')
     assert 'period_from' not in reading.fields

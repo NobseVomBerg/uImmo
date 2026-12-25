@@ -37,7 +37,7 @@ ICONS = {'.pdf': '📄', '.png': '🖼', '.jpg': '🖼', '.jpeg': '🖼', '.gif'
 READING_LABELS = {'document_type': 'Art', 'date': 'Datum', 'amount': 'Betrag', 'invoice_number': 'Nummer',
                   'counterparty_name': 'Aussteller', 'counterparty_iban': 'IBAN', 'contact_id': 'Kontakt',
                   'property_id': 'Objekt', 'cost_type_id': 'Kostenart', 'period_from': 'Zeitraum von',
-                  'period_to': 'Zeitraum bis', 'labor': 'Lohnanteil'}
+                  'period_to': 'Zeitraum bis', 'labor': 'Lohnanteil', 'vat': 'MwSt'}
 SOURCES = {'rule': 'Regel', 'model': 'Modell', 'context': 'Bestand', 'user': 'Angabe'}
 
 FILED_LEASE = 'Nur abgelegt, ohne Mietvertrag. Unter „Dokumente“ lässt er sich später noch anlegen.'
@@ -45,8 +45,9 @@ FILED_BILL = 'Nur abgelegt. Eine Kontobewegung lässt sich später noch zuordnen
 SHOWN_PAYMENTS = 13             # of a document on its own page: a year of monthly payments and the rest at its end
 
 #: what only a paper with a price has. On a tenancy agreement, a plan or a letter these rows are hidden and their
-#: columns stay as they are; so does the labour share on everything but a bill.
+#: columns stay as they are; so do the labour share and the tax on everything but a bill.
 PRICE_FIELDS = ('AmountCents', 'InvoiceNumber', 'CounterpartyName', 'CounterpartyIBAN', 'CostTypeID', 'CostBearer')
+BILL_FIELDS = ('LaborCents', 'VatCents')
 
 
 def _fields(db) -> list:
@@ -67,9 +68,10 @@ def _fields(db) -> list:
         forms.Field('PeriodFrom', 'Zeitraum von', 'date'),
         forms.Field('PeriodTo', 'Zeitraum bis', 'date'),
         forms.Field('LaborCents', 'Lohnanteil', 'money', help='Darin enthaltene Arbeitskosten (§ 35a EStG).'),
+        forms.vat_field(),
     ]
     for field in fields:
-        types = PRICED_TYPES if field.name in PRICE_FIELDS else BILL_TYPES if field.name == 'LaborCents' else None
+        types = PRICED_TYPES if field.name in PRICE_FIELDS else BILL_TYPES if field.name in BILL_FIELDS else None
         if types:
             field.only_for = ('DocumentTypes', [code for code in DOCUMENT_TYPES if code in types])
     return fields
@@ -212,7 +214,7 @@ def _reading_box(req: Request, doc) -> Safe:
         if not found:
             continue
         value = found['value']
-        if name in ('amount', 'labor'):
+        if name in ('amount', 'labor', 'vat'):
             value = money.fmt(value)
         elif name in ('date', 'period_from', 'period_to'):
             value = fmt_date(value)
@@ -582,7 +584,7 @@ def save(req: Request):
     is_lease = 'lease' in values['DocumentTypes']
     values['DocumentTypes'] = ','.join(values['DocumentTypes']) or 'other'
     values['CostBearer'] = values['CostBearer'] or ''
-    values['LaborCents'] = values['LaborCents'] or 0
+    values.update({name: values[name] or 0 for name in BILL_FIELDS})
     values['Status'] = 'confirmed'
     if req.f('next') == 'file' and (is_lease or document_group(values['DocumentTypes']) == 'bill'):
         values['IsFiledOnly'] = 1

@@ -81,7 +81,7 @@ sie trotzdem.
 
 ## Eigennutzung
 
-Ein Nutzungszeitraum kann auch der Eigentümer selbst sein (Mietvertrag mit `IsOwnUse`). Er wird behandelt wie
+Ein Nutzungszeitraum kann auch der Eigentümer selbst sein, privat oder mit seiner Firma (Mietvertrag mit `IsOwnUse`). Er wird behandelt wie
 ein Mieter – seine Personen und sein Verbrauch zählen –, aber sein Anteil bleibt bei ihm: keine
 Vorauszahlungen, kein Anschreiben. Ohne diesen Eintrag gilt die Wohnung als Leerstand und wiegt bei Umlage
 nach Personen nichts, womit die Mieter zu viel trügen.

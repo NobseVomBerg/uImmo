@@ -42,15 +42,15 @@ STATEMENT_TYPES = frozenset({'weg_statement', 'budget'})
 _COLUMNS = {'date': 'DocumentDate', 'amount': 'AmountCents', 'invoice_number': 'InvoiceNumber',
             'counterparty_name': 'CounterpartyName', 'counterparty_iban': 'CounterpartyIBAN',
             'contact_id': 'ContactID', 'property_id': 'PropertyID', 'cost_type_id': 'CostTypeID',
-            'period_from': 'PeriodFrom', 'period_to': 'PeriodTo', 'labor': 'LaborCents'}
+            'period_from': 'PeriodFrom', 'period_to': 'PeriodTo', 'labor': 'LaborCents', 'vat': 'VatCents'}
 DECLARED = 'beim Hochladen so angegeben'
 #: what only a bill has; read from any other kind of document it is a number that means something else
-_BILL_ONLY = ('amount', 'cost_type_id', 'labor')
+_BILL_ONLY = ('amount', 'cost_type_id', 'labor', 'vat')
 #: what the rules for bills may find in a tenancy agreement and ``lease`` knows better
 _OF_LEASE = ('invoice_number', 'counterparty_name', 'counterparty_iban', 'period_from', 'period_to')
 _EMPTY = {'AmountCents': None, 'InvoiceNumber': '', 'CounterpartyName': '', 'CounterpartyIBAN': '',
           'ContactID': None, 'PropertyID': None, 'CostTypeID': None, 'PeriodFrom': None, 'PeriodTo': None,
-          'LaborCents': 0}
+          'LaborCents': 0, 'VatCents': 0}
 
 
 def model_settings(db) -> dict:
@@ -245,7 +245,7 @@ def _as_no_bill(reading, type_code: str) -> None:
     """Correct what the rules for invoices make of a paper that asks for no payment, whatever numbers it holds. A
     contract keeps who it is with, its kind of cost and an amount that is named as one; a statement for a tenant what
     is left to pay on it. Everything else has none of it, and nobody issued it: only a known contact stays."""
-    amount, drop = reading.fields.get('amount'), ['labor']
+    amount, drop = reading.fields.get('amount'), ['labor', 'vat']
     if type_code == 'contract':
         named = amount and not {rules.NOTE_LARGEST, rules.NOTE_WEAK} & set(reading.notes)
     else:
@@ -263,7 +263,7 @@ def _as_statement(db, reading, content: str, type_code: str) -> None:
     """Correct what the rules for invoices make of a property manager's statement or budget: such a
     paper has many kinds of cost and none of its own, its sums are not what is paid, and no
     labour share stands for the whole. What is paid is the result of the statement."""
-    for name in ('cost_type_id', 'labor', 'amount'):
+    for name in ('cost_type_id', 'labor', 'vat', 'amount'):
         reading.fields.pop(name, None)
     cost_types = [dict(r) for r in db.q('SELECT ID, Code, Name, Keywords, IsAllocatable FROM CostTypes WHERE IsActive = 1')]
     found = statement.read(content, cost_types)

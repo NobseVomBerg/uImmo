@@ -94,6 +94,8 @@ _NOT_TOTAL = ('netto', 'zzgl', 'zwischensumme', 'uebertrag', 'vorauszahlung', 'a
               'rabatt', 'skonto')
 _LABOR = ('lohnanteil', 'lohnkosten', 'arbeitskosten', 'arbeitslohn', 'anteil arbeit', 'davon lohn',
           'arbeitsleistung', 'haushaltsnahe')
+_VAT = re.compile(r'mwst|mehrwertsteuer|umsatzsteuer|(?<![a-z])ust(?![a-z])')
+_VAT_RATES = (19, 7, 16, 5)         # the last two: the second half of 2020
 _DATE_LABELS = ('rechnungsdatum', 'belegdatum', 'bescheiddatum', 'ausstellungsdatum', 'datum der rechnung',
                 'datum des bescheids', 'datum')
 _NOT_DOCUMENT_DATE = ('liefer', 'leistung', 'faellig', 'zahlbar', 'valuta', 'geburt', 'zeitraum', 'bis zum',
@@ -122,7 +124,7 @@ _FORMS = re.compile(r'\b(gmbh|ag|ug|kg|ohg|gbr|mbh|e\.k\.|e\.v\.|eg|se|stadtwerk
 class Reading:
     """What was read. ``fields[name]`` is ``{'value', 'quote', 'source'}``; names:
     document_type, date, amount (cents), invoice_number, counterparty_name, counterparty_iban,
-    contact_id, property_id, cost_type_id, period_from, period_to, labor (cents)."""
+    contact_id, property_id, cost_type_id, period_from, period_to, labor (cents), vat (cents)."""
     fields: dict = field(default_factory=dict)
     keys: list = field(default_factory=list)
     notes: list = field(default_factory=list)
@@ -349,6 +351,19 @@ def _labor(reading: Reading, lines: list) -> None:
                 return
 
 
+def _vat(reading: Reading, lines: list) -> None:
+    """The tax the total contains. It is taken only where a line names it and its amount is, to the cent, what the total
+    contains at one of the rates there are. A bill with two rates does not fit and stays without."""
+    if not reading.get('amount'):
+        return
+    fitting = [money.tax_within(reading.get('amount'), rate) for rate in _VAT_RATES]
+    for line in lines:
+        for value in map(abs, _amounts(line) if _VAT.search(fold(line)) else ()):
+            if value and any(abs(value - cents) <= 1 for cents in fitting):
+                reading.set('vat', value, line)
+                return
+
+
 def _numbers(reading: Reading, lines: list) -> None:
     best = None
     for line in lines:
@@ -502,6 +517,7 @@ def read_text(text: str, ctx: ReadContext) -> Reading:
     _date(reading, lines)
     _total(reading, lines)
     _labor(reading, lines)
+    _vat(reading, lines)
     _numbers(reading, lines)
     _period(reading, lines)
     _counterparty(reading, lines, text, ctx)

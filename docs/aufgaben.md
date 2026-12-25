@@ -35,8 +35,10 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
   oder trennen lassen sich zwei Verträge nicht.
 - Eine Ratenzahlung (Kaution, Mietschuld) wird nicht vereinbart, nur erkannt: Bleibt eine Rate aus, sagt es niemand.
 - Übergabeprotokoll, Serienbriefe, Wiedervorlagen und Fristen (Abrechnungsfrist, Vertragsende).
-- Jahresübersicht je Objekt für die Anlage V (Einnahmen, Werbungskosten nach Gruppen). Die Summen je Kostenart
-  im Journal sind der Anfang.
+- Die Jahresübersicht teilt Kosten nach Nutzung auf, füllt aber keine Anlage V: Es fehlen Abschreibungen, größere
+  Erhaltungsaufwendungen, die sich auf mehrere Jahre verteilen, und die Zeilen des Vordrucks.
+- Jahresexport für alle Objekte und Einheiten als ODF-Tabelle ([Issue 2](https://github.com/NobseVomBerg/uImmo/issues/2)).
+- Eine Einheit ist immer ganz privat, Firma oder vermietet. Ein Arbeitszimmer in der eigenen Wohnung braucht eine eigene Einheit.
 
 ## Buchungen und Import
 
@@ -76,6 +78,7 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Unter Windows endet ein nach Zeitablauf noch laufendes Tesseract nicht mit dem Leser-Prozess.
 - Der Modell-Leser ist gegen eine Attrappe getestet, nicht gegen ein echtes Modell.
 - E-Rechnungen (XRechnung, ZUGFeRD) strukturiert lesen statt über den Text.
+- Eine Rechnung mit zwei Steuersätzen bleibt ohne MwSt; sie wird von Hand eingetragen.
 - Mehrseitige Sammelscans in einzelne Belege teilen.
 
 ## Oberfläche und App

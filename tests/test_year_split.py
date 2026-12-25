@@ -18,7 +18,7 @@ from uimmo.billing import settlement
 from uimmo.errors import ValidationError
 
 LINE = {'AmountCents': -123456, 'CostTypeID': 7, 'PropertyID': 3, 'LeaseID': None, 'ContactID': None, 'Text': 'Gas',
-        'PeriodFrom': '2024-07-01', 'PeriodTo': '2025-06-30', 'LaborCents': 10001}
+        'PeriodFrom': '2024-07-01', 'PeriodTo': '2025-06-30', 'LaborCents': 10001, 'VatCents': 0}
 
 
 # ── the parts ────────────────────────────────────────────────────────────────

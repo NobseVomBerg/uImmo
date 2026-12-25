@@ -400,11 +400,11 @@ def _document_suggestions(ctx: Context, tx, fallback) -> list:
                 if why:
                     reasons.append(why)
         period = (doc['PeriodFrom'], doc['PeriodTo']) if doc['PeriodFrom'] else None
-        labor = min(doc['LaborCents'] or 0, abs(tx['AmountCents']))
+        labor, vat = (min(doc[name] or 0, abs(tx['AmountCents'])) for name in ('LaborCents', 'VatCents'))
         title = f"Beleg: {doc['Description'] or doc['CounterpartyName'] or doc['FileName']}"
         out.append(Suggestion(score, 'document', title, reasons,
                               [_line(tx['AmountCents'], cost_type, property_id, None, doc['ContactID'],
-                                     (doc['Description'] or tx['Purpose'])[:120], period, labor)],
+                                     (doc['Description'] or tx['Purpose'])[:120], period, labor, vat)],
                               document_id=doc['ID'], key=f"doc{doc['ID']}"))
     return out
 

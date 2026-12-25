@@ -119,9 +119,11 @@ Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anred
   erledigt, auch wenn es gespeichert ist. Es trägt „Vertrag fehlt“ statt „bestätigt“ und steht mit „Mietvertrag
   anlegen“ oben auf dieser Seite und an seinem Objekt. „Nur ablegen“ behält das Papier ohne Vertrag, etwa das eines
   früheren Mieters. Gibt es den Vertrag schon, bietet das Formular an, das Dokument zu ihm zu legen.
-- **Eigennutzung:** Wohnt der Eigentümer selbst in einer Einheit, wird das wie ein Vertrag eingetragen, mit dem
+- **Eigennutzung:** Nutzt der Eigentümer eine Einheit selbst, wird das wie ein Vertrag eingetragen, mit dem
   Eigentümer als Nutzer und dem Haken „Eigennutzung“. Seine Personen zählen bei der Umlage mit; sein Anteil
-  bleibt bei ihm, es gibt kein Anschreiben und keinen Rückstand.
+  bleibt bei ihm, es gibt kein Anschreiben und keinen Rückstand. „Genutzt“ sagt, ob er dort privat wohnt oder seine
+  eigene Firma arbeitet; danach teilt die Jahresübersicht die Kosten auf. Eine GmbH oder eine Firma, die ihm nicht
+  allein gehört, ist ein Mieter wie jeder andere.
 
 ### Zahlungen der Mieter `/leases/payments?id=ID`
 
@@ -150,7 +152,8 @@ Rechts zur gewählten Bewegung:
 - Angaben der Bank; „Ignorieren“ (nicht relevant) oder „Buchung aufheben“.
 - **Vorschläge** mit Gründen und Zeilen; „Übernehmen“ bucht, „Im Editor ändern“ lädt die Zeilen in den Editor. Haben
   dieselben Mieter noch mehr offene Zahlungen, führt „Ansehen und buchen“ zu allen auf einmal.
-- **Editor:** eine oder mehrere Zeilen mit Betrag, Kostenart, Objekt, Mietvertrag, Zeitraum, Text, Lohnanteil.
+- **Editor:** eine oder mehrere Zeilen mit Betrag, Kostenart, Objekt, Mietvertrag, Zeitraum, Text, Lohnanteil, MwSt.
+  Die MwSt lässt sich als Betrag oder als Steuersatz eintragen: „19 %“ rechnet sie aus dem Betrag heraus.
   Der Rest zum Betrag der Bewegung wird mitgerechnet; gebucht wird nur, wenn die Zeilen den Betrag ergeben.
   „Zuordnung merken“ lernt für das nächste Mal. „Zeile hinzufügen“ teilt die Bewegung auf. „Zum Jahreswechsel
   teilen“ verteilt eine Zeile, deren Zeitraum über den Jahreswechsel reicht, nach Tagen auf die Jahre; gebucht wird
@@ -172,6 +175,26 @@ Alle Buchungen mit Datum, Objekt, Kostenart, Text, Zeitraum und Betrag, wahlweis
 nach Buchungsdatum, mit Summen für Einnahmen, Ausgaben und Überschuss. Rechts: Buchungen ohne Kontobewegung
 anlegen (Barzahlung, Korrektur) und die Summen je Kostenart. An einer solchen Buchung hängen ihre Dokumente wie an
 einer Kontobewegung.
+
+### Jahresübersicht `/transactions/year`
+
+Was ein Objekt im gewählten Zeitraum eingebracht und gekostet hat, je Kostenart und aufgeteilt nach Nutzung:
+**vermietet, privat, Firma**. Ohne gewähltes Objekt steht je Objekt eine Zeile da, dazu, was an keinem Objekt gebucht ist.
+Am Objekt führt „Jahresübersicht“ dorthin. Gespeichert wird nichts, gerechnet wird aus den Buchungen (`uimmo/usage.py`).
+
+- Was an einem Mietvertrag oder einer Einheit gebucht ist, zählt ganz zu deren Nutzung. Kosten am ganzen Haus gehen
+  nach dem Schlüssel ihrer Kostenart auf alle Einheiten, auch die eigenen. Für umlagefähige Kosten ist das der Schlüssel
+  der Nebenkostenabrechnung, für die übrigen (Dach, Zinsen, Verwaltung) „Wohn- und Nutzfläche“, solange unter
+  *Stammdaten → Umlageschlüssel je Objekt* nichts anderes steht. Ein Klick auf den Schlüssel führt hin.
+- Maßgeblich ist die Nutzung in der Zeit, für die gezahlt wurde, ohne Zeitraum am Tag der Zahlung. Eine Reparatur im
+  Februar bleibt privat, auch wenn die Wohnung ab Juli vermietet ist.
+- **Leerstand** zählt zu dem, was danach kommt, sonst zu dem, was davor war; eine Einheit, die nie belegt war, zählt als
+  vermietet. Unter „Nutzung der Einheiten“ steht jeder Zeitraum mit seinem Grund.
+- **MwSt:** Ist sie an der Buchung eingetragen, zeigt die letzte Spalte, was davon auf die Firma entfällt. Aus einer Rechnung
+  wird sie gelesen, wenn sie genau zu Betrag und Steuersatz passt, und geht mit in die Buchung. MwSt auf Mieten gibt es nicht.
+- Einnahmen am ganzen Haus ohne Mietvertrag zählen als vermietet; ihre Summe steht dabei.
+- Voreingestellt ist das Buchungsdatum, also was in dem Jahr bezahlt wurde. „nach Leistungszeitraum“ rechnet wie das Journal.
+- Kaution, Tilgung und Umbuchungen zählen nicht mit. Abschreibungen kennt die App nicht.
 
 ### Import `/transactions/import`
 
@@ -206,7 +229,7 @@ Mehrere Typen je Dokument sind möglich; es zählt die erste Gruppe, aus der ein
 
 Rechts zum gewählten Dokument: Öffnen, Herunterladen, „Neu lesen“, „Mit Modell lesen“ (wenn eingerichtet); die
 Felder; „Speichern und bestätigen“. Die Felder folgen dem Typ sofort: Betrag, Nummer, Aussteller, IBAN, Kostenart
-und Kostenträger haben alle Rechnungen und aus der zweiten Gruppe alles außer dem Mietvertrag, den Lohnanteil nur
+und Kostenträger haben alle Rechnungen und aus der zweiten Gruppe alles außer dem Mietvertrag, Lohnanteil und MwSt nur
 Rechnungen. Was ausgeblendet ist, bleibt beim Speichern unangetastet und steht auch in keiner Liste. Bei einem
 Mietvertrag ohne Vertrag heißt der Knopf „Speichern und weiter zum Mietvertrag“. **„Nur ablegen“** behält ein Papier,
 das auf nichts warten soll: einen Mietvertrag ohne Vertrag, eine alte oder privat bezahlte Rechnung. Darunter:
@@ -302,7 +325,8 @@ des Papiers erscheinen im Anschreiben. Ein zweites Übernehmen ersetzt das erste
   zu genau einem Objekt gehört, schlägt dieses Objekt bei jeder Buchung vor.
 - **Umlageschlüssel je Objekt:** je umlagefähiger Kostenart ein abweichender Schlüssel, und unter „Nimmt nicht
   teil“ die Einheiten, die von dieser Kostenart nichts tragen (eine Wohnung mit eigenem Eingang nichts von der
-  Treppenhausreinigung). Mindestens eine Einheit muss übrig bleiben.
+  Treppenhausreinigung). Mindestens eine Einheit muss übrig bleiben. Darunter stehen die Kosten, die kein Mieter trägt:
+  Ihr Schlüssel gilt nur für die Jahresübersicht.
 - **Zähler:** je Einheit, mit Ständen. Bei einem Zählertausch bekommt der alte einen letzten Stand und der neue
   einen eigenen Eintrag mit seinem ersten Stand; die Abrechnung zählt beide zusammen (`nebenkosten.md`).
 

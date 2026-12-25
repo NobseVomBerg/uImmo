@@ -46,7 +46,7 @@ Settlements ─┬─< SettlementItems >── CostTypes
 | `Contacts` | Personen und Firmen mit Rollen `IsOwner`, `IsTenant`, `IsSupplier`; `MatchText` sind Suchbegriffe für Kontoauszug und Beleg, etwa ein früherer Name. Anschrift bei einem Mieter nur, wenn sie von der seiner Einheit abweicht (leer = wie die Einheit, `addresses.shown`) |
 | `ContactBankAccounts` | IBANs eines Kontakts. Darüber findet eine Kontobewegung ihren Mieter oder Dienstleister |
 | `Ownerships` | Eigentümer eines Objekts oder einer Einheit mit Bruchteil (`ShareNumerator`/`ShareDenominator`), `FromDate` (Kauf) und `ToDate` (Verkauf) |
-| `Leases` | Mietvertrag über eine Einheit: `StartDate`, `EndDate`, `DepositCents`, `Reference` (Kennung für die Zuordnung), `PaymentDay`, `IsOwnUse` (der Eigentümer nutzt die Einheit selbst). Je Einheit überschneiden sich Verträge nicht. Zieht jemand im Haus um, ist das ein zweiter Vertrag; dass er auf den ersten folgt, wird aus Mietern und Daten erkannt und nicht gespeichert (`tenancies.moves`) |
+| `Leases` | Mietvertrag über eine Einheit: `StartDate`, `EndDate`, `DepositCents`, `Reference` (Kennung für die Zuordnung), `PaymentDay`, `IsOwnUse` (der Eigentümer nutzt die Einheit selbst) und dazu `OwnUseKind` (`private` oder `business`, seine eigene Firma). Je Einheit überschneiden sich Verträge nicht. Zieht jemand im Haus um, ist das ein zweiter Vertrag; dass er auf den ersten folgt, wird aus Mietern und Daten erkannt und nicht gespeichert (`tenancies.moves`) |
 | `LeaseTenants` | Mieter eines Vertrags, einer ist `IsPrimary` |
 | `LeaseTerms` | Miethöhe ab `ValidFrom`: `ColdRentCents`, `OperatingAdvanceCents`, `HeatingAdvanceCents`, `OtherCents`, `Persons`. Eine Mietanpassung ist eine neue Zeile |
 
@@ -57,9 +57,9 @@ Settlements ─┬─< SettlementItems >── CostTypes
 | `BankAccounts` | Konten des Bestands: `AccountType` (Mietenkonto, Kautionskonto, WEG-Konto, Kasse …), `IBAN`, `OpeningBalanceCents` |
 | `Imports` | Ein importierter Auszug: Datei, Format, Zahl neuer und doppelter Zeilen. Ein Import lässt sich zurücknehmen |
 | `BankTransactions` | Zeile eines Auszugs, unverändert wie von der Bank: Datum, `AmountCents` (negativ = Ausgang), Gegenseite, IBAN, Verwendungszweck, Referenzen, `DedupKey` (eindeutig), `Status` (`open`, `booked`, `ignored`) |
-| `Bookings` | Wofür ein (Teil-)Betrag war: `CostTypeID`, `PropertyID`, `LeaseID`, `ContactID`, `PeriodFrom`/`PeriodTo` (Leistungszeitraum; leer = Buchungsdatum), `LaborCents` (Arbeitskosten nach § 35a EStG), `Source`. Ohne `TransactionID` ist es eine Handbuchung (Kasse) |
+| `Bookings` | Wofür ein (Teil-)Betrag war: `CostTypeID`, `PropertyID`, `LeaseID`, `ContactID`, `PeriodFrom`/`PeriodTo` (Leistungszeitraum; leer = Buchungsdatum), `LaborCents` (Arbeitskosten nach § 35a EStG), `VatCents` (enthaltene MwSt, immer positiv), `Source`. Ohne `TransactionID` ist es eine Handbuchung (Kasse) |
 | `CostTypes` | Kostenarten: `Kind` (Einnahme, Ausgabe, neutral), `CostGroup`, `IsAllocatable` (umlagefähig), `AllocationKey` und `MeterType` (Standard-Umlageschlüssel), `BetrKVNo`, `Keywords` (Stichwörter für Vorschläge). Eine Mietzahlung wird als Ganzes auf `MIETE` gebucht (seit Schema 3); `KALTMIETE`, `BK_VORAUSZAHLUNG`, `HK_VORAUSZAHLUNG` und `MIETE_SONSTIGE` bleiben für ältere Buchungen und einzeln überwiesene Teile |
-| `PropertyCostKeys` | Abweichender Umlageschlüssel einer Kostenart für ein Objekt |
+| `PropertyCostKeys` | Abweichender Umlageschlüssel einer Kostenart für ein Objekt; bei Kosten, die kein Mieter trägt, der Schlüssel der Jahresübersicht |
 | `BookingRules` | Regeln für Vorschläge: Merkmale (`MatchIBAN`, `MatchName`, `MatchPurpose`, `Direction`) und Ziel (Kostenart, Objekt, Mietvertrag, Kontakt), `HitCount`, `IsLearned` |
 
 Eine Kontobewegung ist `booked`, wenn ihre Buchungen ihren Betrag ergeben. Das prüft `banking.book`.
@@ -68,7 +68,7 @@ Eine Kontobewegung ist `booked`, wenn ihre Buchungen ihren Betrag ergeben. Das p
 
 | Tabelle | Zweck und wichtige Spalten |
 |---|---|
-| `Documents` | Abgelegte Datei mit `DocumentTypes` (Liste von Codes; ihre Gruppe – Rechnung, Vertrag oder Unterlage – folgt daraus, `choices.document_group`), `CostBearer`, `DocumentDate`, `FileName` (von der App vergeben), `Sha256` (gegen doppeltes Ablegen). Für Rechnungen: `AmountCents`, `InvoiceNumber`, Aussteller, `ContactID`, `CostTypeID`, `PropertyID`, Zeitraum, `LaborCents`; bei anderen Typen kann dort noch ein alter Wert stehen, gezeigt und verglichen wird deshalb, was `files.as_typed` davon lässt. `Status`: `new`, `read` (gelesen, unbestätigt), `confirmed`. `Reading` ist das Ergebnis der Erkennung als JSON mit Fundstellen. `IsFiledOnly`: soll auf nichts warten – ein Mietvertrag ohne `Leases`, eine Rechnung ohne Zahlung |
+| `Documents` | Abgelegte Datei mit `DocumentTypes` (Liste von Codes; ihre Gruppe – Rechnung, Vertrag oder Unterlage – folgt daraus, `choices.document_group`), `CostBearer`, `DocumentDate`, `FileName` (von der App vergeben), `Sha256` (gegen doppeltes Ablegen). Für Rechnungen: `AmountCents`, `InvoiceNumber`, Aussteller, `ContactID`, `CostTypeID`, `PropertyID`, Zeitraum, `LaborCents`, `VatCents`; bei anderen Typen kann dort noch ein alter Wert stehen, gezeigt und verglichen wird deshalb, was `files.as_typed` davon lässt. `Status`: `new`, `read` (gelesen, unbestätigt), `confirmed`. `Reading` ist das Ergebnis der Erkennung als JSON mit Fundstellen. `IsFiledOnly`: soll auf nichts warten – ein Mietvertrag ohne `Leases`, eine Rechnung ohne Zahlung |
 | `DocumentTexts` | Der ausgelesene Text, für Suche und erneutes Lesen |
 | `DocumentLinks` | Woran ein Dokument hängt: `EntityType` + `EntityID`. `Transaction` (Kontobewegung) und `Booking` (Handbuchung, etwa bar bezahlt) sind seine Zahlungen: beliebig viele je Dokument, beliebig viele Dokumente je Zahlung |
 | `Pictures`, `PictureLinks` | Bilder mit `PictureType` (Hauptansicht, Grundriss, Lageplan, sonstige); Vorschauen liegen in `thumbs/` |

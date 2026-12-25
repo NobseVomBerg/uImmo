@@ -18,6 +18,7 @@ _MAX_LENGTH = 30
 _GERMAN = re.compile(r'[+-]?(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)(?:,[0-9]{1,2})?')
 # Plain notation: the point is the decimal point.
 _PLAIN = re.compile(r'[+-]?[0-9]+\.[0-9]{1,2}')
+_RATE = re.compile(r'([0-9]{1,2}(?:[.,][0-9]{1,2})?)\s*%')
 
 
 def to_cents(value) -> int:
@@ -63,6 +64,23 @@ def parse_or_none(text):
         return parse(text) if isinstance(text, str) and text.strip() else None
     except ValueError:
         return None
+
+
+def tax_within(gross_cents: int, rate) -> int:
+    """The tax a gross amount contains at a rate in percent: 19 in 119,00 are 19,00. Rounded half up, never negative."""
+    rate = Fraction(rate)
+    return math.floor(Fraction(abs(int(gross_cents))) * rate / (100 + rate) + Fraction(1, 2))
+
+
+def parse_tax(text, gross_cents=None) -> int:
+    """The tax contained in an amount, typed as an amount or as the rate it was charged at ("19 %"). Never negative: it has
+    the direction of its amount. Raises ValueError like :func:`parse`, and for a rate without an amount to go by."""
+    found = _RATE.fullmatch(text.replace('\u00a0', ' ').strip()) if isinstance(text, str) else None
+    if not found:
+        return abs(parse(text))
+    if gross_cents is None:
+        raise ValueError('a rate of nothing')
+    return tax_within(gross_cents, Decimal(found.group(1).replace(',', '.')))
 
 
 def fmt(cents, symbol: bool = True) -> str:

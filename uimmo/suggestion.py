@@ -38,9 +38,9 @@ class Suggestion:
             self.reasons.append(reason)
 
 
-def line(amount, cost_type, property_id=None, lease_id=None, contact_id=None, text='', period=None, labor=0) -> dict:
+def line(amount, cost_type, property_id=None, lease_id=None, contact_id=None, text='', period=None, labor=0, vat=0) -> dict:
     """A line of a booking as ``banking.book`` takes it, with the name of the cost type for the page."""
     return {'AmountCents': amount, 'CostTypeID': cost_type['ID'], 'CostTypeName': cost_type['Name'],
             'PropertyID': property_id, 'LeaseID': lease_id, 'ContactID': contact_id, 'Text': text,
             'PeriodFrom': period[0] if period else None, 'PeriodTo': period[1] if period else None,
-            'LaborCents': labor}
+            'LaborCents': labor, 'VatCents': vat}

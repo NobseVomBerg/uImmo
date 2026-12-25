@@ -98,7 +98,8 @@ CREATE TABLE Leases (
     PaymentDay INTEGER NOT NULL DEFAULT 3,
     Notes TEXT NOT NULL DEFAULT '',
     CreatedAt TEXT NOT NULL,
-    IsOwnUse INTEGER NOT NULL DEFAULT 0
+    IsOwnUse INTEGER NOT NULL DEFAULT 0,
+    OwnUseKind TEXT NOT NULL DEFAULT 'private'
 );
 CREATE INDEX LeasesProperty ON Leases(PropertyID);
 
@@ -222,6 +223,7 @@ CREATE TABLE Bookings (
     PeriodFrom TEXT,
     PeriodTo TEXT,
     LaborCents INTEGER NOT NULL DEFAULT 0,
+    VatCents INTEGER NOT NULL DEFAULT 0,
     Source TEXT NOT NULL DEFAULT 'manual',
     CreatedAt TEXT NOT NULL,
     CreatedBy TEXT NOT NULL DEFAULT ''
@@ -269,6 +271,7 @@ CREATE TABLE Documents (
     PeriodFrom TEXT,
     PeriodTo TEXT,
     LaborCents INTEGER NOT NULL DEFAULT 0,
+    VatCents INTEGER NOT NULL DEFAULT 0,
     Status TEXT NOT NULL DEFAULT 'new' CHECK (Status IN ('new', 'read', 'confirmed')),
     ReadAt TEXT,
     ReadBy TEXT NOT NULL DEFAULT '',
@@ -435,5 +438,12 @@ SELECT 1 FROM (SELECT 'invoice' AS Code UNION SELECT 'notice' UNION SELECT 'wate
 UNION SELECT 'insurance' UNION SELECT 'weg_statement' UNION SELECT 'operating_statement' UNION SELECT 'budget' UNION SELECT 'lease') k
 WHERE instr(',' || Documents.DocumentTypes || ',', ',' || k.Code || ',') > 0);
 ALTER TABLE Documents DROP COLUMN BaseType;
+""",
+    # who uses what is not let (the owner or his firm), and the tax a cost contains, for the share of the firm.
+    # Own use entered before was "the owner lives here himself": private.
+    6: """
+ALTER TABLE Leases ADD COLUMN OwnUseKind TEXT NOT NULL DEFAULT 'private';
+ALTER TABLE Bookings ADD COLUMN VatCents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE Documents ADD COLUMN VatCents INTEGER NOT NULL DEFAULT 0;
 """,
 }

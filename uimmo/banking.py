@@ -26,7 +26,7 @@ from .util import clean_iban, days_inclusive, fold, keyword_count, matching, squ
 TX_FIELDS = ('BookingDate', 'ValueDate', 'AmountCents', 'CounterpartyName', 'CounterpartyIBAN', 'Purpose',
              'EndToEndID', 'MandateRef', 'CreditorID', 'BankRef')
 LINE_FIELDS = ('AmountCents', 'CostTypeID', 'PropertyID', 'LeaseID', 'ContactID', 'Text', 'PeriodFrom', 'PeriodTo',
-               'LaborCents')
+               'LaborCents', 'VatCents')
 MAX_LINES = 40
 
 
@@ -289,6 +289,9 @@ def _checked_lines(db, lines: list, default_date: str) -> list:
         row['LaborCents'] = row['LaborCents'] or 0
         if row['LaborCents'] < 0 or row['LaborCents'] > abs(row['AmountCents']):
             raise ValidationError(f'Zeile {number}: Der Lohnanteil ist größer als der Betrag.')
+        row['VatCents'] = row['VatCents'] or 0
+        if row['VatCents'] < 0 or row['VatCents'] > abs(row['AmountCents']):
+            raise ValidationError(f'Zeile {number}: Die enthaltene MwSt ist größer als der Betrag.')
         row['Text'] = (row['Text'] or '')[:300]
         row['BookingDate'] = default_date
         out.append(row)
@@ -324,7 +327,7 @@ def split_by_year(line: dict) -> list:
     """A booking line whose period crosses the turn of a year as one line for each year; any other line as it is.
 
     The amount goes by days, which is a proposal: a bill may name the parts itself, and then those are the
-    right ones. The labour share follows the amounts, so no part has more labour than it costs."""
+    right ones. The labour share and the tax follow the amounts, so no part has more of them than it costs."""
     first, last, amount = to_date(line.get('PeriodFrom')), to_date(line.get('PeriodTo')), line.get('AmountCents')
     if not first or not last or last < first or first.year == last.year or not amount:
         return [line]
@@ -333,10 +336,10 @@ def split_by_year(line: dict) -> list:
     spans = [(max(first, datetime.date(year, 1, 1)), min(last, datetime.date(year, 12, 31)))
              for year in range(first.year, last.year + 1)]
     parts = money.allocate(abs(amount), [days_inclusive(*span) for span in spans])
-    labor = money.allocate(line.get('LaborCents') or 0, parts)
-    return [{**line, 'AmountCents': part if amount > 0 else -part, 'LaborCents': share,
+    labor, vat = (money.allocate(line.get(name) or 0, parts) for name in ('LaborCents', 'VatCents'))
+    return [{**line, 'AmountCents': part if amount > 0 else -part, 'LaborCents': share, 'VatCents': tax,
              'PeriodFrom': start.isoformat(), 'PeriodTo': end.isoformat()}
-            for (start, end), part, share in zip(spans, parts, labor) if part]
+            for (start, end), part, share, tax in zip(spans, parts, labor, vat) if part]
 
 
 def unbook(db, tx_id) -> None:

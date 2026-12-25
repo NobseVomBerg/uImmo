@@ -12,6 +12,7 @@ field. Types:
 ``int``                  whole number
 ``decimal``              number with a German comma (areas, meter readings) as float
 ``money``                amount in euros as integer cents (``money.parse``)
+``tax``                  tax contained in the amount of the field ``of``, typed as an amount or a rate ("19 %")
 ``date``                 ISO date from a date input
 ``select``               one of ``choices`` (value, label)
 ``bool``                 checkbox, 1 or 0
@@ -43,6 +44,14 @@ class Field:
                                     # while one of them is chosen, see ``applies``
     groups: list = None             # of checks: [(heading, what it means, [(value, label), ...]), ...]
     sub: bool = False               # belongs to the field above it: its label is indented
+    of: str = ''                    # of a tax: the name of the money field before it that contains it
+
+
+def vat_field() -> Field:
+    """The tax in a bill or a booking, behind their amount."""
+    return Field('VatCents', 'MwSt', 'tax', of='AmountCents',
+                 help='Darin enthaltene MwSt, als Betrag oder als Steuersatz (19 %). Die Jahresübersicht zeigt, was davon auf die eigene '
+                      'Firma entfällt.')
 
 
 def _wanted(field: Field) -> tuple:
@@ -99,6 +108,11 @@ def parse(fields: list, req, prefix: str = '') -> tuple:
                     values[field.name] = money.parse(raw)
                 except ValueError:
                     raise ValueError('Bitte einen Betrag angeben, zum Beispiel 1.234,56.') from None
+            elif field.kind == 'tax':
+                try:
+                    values[field.name] = money.parse_tax(raw, values.get(field.of))
+                except ValueError:
+                    raise ValueError('Bitte einen Betrag oder den Steuersatz angeben, zum Beispiel 19 %.') from None
             elif field.kind == 'date':
                 if to_date(raw) is None:
                     raise ValueError('Bitte ein gültiges Datum angeben.')
@@ -147,8 +161,8 @@ def display(field: Field, value) -> str:
     """The text a field shows for a stored value."""
     if value is None:
         return ''
-    if field.kind == 'money':
-        return money.form_value(value)
+    if field.kind in ('money', 'tax'):
+        return money.form_value(value) if isinstance(value, int) else str(value)
     if field.kind == 'decimal':
         return decimal_text(value)
     return str(value)
@@ -183,7 +197,7 @@ def control(field: Field, value, prefix: str = '', error: bool = False) -> Safe:
     return tag('input', type=kind, name=name, value='' if kind == 'password' else display(field, value),
                readonly=field.readonly,
                required=field.required and field.kind != 'money', maxlength=field.max_length if kind == 'text' else None,
-               cls='short' if field.short or field.kind in ('date', 'int', 'money', 'decimal') else None,
+               cls='short' if field.short or field.kind in ('date', 'int', 'money', 'tax', 'decimal') else None,
                inputmode='decimal' if field.kind in ('money', 'decimal') else None,
                autocomplete='off', aria_label=called)
 

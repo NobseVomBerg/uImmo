@@ -5,7 +5,8 @@
 
 A lease belongs to one unit and has one or more tenants. An owner who lives in one of his flats
 is entered the same way, marked as own use (``IsOwnUse``): the persons count when costs are
-spread, but nothing is owed and no statement is written. What the tenants owe each month is
+spread, but nothing is owed and no statement is written. ``OwnUseKind`` says whether he lives
+there or his own firm works there; who both are is one person, so there is no contract. What the tenants owe each month is
 not a column of the lease but a row of ``LeaseTerms`` with a start date: a rent increase or a
 new advance payment is a new term, and the old one stays as history.
 
@@ -117,7 +118,14 @@ def free_units(db, lease) -> list:
 def who(lease) -> str:
     """The tenants of a row of :func:`list_all` as they are named in lists."""
     names = lease['Tenants'] or 'ohne Mieter'
-    return f'Eigennutzung ({names})' if lease['IsOwnUse'] else names
+    if not lease['IsOwnUse']:
+        return names
+    return f'Eigene Firma ({names})' if lease['OwnUseKind'] == 'business' else f'Eigennutzung ({names})'
+
+
+def use_of(lease) -> str:
+    """What a unit is used for under a lease, one of ``choices.USES``."""
+    return lease['OwnUseKind'] if lease['IsOwnUse'] else 'let'
 
 
 def label(db, lease) -> str:

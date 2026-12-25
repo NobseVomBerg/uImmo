@@ -487,7 +487,7 @@
         var copy = rows[rows.length - 1].cloneNode(true);
         copy.querySelectorAll('input').forEach(function (input) {
           if (input.name === 'amount') { var left = update(); input.value = left ? formatAmount(left) : ''; }
-          else if (input.name === 'text' || input.name === 'labor') input.value = '';
+          else if (input.name === 'text' || input.name === 'labor' || input.name === 'vat') input.value = '';
         });
         var selects = rows[rows.length - 1].querySelectorAll('select');
         copy.querySelectorAll('select').forEach(function (select, i) { select.value = selects[i].value; });

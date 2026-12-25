@@ -241,22 +241,24 @@ def booked_as(db, doc) -> dict:
 def _shares(doc, paid: list) -> dict:
     """What a bill says beside its amount, for the payments it is put to: ``{transaction ID: columns of the booking}``.
 
-    Its period and its labour share belong to the one payment of its amount. Several that add up to it share the labour, and
-    the period too if that lies within one year. Instalments get neither: nothing says which part of the period they are for,
+    Its period, its labour share and its tax belong to the one payment of its amount. Several that add up to it share the
+    labour and the tax, and the period too if that lies within one year. Instalments get neither: nothing says which part of the period they are for,
     and without one a booking counts for the day it was paid."""
     out = {tx['ID']: {} for tx in paid}
     if document_group(doc['DocumentTypes']) != 'bill' or not doc['AmountCents']:
         return out
     total = abs(doc['AmountCents'])
-    labor = min(doc['LaborCents'] or 0, total)
+    within = {name: min(doc[name] or 0, total) for name in ('LaborCents', 'VatCents')}
     period = {'PeriodFrom': doc['PeriodFrom'], 'PeriodTo': doc['PeriodTo']}
     whole = [tx for tx in paid if abs(tx['AmountCents']) == total]
     if len(whole) == 1:
-        out[whole[0]['ID']] = {**period, 'LaborCents': labor}
+        out[whole[0]['ID']] = {**period, **within}
     elif len(paid) > 1 and abs(sum(tx['AmountCents'] for tx in paid)) == total:
-        within = period if (doc['PeriodFrom'] or '')[:4] == (doc['PeriodTo'] or doc['PeriodFrom'] or '')[:4] else {}
-        for tx, share in zip(paid, money.allocate(labor, [abs(tx['AmountCents']) for tx in paid])):
-            out[tx['ID']] = {**within, 'LaborCents': share}
+        same = period if (doc['PeriodFrom'] or '')[:4] == (doc['PeriodTo'] or doc['PeriodFrom'] or '')[:4] else {}
+        out = {tx['ID']: dict(same) for tx in paid}
+        for name, cents in within.items():
+            for tx, share in zip(paid, money.allocate(cents, [abs(tx['AmountCents']) for tx in paid])):
+                out[tx['ID']][name] = share
     return out
 
 
@@ -312,6 +314,6 @@ def pay_in_cash(db, document_id) -> int:
         booking_id = banking.save_manual_booking(db, None, {
             **line, 'BookingDate': doc['DocumentDate'], 'AmountCents': -abs(doc['AmountCents']) if spent else abs(doc['AmountCents']),
             'Text': doc['Description'], 'PeriodFrom': doc['PeriodFrom'], 'PeriodTo': doc['PeriodTo'],
-            'LaborCents': min(doc['LaborCents'] or 0, abs(doc['AmountCents']))})
+            **{name: min(doc[name] or 0, abs(doc['AmountCents'])) for name in ('LaborCents', 'VatCents')}})
         files.add_link(db, 'Documents', document_id, 'Booking', booking_id, rename=False)
     return booking_id

@@ -44,6 +44,7 @@ uimmo/
                          isolated.py und worker.py lesen im Kindprozess
   childproc.py           Kindprozesse mit Zeit-, Speicher- und Ausgabegrenze
   billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py
+  usage.py               Jahresübersicht: Einnahmen und Kosten nach Nutzung (vermietet, privat, Firma)
   pdfgen.py              PDF-Schreiber
   web/                   http.py (Türsteher), layout.py, forms.py, html.py, blocks.py, pages_*.py, api.py, static/
   demo/                  Demodaten: seed.py, papers.py, flows.py füllen den ersten Bestand per Code;

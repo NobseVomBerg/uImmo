@@ -270,6 +270,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
     if prop:
         top = properties.top_of(db, prop['ID'])
         second = [layout.link_button('Nebenkostenabrechnung erstellen', f"/settlements?new=1&property={top['ID']}", small=True),
+                  layout.link_button('Jahresübersicht', f"/transactions/year?property={top['ID']}", 'gray', small=True),
                   layout.link_button('Buchungen', f"/transactions/journal?property={prop['ID']}", 'gray', small=True)]
         if not prop['ParentID'] and layout.need_write(req):
             second.append(layout.link_button('Neue Einheit', f"/properties?new=1&parent={prop['ID']}", 'gray', small=True))
