@@ -354,3 +354,29 @@ def test_ensure_starts_a_new_page_only_when_needed():
     assert len(doc.pages) == 1
     doc.ensure(pdfgen.PAGE_HEIGHT)
     assert len(doc.pages) == 2 and doc.y == doc.top
+
+
+@pytest.mark.parametrize('before', range(0, 60, 3))
+def test_what_belongs_together_stands_on_one_page(before):
+    """A block with a paragraph, a table and another paragraph is moved as a whole, and only if it does not fit."""
+    def block(doc):
+        doc.text('Anfang ' + 'Wort ' * 40)
+        doc.table([('Posten', 200, 'left'), ('Betrag', 90, 'right')], [['Eins', '1,00'], ['Zwei', '2,00']])
+        doc.text('Wort ' * 40 + 'Ende')
+    doc = _doc()
+    doc.text('\n'.join(['Zeile'] * before) if before else '')
+    start, pages = doc.y, len(doc.pages)
+    doc.together(block)
+    with _pages(doc.render()) as pdf:
+        said = [page.extract_text() or '' for page in pdf.pages]
+    assert [('Anfang' in page, 'Ende' in page) for page in said if 'Anfang' in page or 'Ende' in page] == [(True, True)]
+    assert sum(page.count('Eins') for page in said) == 1, 'measuring it leaves nothing on the page'
+    height = doc.y - (start if len(doc.pages) == pages else doc.top)
+    assert (len(doc.pages) > pages) == (start + height > pdfgen.PAGE_HEIGHT - doc.bottom)
+
+
+def test_what_is_longer_than_a_page_goes_on_over_the_end():
+    doc = _doc()
+    doc.together(lambda page: page.text('Wort ' * 1500))
+    with _pages(doc.render()) as pdf:
+        assert sum((page.extract_text() or '').count('Wort') for page in pdf.pages) == 1500

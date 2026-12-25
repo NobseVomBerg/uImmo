@@ -11,7 +11,9 @@ font metrics below - they are what makes right-aligned amounts line up.
 ``Document`` keeps a cursor that moves down the page and starts a new page when the next
 piece does not fit. Coordinates are points measured from the top left corner.
 """
+import copy
 import datetime
+import math
 import unicodedata
 import zlib
 
@@ -120,6 +122,15 @@ class Document:
             self.new_page()
             if self.on_new_page:
                 self.on_new_page(self)
+
+    def together(self, draw) -> None:
+        """Keep on one page what ``draw(document)`` draws: on this one if it fits, else on the next. It is drawn twice, the first
+        time on a sheet without an end, to see how high it is."""
+        sheet = copy.copy(self)
+        sheet.pages, sheet.bottom, sheet.on_new_page = [[]], -math.inf, None
+        draw(sheet)
+        self.ensure(sheet.y - self.y)
+        draw(self)
 
     def space(self, height: float) -> None:
         self.y += height

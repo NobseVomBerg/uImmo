@@ -7,10 +7,12 @@ The house has flats of the same size and costs that go by it, so every flat carr
 checked in the head. All names and amounts are made up.
 """
 import contextlib
+import io
 import random
 import sqlite3
 from fractions import Fraction
 
+import pdfplumber
 import pytest
 
 from tests.test_document_groups import schema_without_new_advances
@@ -469,6 +471,26 @@ def test_the_words_of_the_letter_can_be_changed(house):
     house.take(lease)
     house.finish()
     assert 'Wir passen Ihren Abschlag an.' in flat(house.said(lease)) and letter.DEFAULTS['settlement_advance'] not in flat(house.said(lease))
+
+
+@pytest.mark.parametrize('sentence', ['', 'Wir passen Ihre Vorauszahlung an das Ergebnis dieser Abrechnung an. ' * 6])
+def test_the_end_of_a_page_does_not_tear_it_apart(house, sentence):
+    """What the tenant has to pay stands beside what it is made of, wherever the letter has got to by then."""
+    lease = house.let(operating=10000, heating=8000)
+    house.costs(146400)
+    house.costs(86400, 'HEIZUNG')
+    house.take(lease)
+    house.db.set_setting('settlement_advance', sentence)
+    computed, pages = house.computed(), set()
+    row = next(row for row in computed['rows'] if row['new_advance'])
+    for lines in range(1, 21):                      # an introduction of so many lines moves it down the page line by line
+        house.db.set_setting('settlement_intro', '\n'.join(['Zeile'] * lines))
+        with pdfplumber.open(io.BytesIO(letter.build(house.db, computed, row, TODAY))) as opened:
+            found = [flat(page.extract_text()) for page in opened.pages]
+        there = [number for number, said in enumerate(found) if 'Neue Vorauszahlung ab 01.05.2026' in said]
+        assert len(there) == 1 and all(words in found[there[0]] for words in ('Miete im Monat', 'Gesamtmiete', 'entsprechend an.')), lines
+        pages.add(there[0])
+    assert pages == {0, 1}, 'both sides of the end of the page were looked at'
 
 
 def test_the_tenant_pays_it_from_that_day_on(house):

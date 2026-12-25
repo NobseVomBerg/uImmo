@@ -85,7 +85,6 @@ def _new_advance(doc, db, change) -> None:
     """The advance from now on (``advances.Outlook``), with the whole rent around it: what the tenant has to change is the sum."""
     day, rows = fmt_date(change.day), [[name, money.fmt(before), money.fmt(after)] for name, before, after in change.lines]
     total = [sum(cents) for cents in zip(*(amounts for _, *amounts in change.lines))]
-    doc.ensure(110 + 14 * len(rows))                 # it stays on one page
     doc.text(f'Neue Vorauszahlung ab {day}', size=10, bold=True)
     doc.space(3)
     doc.text(f"{_setting(db, 'settlement_advance')} Ihr Anteil an den Betriebskosten entspricht {money.fmt(change.per_month)} im Monat.", size=10)
@@ -94,7 +93,6 @@ def _new_advance(doc, db, change) -> None:
     doc.table([('Miete im Monat', 230, 'left'), ('bisher', 90, 'right'), (f'neu ab {day}', 90, 'right')], rows, size=8.5)
     doc.space(5)
     doc.text(f'Ab dem {day} sind damit monatlich {money.fmt(total[1])} zu zahlen. Bitte passen Sie einen Dauerauftrag entsprechend an.', size=10)
-    doc.space(8)
 
 
 def build(db, computed: dict, row: dict, today: str) -> bytes:
@@ -172,7 +170,8 @@ def build(db, computed: dict, row: dict, today: str) -> bytes:
     doc.space(6)
 
     if row['new_advance']:
-        _new_advance(doc, db, row['new_advance'])
+        doc.together(lambda page: _new_advance(page, db, row['new_advance']))
+        doc.space(8)
     if row['labor_cents'] > 0:
         doc.ensure(80)
         doc.text('In Ihrem Anteil enthaltene Arbeitskosten (haushaltsnahe Dienstleistungen und '
