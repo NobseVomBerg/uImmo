@@ -35,6 +35,9 @@ PARKING = ('garage', 'stellplatz', 'parkplatz', 'carport')
 # the result of a statement: likely with one of the first words, for certain when one of the others is named as well
 STATEMENT = ('nachzahlung', 'abrechnung', 'guthaben', 'erstattung')
 COSTS = ('abrechnung', 'nebenkosten', 'betriebskosten', 'heizkosten')
+OWED = ('mietschuld', 'mietrueckst', 'mietnachzahl', 'restmiete')
+# an owner's own money that goes into the account or out of it
+PRIVATE = ('einlage', 'entnahme')
 # a direct debit that came back, as banks write it (folded, without spaces)
 RETURNED = ('ruecklast', 'lastschriftrueckgabe', 'rueckgabelastschrift', 'rueckbelastung', 'nichteinloesung',
             'mangelsdeckung', 'retoure')
@@ -50,6 +53,7 @@ _CENTS = r'(?:[0-9]{1,3}(?:\.[0-9]{3})+|[0-9]+)(?:,[0-9]{2})?'
 _AMOUNT = re.compile(rf'(?<![\w.,/-])({_CENTS}) ?(?:€|euro?\b|e\b)|(?:€|\beuro?) ?({_CENTS})(?![\w,.])', re.IGNORECASE)
 
 ELSEWHERE = 'Verwendungszweck nennt andere Mieter'
+FROM_OWNER = 'Gegenseite ist der Eigentümer, und der Verwendungszweck nennt keinen Mieter'
 BEFORE_START, AFTER_END = 45, 200       # days a tenant may pay before the lease starts and after it ended
 AMBIGUOUS = 15                          # points two explanations have to be apart to be told apart
 FIRST_DAYS = 10                         # a rent paid within so many days of a month is for that month
@@ -109,6 +113,7 @@ class _Purpose:
         self.flat, self.words, self.tokens = squeeze(text), set(fold(text).split()), tokens(text)
         self.rent = bool(self.words & RENT_WORDS)
         self.deposit = any(word in self.flat for word in DEPOSIT)
+        self.running_costs = any(word in self.flat for word in COSTS[1:])
         self.last_part = self.deposit and any(word in self.flat for word in ('letzte', 'restkaution', 'kautionrest'))
         self.parking = any(word in self.flat for word in PARKING)
         costs = any(word in self.flat for word in COSTS)
@@ -134,6 +139,12 @@ class _Purpose:
         self.more_months = bool(set(months) - {self.month})
         self.statement = any(word in self.flat for word in STATEMENT) and (costs or not (self.debt or self.perhaps_debt))
         self.returned = tx['AmountCents'] < 0 and any(word in self.flat for word in RETURNED)
+        # what an owner pays in or takes out: "Miete Mai bar" is of a tenant, whoever brings it, but "Mieten Mai" that go out are not
+        owed = self.rent or any(word in self.flat for word in OWED)
+        settled = self.deposit or self.statement and self.running_costs
+        self.of_a_tenancy = tx['AmountCents'] > 0 and (owed or settled)
+        self.private = not self.of_a_tenancy and any(word in self.flat for word in PRIVATE)
+        self.withdrawn = tx['AmountCents'] < 0 and (owed or self.private) and not settled
         self.amounts = {parse_or_none(first or second) for first, second in _AMOUNT.findall(text)} - {None, 0}
 
 
@@ -187,10 +198,13 @@ def _side_by_side(one: tuple, other: tuple) -> bool:
     return abs((to_date(one[0]) - to_date(other[0])).days) <= FIRST_DAYS and max(one[1], other[1]) <= 2 * min(one[1], other[1])
 
 
-def comes_first(older, tx, month: '_Month') -> bool:
-    """Is an older rent from the same account as likely the one for ``month``? It came a few days before this one, and about as
-    near to the usual day."""
+def comes_first(ctx, older, tx, month: '_Month') -> bool:
+    """Is an older rent as likely the one for ``month``? It names the same one, whoever has paid it, or it came from the same
+    account a few days before this one, and about as near to the usual day."""
     one, other = ((row['BookingDate'], row['AmountCents']) for row in (older, tx))
+    if read_purpose(ctx, older).month == month.start and one[1] * 2 > other[1] \
+            and not recognise(ctx, older).keys().isdisjoint(recognise(ctx, tx)):
+        return True
     return month.off is not None and abs(month.off - (to_date(other[0]) - to_date(one[0])).days) <= abs(month.off) + 3 \
         and _side_by_side(one, other) and clean_iban(older['CounterpartyIBAN']) == clean_iban(tx['CounterpartyIBAN'])
 
@@ -263,12 +277,24 @@ def _recognise(ctx, tx, says: _Purpose) -> dict:
     linked = {each for lease_id in ctx.linked_leases.get(tx['ID'], ()) for each in ctx.ledger.chain(lease_id)}
     referred = {lease_id for reference, lease_id in ctx.references if reference in says.flat}
     same_account = ctx.same_account.get(iban, set())
+    of_owner = not says.returned and (says.private or ctx.owners.paid(tx))
+    by_payer = paying_in_full if of_owner else paying                   # the surname of an owner is not that of a tenant
     possible = linked.union(referred, same_account, ctx.leases_by_iban.get(iban, ()), *(ctx.leases_of[person] for person in paying | named))
     out = {}
     for lease in ctx.leases if possible else ():
         if lease['ID'] not in possible or lease['IsOwnUse'] or not _in_time(ctx.ledger, lease, day):
             continue
         mine, score, reasons, doubt = lease['TenantIDs'], 0, [], ''
+        # "Miete Müller" from Jan Müller speaks of the payer - not if that is an owner, who owes no rent -, "Miete Jana Müller"
+        # does not, and of no other Müller
+        spoken_of = named_in_full & mine or named & mine and not in_full and (not paying & mine or of_owner and says.of_a_tenancy)
+        elsewhere = bool(meant) and not meant & mine
+        unnamed = False
+        if of_owner and not (paying_in_full & mine or lease['ID'] in linked | referred):
+            # an owner has to do with all tenants: neither their account nor their name says who is meant, only the purpose
+            if says.withdrawn or not spoken_of and (elsewhere or not says.of_a_tenancy):
+                continue
+            unnamed = not spoken_of
         if lease['ID'] in linked:
             score = 60
             reasons.append('mit einem Dokument des Mietvertrags verknüpft')
@@ -278,7 +304,7 @@ def _recognise(ctx, tx, says: _Purpose) -> dict:
         elif iban in lease['RuleIbans']:
             score = max(score, 50)
             reasons.append('von diesem Konto wurde für den Mietvertrag schon gezahlt')
-        if paying & mine and (paying_in_full & mine or not paying_in_full - mine):
+        if by_payer & mine and (paying_in_full & mine or not paying_in_full - mine):
             if not reasons and not paying_in_full & mine:
                 if paying - mine:
                     # "J. Müller" may be Jan or Jana: without a known account nothing decides
@@ -287,8 +313,7 @@ def _recognise(ctx, tx, says: _Purpose) -> dict:
                     doubt = 'der Vorname ist der eines anderen Mieters'
             score += 40
             reasons.append('Name des Mieters')
-        elif named_in_full & mine or named & mine and not in_full and not paying & mine:
-            # "Miete Müller" from Jan Müller speaks of the payer, "Miete Jana Müller" does not, and of no other Müller
+        elif spoken_of:
             score += 30 if named_in_full & mine else 20
             reasons.append('Verwendungszweck nennt den Mieter')
             if any(ctx.tenants[person]['FirstNames'] & payer for person in mine):
@@ -308,8 +333,9 @@ def _recognise(ctx, tx, says: _Purpose) -> dict:
         if says.parking and leases.is_parking(lease['ObjectType']):
             score += 10
             reasons.append('Verwendungszweck nennt Garage oder Stellplatz')
-        elsewhere = bool(meant) and not meant & mine
-        if elsewhere and in_full and not doubt:
+        if unnamed:
+            doubt = FROM_OWNER
+        elif elsewhere and in_full and not doubt:
             doubt = ELSEWHERE                                           # an office pays for more than one Müller
         out[lease['ID']] = _Known(score, reasons, doubt, elsewhere, bool(in_full & mine))
     return out
@@ -390,6 +416,9 @@ class _Payment:
         if says.deposit:
             # "Miete und Kaution": one sum for both. That all of it is deposit is the last thing to think of
             out.append(self._whole_deposit(story, -30, ['Verwendungszweck nennt die Kaution und die Miete'], at_most=SAFE_SCORE - 25))
+        if says.running_costs and not (says.rent or says.month) and (month.points or not self._lacks(story, month.start)):
+            # "Nebenkosten", and the rent is paid with all that belongs to it, or none is due: then it is what a statement came to
+            out += self._statement(story, called_so=False)
         return out
 
     # pieces of a suggestion
@@ -489,6 +518,8 @@ class _Payment:
         older_fits, newer_fits = (self._fits(story, one) for one in (older, newer)) if asks and older != self.says.debt_month else (0, 0)
         if older_fits and older_fits > newer_fits:
             return answer(older, *self._unseen(story, older))           # the amount tells, or the newer one is paid
+        if month == older and 0 < older_fits < newer_fits:
+            return answer(newer, f'für {short(older)} fehlt auch noch Miete')               # the new rent, before it is due
         begun = story.leases[0]['StartDate']
         if older_fits and older_fits == newer_fits:
             if older == month_start(begun) and abs((day - to_date(begun)).days) <= FIRST_DAYS:
@@ -776,9 +807,11 @@ class _Payment:
             split += self._whole_rent(story, replace(month, points=20))
         return [whole] + split
 
-    def _statement(self, story) -> list:
+    def _statement(self, story, called_so: bool = True) -> list:
         """The purpose speaks of the result of a statement: of the year it names, or of the last one."""
-        out, says, why = [], self.says, 'Verwendungszweck nennt eine Abrechnung'
+        out, says = [], self.says
+        bonus, why = (25, 'Verwendungszweck nennt eine Abrechnung') if called_so \
+            else (15, 'Verwendungszweck nennt Nebenkosten, und an der Miete fehlt nichts')
         if says.rent and self.amount > 0:
             month = self._month_of(story)
             out += self._with_rest(story, month, only='b')
@@ -786,8 +819,8 @@ class _Payment:
         year = re.search(r'(?<![0-9])20[0-9]{2}(?![0-9])', self.tx['Purpose'] or '')
         year = year.group() if year else str(int(self.day[:4]) - 1)
         theirs = [lease for lease in story.leases if lease['StartDate'][:4] <= year <= (lease['EndDate'] or '9999')[:4]]
-        alone = not out and not (says.rent and self.amount > 0)         # nothing speaks of a rent beside it
-        return out + [self._settlement(story, lease, 25, why, alone)
+        alone = called_so and not out and not (says.rent and self.amount > 0)       # nothing speaks of a rent beside it
+        return out + [self._settlement(story, lease, bonus, why, alone)
                       for lease in theirs or [min(story.leases, key=lambda one: self._days_off(one, self.day))]]
 
     def _settlement(self, story, lease, bonus: int, why: str, sure: bool):

@@ -9,7 +9,7 @@ accounts of a contact are what ties a line of a bank statement to a tenant or a 
 import sqlite3
 
 from .errors import NotFound, ValidationError
-from .util import clean_iban, fold, matching, valid_iban
+from .util import clean_iban, fold, matching, tokens, valid_iban
 
 
 def display_name(contact) -> str:
@@ -86,6 +86,40 @@ def add_iban(db, contact_id, iban, holder: str = '') -> bool:
         return False
     db.insert('ContactBankAccounts', {'ContactID': contact_id, 'IBAN': iban, 'Holder': holder[:120]})
     return True
+
+
+def full_names(contact) -> list:
+    """The names a contact goes by in full, each a set of words: the last name with any of the first names, the company and
+    the "Suchbegriffe"."""
+    last, first = tokens(contact['LastName'], 2), tokens(contact['FirstName'], 2)
+    people = ([last | {word} for word in first] or [last]) if last else []
+    return people + [words for words in (tokens(text, 2) for text in (contact['Company'], *contact['MatchText'].split(','))) if words]
+
+
+class Owners:
+    """Those whose stock it is: the owners among the contacts, whoever holds one of the accounts or signs the letters, and an
+    account from which something was booked as private money or a transfer before.
+
+    They pay in what a tenant gave them in cash, and a lot besides. So neither their name nor their account says which tenant a
+    payment is for, as those of a mother or an authority do."""
+
+    def __init__(self, db):
+        owners = 'SELECT ID FROM Contacts WHERE IsOwner = 1 UNION SELECT ContactID FROM Ownerships'
+        transfers = "FROM BookingRules r JOIN CostTypes c ON c.ID = r.CostTypeID WHERE r.IsActive = 1 AND c.CostGroup = 'transfer'"
+        self.names = [name for row in db.q(f'SELECT * FROM Contacts WHERE ID IN ({owners})') for name in full_names(row)]
+        for text in (db.setting('sender_name'), *(row[0] for row in db.q(f'SELECT Holder FROM BankAccounts UNION SELECT r.MatchName {transfers}'))):
+            if len(tokens(text, 2)) > 1:
+                self.names.append(tokens(text, 2))
+        # an owner who is a tenant as well pays the rent from the same account: only the name tells
+        self.ibans = {row[0] for row in db.q(
+            f'SELECT IBAN FROM BankAccounts UNION SELECT r.MatchIBAN {transfers} UNION SELECT b.IBAN FROM ContactBankAccounts b '
+            f'JOIN Contacts c ON c.ID = b.ContactID WHERE c.IsTenant = 0 AND c.ID IN ({owners})')} - {''}
+
+    def paid(self, tx) -> bool:
+        """Is one of them on the other side of this movement?"""
+        payer = tokens(tx['CounterpartyName'], 2)
+        return clean_iban(tx['CounterpartyIBAN']) in self.ibans \
+            or any(name <= payer or len(payer) > 1 and payer <= name for name in self.names)
 
 
 def save(db, contact_id, values: dict, iban_list=None) -> int:

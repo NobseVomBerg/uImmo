@@ -78,10 +78,11 @@ welche Posten aus welcher Hausgeldabrechnung stammen; „Wieder öffnen“ macht
 wieder zum Entwurf.
 
 **„Demo Erbengemeinschaft Vogelsang“** (`uimmo/demo/oddities.py`) sammelt die Sonderfälle: eine alte Mühle,
-zimmerweise vermietet, zwei Mieter gleichen Namens, eine Mutter, die für ihren Sohn zahlt, Wohnung und Garage in
-einer Überweisung, eine geplatzte Lastschrift, Kaution in Raten, ein Umzug im Haus mit Mietschulden, ein verpachteter
-Acker, ein Zählertausch, eine Rechnung für zwei Häuser, eine Gasrechnung von Juli bis Juni mit ihren Abschlägen, drei
-Papiere zu einer Zahlung, Mieter, die nur im hochgeladenen Vertrag stehen. Jeder Fall lässt sich einzeln durchspielen:
+zimmerweise vermietet, zwei Mieter gleichen Namens, eine Mutter, die für ihren Sohn zahlt, eine bare Miete, die die
+Eigentümerin einzahlt, Wohnung und Garage in einer Überweisung, eine geplatzte Lastschrift, Kaution in Raten, ein Umzug
+im Haus mit Mietschulden, ein verpachteter Acker, ein Zählertausch, eine Rechnung für zwei Häuser, eine Gasrechnung
+von Juli bis Juni mit ihren Abschlägen, drei Papiere zu einer Zahlung, Mieter, die nur im hochgeladenen Vertrag stehen.
+Jeder Fall lässt sich einzeln durchspielen:
 `python -m uimmo.demo.oddities --list`.
 
 `python -m uimmo.demo --data <Ordner>` baut die Demo in einen frischen Ordner und druckt die Auswertung.

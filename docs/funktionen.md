@@ -128,6 +128,8 @@ Alles, was die Mieter eines Vertrags gezahlt haben und noch nicht gebucht ist, a
   ist und warum. ✏️ öffnet die Zahlung mit dieser Aufteilung im Editor.
 - Angekreuzt ist, was sicher ist. „Auswahl buchen“ bucht alles Angekreuzte auf einmal, genau wie gezeigt. Hat sich
   inzwischen etwas geändert, wird nichts gebucht, und die Liste steht neu da.
+- Zahlt der Eigentümer etwas ein, steht es nur hier, wenn der Verwendungszweck zum Mieter passt („Miete Mai Kern, bar“).
+  Sein übriges Geld bleibt unter „Kontobewegungen“ offen. Einmal als „Privat“ gebucht, wird das beim nächsten Mal vorgeschlagen.
 - Rechts stehen die Verträge der Mieter, ihr Mieterkonto und die Kaution, so wie sie nach dem Buchen der Liste
   aussähen. Ein Monat, für den dann noch Miete fehlt, fällt dort auf.
 

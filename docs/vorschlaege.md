@@ -41,6 +41,14 @@ gesammelt gebucht werden.
   wenn der Betrag zur Miete des anderen passt. „J. Müller“ kann Jan oder Jana sein: Ohne bekannte Bankverbindung
   ist dann nichts sicher, ebenso wenig, wenn zum Nachnamen des einen der Vorname eines anderen Mieters steht. Zahlt
   ein Amt für beide, entscheidet der volle Name im Verwendungszweck.
+- **Einzahlungen des Eigentümers:** Er zahlt ein, was ein Mieter ihm bar gegeben hat, und daneben eigenes Geld. Anders als
+  bei einer Mutter oder einem Amt sagen sein Konto und sein Name deshalb nicht, für wen eine Zahlung ist; das tut nur der
+  Verwendungszweck. Nennt er den Mieter, gehört sie zu ihm, auch wenn sonst alles von diesem Konto „Privat“ war. Spricht er
+  nur von Miete, Kaution oder Abrechnung und kam von dort schon Geld für genau diese Mieter, steht sie mit einem Zweifel da.
+  Alles andere erscheint bei keinem Mieter. Eine Auszahlung an ihn tut das nur, wenn der Zweck einen Mieter mit seiner Kaution
+  oder Abrechnung nennt. Als Eigentümer gelten (`contacts.Owners`) die Kontakte „Eigentümer“, die Inhaber der eigenen Bankkonten,
+  der Absender der Anschreiben und jeder, dessen Zahlung schon einmal als „Privat“ gelernt wurde. „Einlage“ und „Entnahme“ im
+  Zweck genügen auch ohne das.
 - **Ein Lieferant, mehrere Kostenarten:** Regeln werden je Konto, Kostenart und Objekt gelernt. Nennt der
   Verwendungszweck ein Stichwort der Kostenart der Regel, gibt es 5 Punkte; nennt er nur Stichwörter anderer
   Kostenarten, 15 Punkte Abzug. So trennen sich Wasser und Strom vom selben Versorger. Passen zwei Regeln mit
@@ -85,8 +93,10 @@ in sie auf. Das Wort „Miete“ im Verwendungszweck führt auch ohne passenden 
 3. Der Tag: bis zum 24. der laufende Monat, ab dem 25. der nächste.
 
 Sind zwei Monate offen und kommen beide in Frage, ist der Vorschlag nicht sicher und nennt den anderen; ebenso, wenn
-einer der beiden erst durch einen Vorschlag bezahlt wäre. Ein Monat, der schon bezahlt ist, wird nicht noch einmal
-vorgeschlagen.
+einer der beiden erst durch einen Vorschlag bezahlt wäre. Kommt mitten im Monat genau die neue Miete, die erst ab dem
+nächsten gilt, wird der nächste vorgeschlagen, auch das nicht als sicher. Ein Monat, der schon bezahlt ist, wird nicht noch
+einmal vorgeschlagen. Nennen zwei Zahlungen denselben, geht die ältere vor, auch wenn sie selbst noch einen Blick braucht; die
+spätere ist dann nicht sicher.
 
 **Wohnung und Garage in einer Überweisung:** Ist der Zahler Mieter mehrerer Verträge und ergibt der Betrag genau die
 Summe ihrer Mieten, wird je Vertrag eine Zeile vorgeschlagen. Kommen mehrere Zusammenstellungen in Frage (zwei
@@ -100,7 +110,8 @@ sagt die letzte Zahlung genau dieses Betrags in den acht Wochen davor; kommen zw
 so viel zurück, ohne dass der Zweck einen Grund nennt, ist der Vorschlag derselbe, aber nie sicher.
 
 Bei „Nachzahlung“, „Abrechnung“ oder „Guthaben“ im Zweck wird das Ergebnis der Nebenkostenabrechnung
-vorgeschlagen; „Mietnachzahlung“, „Rückstand“ und „Mietschuld“ meinen eine alte Miete.
+vorgeschlagen; „Mietnachzahlung“, „Rückstand“ und „Mietschuld“ meinen eine alte Miete. „Nebenkosten“ allein meint die
+Abrechnung nur, wenn an der Miete nichts fehlt, und ist nie sicher.
 
 ### Die Zahlungen eines Mieters hängen zusammen (`tenancies.py`, `tenant_payments.py`)
 
@@ -157,8 +168,8 @@ sagt „stimmt so“; danach wird erst wieder gefragt, wenn sich eines der Daten
 Beim Buchen mit „Zuordnung merken“:
 
 - Zahlt ein Konto Miete, wird die IBAN bei dem Mieter gespeichert, dessen Name am besten passt; ein Vorname oder ein
-  Suchbegriff genügt. Passt keiner (ein Amt zahlt), entsteht eine Regel für diesen Vertrag, die auch nach einem Umzug
-  gilt.
+  Suchbegriff genügt. Passt keiner (ein Amt zahlt) oder zahlt der Eigentümer ein, entsteht eine Regel für diesen Vertrag, die
+  auch nach einem Umzug gilt.
 - Trägt die Buchung einen Kontakt, wird die IBAN beim Kontakt gespeichert.
 - Eine Buchung in einer Zeile wird zur gelernten Regel: dieses Konto (ohne IBAN: dieser Name, ohne beides: das
   Stichwort im Verwendungszweck) bedeutet diese Kostenart und dieses Objekt. Jede weitere Bestätigung erhöht
@@ -336,7 +347,8 @@ Kaution in Raten, eine ausgefallene Miete, die in kleinen Beträgen nachkommt, e
 Zahlung muss so aufgeteilt sein, wie sie gemeint ist, einzeln gebucht wie alle auf einmal.
 
 `tests/random_tenants.py` würfelt solche Geschichten: wann jemand zahlt, was er schreibt, ob er umzieht, die Kaution
-abstottert, einen Monat auslässt, eine Mieterhöhung vergisst. Weil das Programm weiß, wofür jede Zahlung gemeint ist,
+abstottert, einen Monat auslässt, eine Mieterhöhung vergisst. In jedem zweiten Bestand zahlt auch der Eigentümer ein, bare
+Mieten und eigenes Geld. Weil das Programm weiß, wofür jede Zahlung gemeint ist,
 findet es Vorschläge, die sicher aussehen und falsch sind – vor der ersten Buchung, beim Buchen aller sicheren und beim
 Buchen eines nach dem anderen. `python -m tests.random_tenants 5000 20` prüft zwanzig Bestände und druckt jeden Fehlgriff;
 `tests/test_random_tenants.py` prüft immer dieselben. Was dabei auffiel, steht als eigener Test in

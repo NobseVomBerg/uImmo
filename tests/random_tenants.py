@@ -6,9 +6,10 @@
 The other tests hold cases somebody thought of. Here they are drawn by lot: tenants who pay when the month
 begins, at the end of it or long before, who move inside the house or leave it, share the rent, pay the deposit
 in instalments, leave a month out and pay it off later, pay two months before a holiday, get a higher rent and
-forget about it, name the month or write something that does not fit. :func:`run` imports what a few households
-have paid and compares what is proposed with what was meant. A suggestion may need a look, and it may be wrong
-then. One that calls itself safe may not.
+forget about it, name the month or write something that does not fit. In every other house the owner pays in some
+of the rents, given to them in cash, and a lot of their own money comes and goes. :func:`run` imports what a few
+households have paid and compares what is proposed with what was meant. A suggestion may need a look, and it may be
+wrong then. One that calls itself safe may not, and nothing of the owner's own may stand among the payments of a tenant.
 
     python -m tests.random_tenants FIRST_SEED COUNT
 
@@ -226,9 +227,9 @@ class Household:
                 self._pay(self._day_for(month, self.other_days), [(code, lease, month, self.share)], self._text(self._word(month)), 'share',
                           payer=1 - self.payer)
         more, extra = self._on_top(place, day, in_full=kind not in ('old rent', 'too little'))
-        agreed = sum(cents for _, cents in due) + sum(cents for _, cents in self._due(month, chain=False) if not self.garage_apart)
-        paid = sum(entry[3] for entry in rent)
-        if more and any(paid != lacking and paid + more[1][3] in (lacking, lacking + self.usual_part) for lacking in (agreed, agreed - shared)):
+        flat = sum(cents for _, cents in due)
+        agreed, paid = flat + sum(cents for _, cents in self._due(month, chain=False) if not self.garage_apart), sum(entry[3] for entry in rent)
+        if more and any(paid != lacking and paid + more[1][3] in (lacking, lacking + self.usual_part) for lacking in (agreed, agreed - shared, flat)):
             more, extra = None, ''                                      # nobody could tell that from the rent agreed, or that and the usual part
         kind = f'{kind} + {more[0]}' if more and kind != 'rent' else more[0] if more else kind
         text = self.standing_order if self.standing_order and not more else self._text(word or (extra and 'Miete'), extra)
@@ -289,6 +290,59 @@ class Household:
             'Kaution' if from_habit else 'Mietschuld'])
 
 
+class Owner:
+    """Whose house it is: what a few tenants gave them in cash they pay in, and beside that their own money comes and goes.
+    That they are the owner is entered or not; then they say themselves what is theirs."""
+
+    COMES, GOES = ('Einlage', 'Einlage Heizung'), ('Entnahme', 'Entnahme Mieten')
+    COMES_IF_KNOWN, GOES_IF_KNOWN = ('Zuschuss Dach', 'fuer die neue Pumpe', 'Puffer', ''), ('Mieten', 'Urlaub', '')
+
+    def __init__(self, rnd, db, households, bank_account, since):
+        tenants = [person[1:] for household in households for person in household.people]
+        self.rnd, self.payments = rnd, []
+        # not seldom a relative of a tenant, or somebody of the same first name
+        first, last = rnd.choice([name for name in [(rnd.choice(FIRST), rnd.choice(LAST)), (rnd.choice(FIRST), rnd.choice(tenants)[1]),
+                                                    (rnd.choice(tenants)[0], rnd.choice(LAST))] if name not in tenants] or [('Vera', 'Zander')])
+        self.name, self.account = f'{first} {last}', make_iban('DE', f'{rnd.randrange(20000000, 90000000)}0000000042')
+        known = rnd.choice(['contact', 'account', 'holder', 'no'])
+        if known in ('contact', 'account'):
+            contacts.save(db, None, {'ContactType': 'Person', 'FirstName': first, 'LastName': last, 'IsOwner': 1},
+                          [self.account] if known == 'account' else None)
+        elif known == 'holder':
+            db.update('BankAccounts', bank_account, {'Holder': self.name})
+        for household in rnd.sample(households, rnd.randint(1, len(households))):
+            self._hand_in(household)
+        comes, goes = (self.COMES, self.GOES) if known == 'no' else (self.COMES + self.COMES_IF_KNOWN, self.GOES + self.GOES_IF_KNOWN)
+        for _ in range(rnd.randint(2, 12)):
+            day, incoming = since + DAY * rnd.randrange((to_date(month_end(LAST_MONTH)) - since).days), rnd.random() < .6
+            cents = rnd.choice([rnd.choice(rnd.choice(households).rents), rnd.randrange(10000, 300000, 5000)])
+            self._add(day, rnd.choice(comes if incoming else goes), [('PRIVAT', None, None, cents if incoming else -cents)], 'own')
+
+    def _add(self, day, purpose: str, meant: list, kind: str) -> None:
+        self.payments.append(Payment(day.isoformat(), self.name, self.account, purpose, meant, kind))
+
+    def _hand_in(self, household) -> None:
+        """Some of the rents of a household come from the owner now, a few days later and in their words. They always name
+        the tenant, and mostly the month. A debit that came back was none of these."""
+        rnd = self.rnd
+        often, back = rnd.choice([.05, .2, .9]), [payment.meant[0][1:3] for payment in household.payments if payment.kind == 'came back']
+        for payment in [payment for payment in household.payments
+                        if payment.kind == 'rent' and payment.meant[0][1:3] not in back and rnd.random() < often]:
+            household.payments.remove(payment)
+            self._add(to_date(payment.day) + DAY * rnd.randint(0, 6), self._words(household, 'Miete', payment.meant[0][2]), payment.meant, 'cash')
+        if rnd.random() < .3:
+            lease, day = household.leases[0], household.start + DAY * rnd.randint(200, 500)
+            day = min(day, (household.left or day) + DAY * 90)          # a year later it is for nobody who has lived there
+            self._add(day, self._words(household, f'Nebenkosten {day.year - 1}'), [('BK_ABRECHNUNG', lease, None, rnd.randrange(2500, 30000))], 'cash')
+
+    def _words(self, household, what: str, month: str = '') -> str:
+        rnd, (_, first, last) = self.rnd, self.rnd.choice(household.people)
+        if month:
+            name = MONTH_NAMES[int(month[5:7]) - 1]
+            what += rnd.choice([f' {name}', f' {name} {month[:4]}', f' {month[5:7]}/{month[:4]}', ''])
+        return rnd.choice(['{0} {1} bar', '{1} {0}', '{1} {0} bar erhalten', '{0}, {1}']).format(what, rnd.choice([f'{first} {last}', f'{last}, {first}']))
+
+
 class Stock:
     """A database with one to three households, their payments imported, and what each of them means."""
 
@@ -312,8 +366,11 @@ class Stock:
             people = [(contacts.save(db, None, {'ContactType': 'Person', 'FirstName': first, 'LastName': names[number]}, None), first, names[number])
                       for first in firsts[number * 2:number * 2 + rnd.choice([1, 2])]]
             self.households.append(Household(rnd, db, flats[number * 3:number * 3 + 3], people, 10000000 + seed * 10 + number, since))
+        lot = random.Random(f'owner {seed}')                            # of their own, so that the lives of the tenants stay as they were
+        self.owner = Owner(lot, db, self.households, account, since) if lot.random() < .5 else None
         fee = Payment(since.isoformat(), 'Testbank', '', 'Kontoführung', [('NICHT_UMLEGBAR', None, None, -500)], 'fee')        # so the period shows
-        payments = [fee] + sorted((payment for household in self.households for payment in household.payments if payment.day >= since.isoformat()),
+        paying = self.households + [self.owner] * bool(self.owner)
+        payments = [fee] + sorted((payment for each in paying for payment in each.payments if payment.day >= since.isoformat()),
                                   key=lambda payment: payment.day)
         banking.import_rows(db, account, [{
             'BookingDate': payment.day, 'ValueDate': payment.day, 'AmountCents': payment.cents, 'CounterpartyName': payment.name,
@@ -375,6 +432,9 @@ def run(seed: int, result: Result = None) -> Result:
                 if tx['ID'] not in shown:
                     shown[tx['ID']] = best
                     result.compare(stock, 'plan', tx, best)
+        for tx in stock.rows:                                           # a tenant's payment or not: with an owner only the purpose tells
+            if stock.truth[tx['ID']].kind in ('own', 'cash') and (tx['ID'] in shown) != (stock.truth[tx['ID']].kind == 'cash'):
+                result.wrong.append(f'seed {seed}: {stock.truth[tx["ID"]]} is {"" if tx["ID"] in shown else "not "}among the payments of the tenants')
         ctx = suggest.Context(db)
         for tx in stock.rows[::-1]:                                     # the list of the movements, the newest first
             best = next(iter(suggest.suggest(db, tx, ctx)), None)

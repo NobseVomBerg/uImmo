@@ -329,6 +329,36 @@ class Oddities(Steps):
         account = self.tenant_account('anbau', YEAR)
         self.expect(account['Juni 2025'] == account['Juli 2025'] == (52000, 52000, 0), f'Juni und Juli: {account}')
 
+    @case('Die Eigentümerin zahlt ein: eine Miete, die sie bar bekam, und eigenes Geld')
+    def paid_in_by_the_owner(self) -> None:
+        """One rent is handed over in cash, and Adele pays it into the account, for the books. She pays in money of her own
+        as well, once just as much. Only the purpose says which is which."""
+        self.unit('Mühle-Erker', 'Mühle', Name='Erkerwohnung', LivingArea='39')
+        self.person('milan', 'Milan', 'Dworak', 'Herr', IsTenant='1')
+        self.lease('erker', 'Mühle-Erker', ['milan'], f'{YEAR}-04-01', rent=36000, advance=8000)
+        his, hers = ('Milan Dworak', iban(381)), ('Adele Vogelsang', iban(391))
+        self.bank(movement(f'{YEAR}-04-03', 44000, *his, 'Miete Erker'),
+                  movement(f'{YEAR}-05-05', 44000, *his, 'Miete Erker'),
+                  movement(f'{YEAR}-05-20', 44000, *hers, 'Vorschuss Dachdecker'),
+                  movement(f'{YEAR}-06-06', 44000, *hers, 'Miete Juni Milan Dworak, bar erhalten'),
+                  movement(f'{YEAR}-06-12', 90000, *hers, 'Einlage Heizung'),
+                  movement(f'{YEAR}-07-03', 44000, *his, 'Miete Erker'))
+        page = self.click(self.open(f"/leases?id={self.ids['lease']['erker']}&year={YEAR}"), 'Ansehen und buchen')
+        self.expect('4 offene Zahlungen' in page.plain() and self.boxes(page, 'tx', 'bar erhalten')
+                    and not any(words in page.plain() for words in ('Dachdecker', 'Heizung')),
+                    'Zu den Zahlungen des Mieters gehört die bare Miete, das eigene Geld der Eigentümerin nicht.')
+        self.expect(not self.cards(self.movement('Vorschuss Dachdecker')), 'Für das eigene Geld wird etwas angeboten.')
+        page = self.send(page.form('/leases/payments/book'), {'tx': self.boxes(page, 'tx')})
+        account = self.tenant_account('erker', YEAR)
+        self.expect(all(account[f'{month} {YEAR}'] == (44000, 44000, 0) for month in ('April', 'Mai', 'Juni', 'Juli')),
+                    f'April bis Juli gehen nicht auf: {account}')
+        # once said, it is known for the next time
+        self.book_lines(self.movement('Vorschuss Dachdecker'), [{'amount': 44000, 'cost_type': 'PRIVAT'}])
+        _, (title, safe, lines, form) = self.best('Einlage Heizung')
+        self.expect(safe and [(line[0], line[3]) for line in lines] == [(str(self.cost_type('PRIVAT')), 90000)],
+                    f'Die zweite Einlage: angeboten wird {title}')
+        self.book(form)
+
     # ── costs ───────────────────────────────────────────────────────────────
 
     @case('Eine Rechnung für zwei Häuser, erst falsch aufgeteilt')

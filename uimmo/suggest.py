@@ -51,6 +51,7 @@ class Context:
         self._mentioned = {}
         self.rules = [dict(r) for r in db.q('SELECT * FROM BookingRules WHERE IsActive = 1 ORDER BY HitCount DESC, ID')]
         self.own_ibans = {r['IBAN'] for r in db.q("SELECT IBAN FROM BankAccounts WHERE IBAN <> ''")}
+        self.owners = contacts.Owners(db)
         self.contact_by_iban = {}
         for row in db.q('SELECT b.IBAN, c.* FROM ContactBankAccounts b JOIN Contacts c ON c.ID = b.ContactID ORDER BY c.ID'):
             self.contact_by_iban.setdefault(row['IBAN'], dict(row))
@@ -87,11 +88,13 @@ class Context:
             lease['Ibans'] = {iban for person in lease['TenantIDs'] for iban in ibans.get(person, ())}
             for person in lease['TenantList']:
                 person['Names'], person['FirstNames'] = tenant_payments.names_of(person), set(fold(person['FirstName']).split())
+                self.names |= person['FirstNames'].union(*person['Names'])
+                if lease['IsOwnUse']:
+                    continue                                # an owner who lives in the house is no tenant
                 self.tenants[person['ID']] = person
                 self.leases_of.setdefault(person['ID'], set()).add(lease['ID'])
                 for word in set().union(*person['Names']):
                     self.tenants_by_word.setdefault(word, set()).add(person['ID'])
-                self.names |= person['FirstNames'].union(*person['Names'])
                 for word in person['FirstNames']:
                     self.first_names.setdefault(word, set()).add(person['ID'])
             if len(squeeze(lease['Reference'])) >= 3:
@@ -100,7 +103,7 @@ class Context:
         for lease in self.leases:
             # who has paid for these tenants once pays for them after a move as well
             lease['RuleIbans'] = {iban for other in self.ledger.related(lease['ID']) for iban in rules.get(other, ())} if rules else set()
-            for iban in lease['Ibans'] | lease['RuleIbans']:
+            for iban in () if lease['IsOwnUse'] else lease['Ibans'] | lease['RuleIbans']:
                 self.leases_by_iban.setdefault(iban, set()).add(lease['ID'])
         self.linked_leases = {}         # transaction ID -> leases whose documents it hangs on
         for row in db.q("SELECT t.EntityID AS TransactionID, l.EntityID AS LeaseID FROM DocumentLinks t JOIN DocumentLinks l "
@@ -428,15 +431,21 @@ def suggest(db, tx, ctx: Context = None) -> list:
         if others and (named is None or named['ID'] != line['PropertyID']):
             candidate.doubt('für diesen Empfänger gibt es Regeln zu mehreren Objekten')
     by_word = _keyword_suggestions(ctx, tx)
-    for candidate in by_word if by_lease and by_lease[0].details['raw'] >= 20 else ():
-        # "Kaution" says less than "Kaution" of a tenant, however unsure it is that they are meant
-        if ctx.cost_by_id[candidate.lines[0]['CostTypeID']]['Code'] in TENANCY:
+    # "Kaution" says less than "Kaution" of a tenant, however unsure it is what they have paid. And what an owner pays in for a
+    # tenant is not private because all the rest from this account was
+    theirs = any(way.details['raw'] >= 20 or tx['AmountCents'] > 0 and not way.details['Elsewhere'] for way in by_lease)
+    for candidate in by_rule + by_word if by_lease else ():
+        cost_type = ctx.cost_by_id[candidate.lines[0]['CostTypeID']]
+        private = cost_type['CostGroup'] == 'transfer'
+        if theirs and (private or candidate.kind == 'keyword' and cost_type['Code'] in TENANCY):
             candidate.score = max(1, min(candidate.score, by_lease[0].score - 1))
+        elif private:
+            candidate.doubt('kann auch zu einem Mietvertrag gehören')
     plain = by_rule + by_word
     plain.sort(key=lambda s: -s.score)
     found += _document_suggestions(ctx, tx, plain[0] if plain else None) + plain
     # equal scores: the lease that fits better before the cap at 99, then receipts, then by name
-    found.sort(key=lambda s: (-s.score, -s.details.get('raw', 0), s.kind != 'document', s.title))
+    found.sort(key=lambda s: (-s.score, s.kind != 'lease', -s.details.get('raw', 0), s.kind != 'document', s.title))
     unique, seen = [], set()
     for item in found:
         # a rule and a keyword that say the same are one suggestion, not two
@@ -509,9 +518,11 @@ def _stands_alone(ctx: Context, tx, best: Suggestion, rows: list) -> bool:
     before = add_months(month, -1)
     paid_early = not any(ctx.ledger.due(entry['LeaseID'], before) for entry in best.lines)     # then it is for the first month
     taken = (None, month, before) if paid_early else (None, month)
-    chain = ctx.ledger.chain(best.lines[0]['LeaseID'])
+    chain, account = ctx.ledger.chain(best.lines[0]['LeaseID']), clean_iban(tx['CounterpartyIBAN'])
     for row in rows:
         if (row['BookingDate'], row['ID']) < (tx['BookingDate'], tx['ID']):
+            if not best.details['Month'].known and clean_iban(row['CounterpartyIBAN']) != account:
+                return False                                            # it takes a look whether that was theirs
             known = tenant_payments.known_month(ctx, row, chain[0])
             if known in taken or row['AmountCents'] < 0:                # what came back may have been for this month
                 return False
@@ -553,7 +564,7 @@ def _work_out(ctx: Context, related: set) -> tuple:
                 one_story = len({ledger.chain(lease_id)[0] for lease_id in theirs}) == 1            # a flat, and no garage
                 paid = clean_iban(tx['CounterpartyIBAN']), tx['AmountCents']
                 in_turn = all_so_far or month and month.known and one_story and back.isdisjoint(theirs) \
-                    and not any(tenant_payments.comes_first(older, tx, month) for older in waiting)
+                    and not any(tenant_payments.comes_first(ctx, older, tx, month) for older in waiting)
                 if usual and not (first and best.safe and best.details['OnlyRent'] and month.plain and paid not in more and in_turn):
                     undecided |= theirs
                     if best.details['OnlyRent'] and tx['AmountCents'] < 0:

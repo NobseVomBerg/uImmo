@@ -373,7 +373,8 @@ def _learn(db, tx: dict, rows: list) -> None:
 
     * A bank account that paid rent for a lease is stored with the tenant whose name - or whose
       former name, a "Suchbegriff" - agrees best with the payer's. If none does, it becomes a rule for
-      that lease (an authority or a mother paying for a tenant).
+      that lease (an authority or a mother paying for a tenant). So does that of an owner who hands in
+      what a tenant gave them, even if they share a first name.
     * A bank account of a supplier is stored with the supplier.
     * A transaction booked in one line becomes a learned rule: this account (or, without an
       IBAN, this name) means this cost type and property.
@@ -388,7 +389,8 @@ def _learn(db, tx: dict, rows: list) -> None:
         known = contacts.by_iban(db, iban)
         payer = tokens(tx['CounterpartyName'])
         shared = [len(payer & (tokens(contacts.display_name(tenant)) | tokens(tenant['MatchText']))) for tenant in tenants]
-        if known is None and max(shared):
+        in_full = any(name <= tokens(tx['CounterpartyName'], 2) for tenant in tenants for name in contacts.full_names(tenant))
+        if known is None and max(shared) and (in_full or not contacts.Owners(db).paid(tx)):
             contacts.add_iban(db, tenants[shared.index(max(shared))]['ID'], iban, tx['CounterpartyName'])
         elif known is None or known['ID'] not in {tenant['ID'] for tenant in tenants}:
             for lease_id in sorted(lease_ids):

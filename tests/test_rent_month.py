@@ -124,6 +124,39 @@ def test_a_month_that_is_paid_wants_a_look(flat):
     assert any('01/2025' in reason and 'schon' in reason for reason in best.reasons), best.reasons
 
 
+@pytest.mark.parametrize('purpose', ['Miete April', 'Miete April 2025'])
+def test_a_month_named_by_an_older_payment_that_waits_for_a_look(flat, purpose):
+    """Somebody nobody knows has paid April for her, by name. That has to be seen. In June she writes "April" as well, and that
+    was safe, with the other one moved on to May."""
+    paid(flat, '2025-01-02', '2025-02-03', '2025-03-03')
+    other = pay(flat, '2025-04-03', RENT, 'Petra Brandt', make_iban('DE', '555555550000000034'), 'Miete April 2025 Ida Kern')
+    paid(flat, '2025-05-02')
+    paid(flat, '2025-06-03', purpose=purpose)
+    assert planned(flat)[3:] == [('2025-04', False), ('2025-05', True), ('2025-06', False)]
+    book(flat, other, ('MIETE', '2025-04', RENT))
+    assert planned(flat)[3:] == [('2025-05', True), ('2025-06', False)]
+
+
+def test_a_small_payment_that_names_the_month_does_not_put_the_rent_in_doubt(flat):
+    paid(flat, '2025-01-02', '2025-02-03', '2025-03-03')
+    paid(flat, '2025-04-01', purpose='Miete April, 1. Teil', cents=10000)
+    paid(flat, '2025-04-03', purpose='Miete April')
+    assert planned(flat)[-1] == ('2025-04', True)
+
+
+def test_a_month_named_for_another_household_does_not_put_the_rent_in_doubt(flat):
+    """Ole Kern pays as much, and for whom "Miete Kern" is nobody knows. So the payments of both are worked out together."""
+    db, ids = flat
+    ids['ole'] = let(db, other_flat(flat), [person(flat, 'Ole', 'Kern')], '2025-01-01', None, RENT)
+    for day in ('2025-01-02', '2025-02-03', '2025-03-03'):
+        paid(flat, day)
+        pay(flat, day, RENT, 'Ole Kern', make_iban('DE', '555555550000000037'), 'Miete')
+    pay(flat, '2025-03-28', RENT, 'Emil Vogt', make_iban('DE', '555555550000000035'), 'Miete Kern')
+    pay(flat, '2025-04-01', RENT, 'Petra Brandt', make_iban('DE', '555555550000000036'), 'Miete April Ole Kern')
+    paid(flat, '2025-04-03', purpose='Miete April')
+    assert planned(flat)[-1] == ('2025-04', True)
+
+
 def test_a_month_before_the_lease_is_not_meant(flat):
     paid(flat, '2025-01-02', purpose='Miete November')
     assert planned(flat) == [('2025-01', False)]
@@ -185,6 +218,31 @@ def test_who_pays_long_before_the_month_begins(flat):
     """On the 18th for the next month: safe as soon as that is known, and not a second rent for the same month every time."""
     paid(flat, '2024-12-18', '2025-01-17', '2025-02-18', '2025-03-18')
     assert planned(flat) == [('2025-01', True), ('2025-02', True), ('2025-03', True), ('2025-04', True)]
+
+
+def test_who_pays_the_new_rent_before_it_is_due_pays_for_the_next_month(flat):
+    """The rent goes up in January, and in the middle of December comes exactly the new one. That counted as too much for
+    December, and as their habit: all that followed was safe for the month in which it came."""
+    db, ids = flat
+    account = make_iban('DE', '555555550000000033')
+    ids['emil'] = let(db, other_flat(flat), [person(flat, 'Emil', 'Vogt', account)], '2024-03-01', None, 60000)
+    leases.save_term(db, ids['emil'], None, {'ValidFrom': '2025-01-01', 'ColdRentCents': 49000, 'OperatingAdvanceCents': 15000, 'Persons': 1})
+    rows = [pay(flat, day, 64000, 'Emil Vogt', account, 'Miete') for day in ('2024-12-18', '2025-01-14', '2025-02-17')]
+    assert planned(flat, 'emil') == [('2025-01', False), ('2025-02', False), ('2025-03', False)]
+    best = suggest.suggest(db, rows[0])[0]
+    assert 'Betrag entspricht der Sollmiete' in best.reasons and 'für 12/2024 fehlt auch noch Miete' in best.reasons
+    banking.book(db, rows[0]['ID'], best.lines)
+    assert planned(flat, 'emil') == [('2025-02', True), ('2025-03', True)]
+
+
+def test_the_new_rent_in_the_first_days_of_its_month_is_for_that_month(flat):
+    """Nothing has come for December either, but that would be less."""
+    db, ids = flat
+    account = make_iban('DE', '555555550000000033')
+    ids['emil'] = let(db, other_flat(flat), [person(flat, 'Emil', 'Vogt', account)], '2024-03-01', None, 60000)
+    leases.save_term(db, ids['emil'], None, {'ValidFrom': '2025-01-01', 'ColdRentCents': 49000, 'OperatingAdvanceCents': 15000, 'Persons': 1})
+    pay(flat, '2025-01-03', 64000, 'Emil Vogt', account, 'Miete')
+    assert planned(flat, 'emil') == [('2025-01', True)]
 
 
 @pytest.mark.parametrize('usual', [18, 21])
