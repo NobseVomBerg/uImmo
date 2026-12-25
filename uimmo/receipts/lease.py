@@ -29,7 +29,7 @@ MAX_CENTS = 100_000_000
 NEAR = 4                        # lines around the parts of the rent in which another part may stand
 NEAR_TOTAL = 12                 # lines between the parts of the rent and the whole rent, if it stands with them
 
-_NUMBER = re.compile(r'(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,7})(,\d{2}(?!\d)|[.,][-–—]{1,2})?(?![\d.]\d)')
+_NUMBER = re.compile(r'(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,7})(,\d{2}(?!\d)|[.,][-–—]{1,2})?(?![\d.]\d|\d)')
 _CURRENCY_BEFORE = re.compile(r'(?:€|eur|euro)\s*$')
 _CURRENCY_AFTER = re.compile(r'\s*(?:€|eur\b|euro\b)')
 _NO_MONEY_AFTER = re.compile(r'\s*(?:m²|m2\b|qm\b|m³|%|v\.\s?h|prozent|kwh)')

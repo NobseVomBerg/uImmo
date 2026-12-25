@@ -89,7 +89,8 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
   mit einer neuen Startzahl laufen lassen (rund eine halbe Minute). Es darf kein Fehlgriff übrig bleiben, der sich nicht
   erklären lässt; jeder gefundene wird ein eigener Test in `tests/test_rent_month.py`.
 - Änderungen an `receipts/adjustment.py`: `python -m tests.random_papers <Startzahl> 3000`, an `rent_changes.py`:
-  `python -m tests.random_rents <Startzahl> 2000` (je unter einer Minute). Kein sicherer Vorschlag darf falsch sein.
+  `python -m tests.random_rents <Startzahl> 2000`, nach beiden auch mit `scan` dahinter (je unter einer Minute). Kein sicherer
+  Vorschlag darf falsch sein.
 - Zweite Messlatte ist `tests/test_walk.py`: ein Bestand, der ganz über die Formulare eingegeben wird
   (`uimmo/demo/walk.py`, Welt und Papiere in `walk_papers.py`). Ein neues Formularfeld, das zu einem der Fälle
   dort gehört, kommt in den Durchlauf; was er findet, bekommt einen Test in `tests/test_form_findings.py`.

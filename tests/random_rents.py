@@ -3,10 +3,10 @@
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Made-up leases over some years: the rent changes again and again, and nobody has entered it.
 
-``python -m tests.random_rents <first seed> <count>`` works out ``count`` of them and prints what
-:mod:`uimmo.rent_changes` proposed wrongly. Each has the papers of some of its years (:class:`tests.random_papers.Paper`)
-and what was paid from some month on: a tenant changes the standing order a little late, forgets a month, pays once
-another sum. What is known beforehand is when the rent became what.
+``python -m tests.random_rents <first seed> <count> [scan]`` works out ``count`` of them and prints what
+:mod:`uimmo.rent_changes` proposed wrongly; with ``scan`` the papers have the slips of a scan. Each lease has the papers of
+some of its years (:class:`tests.random_papers.Paper`) and what was paid from some month on: a tenant changes the standing
+order a little late, forgets a month, pays once another sum. What is known beforehand is when the rent became what.
 """
 import collections
 import multiprocessing
@@ -14,7 +14,7 @@ import os
 import random
 import sys
 
-from tests.random_papers import Paper
+from tests.random_papers import SLIPS, Paper, misread
 from uimmo import rent_changes
 from uimmo.util import add_months
 
@@ -52,7 +52,7 @@ def split(rent: dict, shape: str) -> tuple:
 class Years:
     """One lease: ``changes`` has ``(day, rent)`` for each time it became another one, ``papers`` those that are there."""
 
-    def __init__(self, seed: int, all_papers: bool = False):
+    def __init__(self, seed: int, all_papers: bool = False, scanned: bool = False):
         rnd = random.Random(seed)
         self.shape = rnd.choice(['two', 'two', 'two', 'three', 'one'])
         first, last = rnd.randint(2016, 2020), rnd.randint(2021, 2024)
@@ -68,6 +68,8 @@ class Years:
             rent = paper.after
             if rnd.random() < known:
                 self.papers.append(paper)
+                if scanned:                                     # with some of the slips, and not with a word that it is a scan
+                    paper.text = misread(paper.text, rnd, rnd.sample(range(len(SLIPS)), rnd.randint(1, 4)))
         self.paid = self._payments(rnd, f'{last + 2}-06-01')
 
     def _payments(self, rnd, end: str) -> dict:
@@ -157,18 +159,19 @@ class Years:
         return op + heat == now['op'] + now['heat'] and cold == was[COLD] and bool(was[OPERATING] or was[HEATING])
 
 
-def _verdicts(seed: int) -> tuple:
-    return seed, Years(seed).judge()
+def _verdicts(job: tuple) -> tuple:
+    seed, scanned = job
+    return seed, Years(seed, scanned=scanned).judge()
 
 
-def main(first: int, count: int) -> int:
+def main(first: int, count: int, scanned: bool) -> int:
     verdicts = collections.Counter()
     with multiprocessing.Pool(min(8, os.cpu_count() or 1)) as pool:
-        results = pool.map(_verdicts, range(first, first + count), chunksize=25)
+        results = pool.map(_verdicts, [(seed, scanned) for seed in range(first, first + count)], chunksize=25)
     for seed, said in results:
-        lease = Years(seed)
+        lease = Years(seed, scanned=scanned)
         verdicts.update(said)
-        if any(each in ('missing', 'WRONG: a sure one') for each in said):
+        if 'WRONG: a sure one' in said or 'missing' in said and not scanned:
             print(f'--- {seed} {said} {lease.shape} {lease.levels[0]}')
             for day, rent in lease.changes:
                 print('   ', day, rent, sum(rent.values()))
@@ -181,4 +184,4 @@ def main(first: int, count: int) -> int:
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
-    sys.exit(1 if main(int(sys.argv[1]), int(sys.argv[2])) else 0)
+    sys.exit(1 if main(int(sys.argv[1]), int(sys.argv[2]), sys.argv[3:] == ['scan']) else 0)

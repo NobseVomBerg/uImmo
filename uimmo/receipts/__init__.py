@@ -31,7 +31,7 @@ from .contract import (file_only, finish_lease, is_contract, lease_documents, le
 from .payments import (Payee, attach, booked_as, contracts_of, documents_for, matching_transactions, movements_for, pay_in_cash,
                        payment, payments_of, rents_of)
 
-__all__ = ['read_document', 'read_new', 'model_settings', 'reading_of', 'shown_reading', 'day_of', 'statement_of', 'adjustment_of',
+__all__ = ['read_document', 'read_new', 'model_settings', 'reading_of', 'shown_reading', 'day_of', 'is_scan', 'statement_of', 'adjustment_of',
            'is_contract', 'lease_of', 'lease_documents', 'lease_draft', 'leases_of', 'needs_lease', 'finish_lease',
            'file_only', 'Payee', 'attach', 'booked_as', 'contracts_of', 'documents_for', 'matching_transactions', 'movements_for', 'pay_in_cash',
            'payment', 'payments_of', 'rents_of']
@@ -91,6 +91,11 @@ def day_of(doc) -> tuple:
     if not day or day == doc['UploadedAt'][:10]:
         return None, False
     return day, day != files.date_from_name(doc['OriginalName'])
+
+
+def is_scan(doc) -> bool:
+    """Whether the text of a document was recognised in a picture: then a digit in it may be another one."""
+    return text.is_recognised(reading_of(doc).get('notes', []))
 
 
 def adjustment_of(db, doc):

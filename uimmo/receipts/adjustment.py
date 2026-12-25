@@ -15,6 +15,10 @@ history, and an amount for a year is none for a month.
 
 What cannot be told for certain is left out or said in a note. Which rent follows from it is decided where the rent
 before is known (:mod:`uimmo.rent_changes`).
+
+An old statement is often a scan, and its numbers have the usual slips: a blank behind the comma, a letter for a digit, a
+euro sign that became a C. Those are put right (``_mended``), but no digit ever becomes another one. An amount that still
+cannot be read is no reason to take the others for the whole: a note says that one is missing (:data:`UNREAD`).
 """
 import re
 from dataclasses import dataclass, field, replace
@@ -26,6 +30,7 @@ from .rules import _DATE, _RANGE, _lines
 MAX_UNIT = 1500                 # characters of one sentence
 MAX_QUOTE = 240                 # characters of the words shown for an amount
 MAX_ROWS = 14                   # lines below a heading that may belong to it
+MAX_FOUND = 3000                # amounts of a paper that are looked at; a statement has some dozens
 NEAR = 5                        # sentences between an amount and the day it holds from
 LATE = 45                       # days a day without its year may lie before the paper
 MAX_LATER = 36                  # months after the period of a statement in which its new advance begins
@@ -40,14 +45,24 @@ PARTS = {'cold': 'Kaltmiete', 'rent': 'Miete', 'operating': 'Betriebskosten-Vora
 
 _PLAIN = str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss'})
 _NO, _END = r'(?<![a-z])', r'(?![a-z])'
+#: words a scan has without the dots of their umlauts, "kunftig 165,00 €"
+_DOTTED = {'uberweis': 'ueberweis', 'erhoh': 'erhoeh', 'kunftig': 'kuenftig', 'zukunftig': 'zukuenftig', 'gultig': 'gueltig', 'betragt': 'betraegt',
+           'anderung': 'aenderung', 'andert': 'aendert', 'andern': 'aendern', 'geandert': 'geaendert', 'verandert': 'veraendert', 'abschlage': 'abschlaege',
+           'zuschlage': 'zuschlaege', 'ermassig': 'ermaessig', 'nachste': 'naechste', 'fallig': 'faellig', 'ruckstand': 'rueckstand', 'fur': 'fuer',
+           'jahrlich': 'jaehrlich', 'gegenwartig': 'gegenwaertig', 'hohe': 'hoehe'}
+_BARE = re.compile(r'(?:uberweis|(?:zu)?kunftig|erhoh|gultig|betragt' + _END + r'|(?:ver|ge)andert|abschlage|zuschlage|ermassig|nachste|fallig|'
+                   r'ruckstand|jahrlich|gegenwartig|' + _NO + r'(?:anderung|andert' + _END + '|andern' + _END + '|fur' + _END + '|hohe' + _END + '))')
 _EURO = r'\s*(?:€|euro?' + _END + r')?'
-_COSTS, _HEAT, _AND = r'(?:betriebs|neben)', r'heiz(?:ungs)?', r'\s*-?\s*(?:und|u\.|/|&|\+)\s*'
+# "Betriebs- und Heizkosten"; behind the hyphen any short word is that "und", however a scan has it
+_COSTS, _HEAT, _AND = r'(?:betriebs|neben)', r'heiz(?:ungs)?', r'(?:\s*-?\s*(?:und|u\.|/|&|\+)\s*|\s?-\s+[a-z]{2,4}\s+)'
 _PAID, _NO_BILL = r'\s*-?\s*(?:voraus|abschlags?)-?zahlung\w*', r'(?!\s?-?\w*abrechnung)\w*'
 #: (kind, whether the word alone says that it is paid month by month, pattern); the longest one counts
 _LABELS = [(kind, monthly, re.compile(pattern)) for kind, monthly, pattern in (
     ('advance', True, _COSTS + r'(?:kosten)?' + _AND + _HEAT + 'kosten' + _PAID),
     ('advance', False, _COSTS + r'(?:kosten)?' + _AND + _HEAT + 'kosten' + _NO_BILL
-     + '|' + _HEAT + r'(?:kosten)?' + _AND + _COSTS + 'kosten' + _NO_BILL),
+     + '|' + _HEAT + r'(?:kosten)?' + _AND + _COSTS + 'kosten' + _NO_BILL
+     # the first word of the two as a scan may have it, "Betrieos- und Heizkosten"; only that of the water goes with the heating
+     + '|' + _NO + r'[a-z]{5,40}+(?<!wasser)\s?-\s?(?:und|u\.|&)\s?' + _HEAT + 'kosten' + _NO_BILL),
     ('advance', True, _NO + r'(?:(?:voraus|abschlags?|akonto)\s?-?zahlung\w*|abschl(?:ag|aeg)\w*|vz' + _END + ')'),
     ('heating', True, _HEAT + 'kosten' + _PAID + '|' + _NO + r'hk\s?-?\s?(?:vz' + _END + r'|vorauszahlung\w*)|'
      r'vorauszahlung\w*\s+(?:(?:auf|fuer)\s+(?:die\s+)?)?(?:heiz|waerme|hk' + _END + r')\w*'),
@@ -126,8 +141,59 @@ _FRESH = re.compile(_NO + r'(?:neu(?:e[nrsm]?)?|kuenftig\w*|zukuenftig\w*|nunmeh
 _PLAIN_ROW = re.compile(r'(?:[\s|:;,.=()/€-]|\d|(?:euro?|betrag|betraegt|monatlich\w*|mtl|monat\w*|im|pro|je|ab|dem|zum|seit|neu\w*|kuenftig\w*|'
                         r'bisher\w*|alt\w*|von|auf|um|dann|geteilt|durch|nur|noch|jeweils|statt|'
                         + '|'.join(sorted(name.translate(_PLAIN) for name in MONTHS)) + ')' + _END + ')*')
+_PLAIN_WORD = re.compile(r'(?:euro?|betrag|betraegt|monatlich\w*|monat\w*|neu\w*|kuenftig\w*|bisher\w*|alt\w*)' + _END)
 _OTHER_MATTER = re.compile(r'bankverbindung|kontoverbindung|(?:neues|anderes)\s+konto|hausverwaltung|anschrift|adresse|sprechzeit|telefon|'
                            r'zaehler|vertrag\s+mit|hausmeister|versicherung')
+
+# ── numbers of a scan ────────────────────────────────────────────────────────
+
+UNREAD = 'Neben der neuen Miete steht ein Betrag, der sich nicht lesen oder zuordnen lässt. Bitte mit dem Dokument vergleichen.'
+_DIGITS = str.maketrans('OolI|', '00111')
+_IS_MONEY = r'(?=\s?(?:€|EUR|Euro|eur))'
+_NUMBER = r'(?<![\d.,])(\d{1,3}(?:\.\d{3})*+)'
+
+
+_STREET = r'(?:gasse|stra(?:ß|ss)e|str\.|weg|platz|allee|ring|damm|ufer|haus|hof|markt|nr\.?|nummer|wohnung|whg\.?|we)'
+_ADDRESS = re.compile(_STREET + ' ?$', re.IGNORECASE)
+
+
+def _as_digits(found) -> str:
+    return found.group(0).translate(_DIGITS)
+
+
+def _with_its_sign(found) -> str:
+    """The euro sign for a C or an E behind a number, but not in "Ufergasse 12 C"."""
+    return found.group(0) if _ADDRESS.search(found.string[max(0, found.start() - 12):found.start()]) else f'{found.group(1)} €'
+
+
+#: pattern and what takes its place, one after the other, for a line (``_lines``: no longer than 300 characters). A run of digits is
+#: taken as a whole, from its beginning and without a second try: a line made to keep the search busy does not
+_SLIPS = [(re.compile(pattern), put) for pattern, put in (
+    (r"^(?:[.'|_»«•·*]{1,2} (?=\w)|- (?=[^\W\d_]))", ''),                                     # a speck before the line
+    (r'(?<![\w|.,])(?=[OolI|.,]*\d)[\dOolI|]++(?:[.,] ?[\dOolI|]++)++(?!\w)', _as_digits),    # "O1.07.2024", "1l5,00"
+    (r'(?<![\w|.,])[OolI|]*\d[\dOolI|]*+(?=,[-–]|\s?(?:€|EUR|Euro|eur))', _as_digits),        # "16O,- €"
+    (r'(?<!\w)2[0Oo][\dOolI|]{2}(?!\w)', _as_digits),                                         # "07/2O24"
+    (r'(?<!\d)([0-3]?\d) ?\. ?([01]?\d) ?\. ?((?:20|19)\d\d)(?!\d)', r'\1.\2.\3'),            # "01. 07 .2024"
+    (_NUMBER + r', (\d\d)(?!\d)' + _IS_MONEY, r'\1,\2'),                                      # "145, 00 €"
+    (_NUMBER + r', (00)(?!\d|[.,]\d)', r'\1,\2'),
+    (r'(?:(?<=[^\W\d_])|(?<=\.20\d\d)) (\d{1,3})\. (\d{3}(?:[.,]\d\d|' + _IS_MONEY + '))', r' \1.\2'),       # "Kosten 1. 866,26"
+    (_NUMBER + r'\.(\d\d)(?!\d)' + _IS_MONEY, r'\1,\2'),                                      # "145.00 €"
+    (r'(?<=€) ?(\d{1,3}(?:\.\d{3})*)\.(\d\d)(?!\d|\.\d)', r' \1,\2'),                         # "€ 145.00"
+    (r'(?<=EUR|uro) (\d{1,3}(?:\.\d{3})*)\.(\d\d)(?!\d|\.\d)', r' \1,\2'),
+    (r'(?<![\d.,])(\d{2,3})\.(00)(?!\d|[.,]\d)', r'\1,\2'),
+    (r'(?<![\d.,])(\d{1,3}(?:\.\d{3})*,\d\d|\d{2,4}) ?[CE](?=[\s.,;)]|$)', _with_its_sign),   # "145,00 C"
+)]
+#: numbers that are no amounts, wherever they stand
+_NO_AMOUNT = re.compile('|'.join((
+    r'(?<![\d.,])0,00(?!\d)', _RANGE.pattern, _DATE.pattern, r'(?<![\d.,])(?:19|20)\d\d(?!\d)',
+    r'(?<!§)§{1,2} ?\d{1,4}[a-z]?(?: (?:abs|satz|nr|s)\.? ?\d{1,3}){0,3}', r'(?<![\d.,])\d[\d.,]*+\s?(?:%|v\.\s?h|m²|m2|m³|qm|kwh)',
+    r'(?<!\d)(?:0?[1-9]|1[0-2])\s?/\s?(?:20)?\d\d(?!\d)', r'(?<!\d)\d{1,2}\.(?=\s?[a-z]|\s?$)',
+    r'(?<!\d)\d{1,2}\s?(?:x|×|\*|mal|monat\w{0,3}|tage?n?|wochen?|personen)' + _END,
+    r'(?:' + _STREET + r'|seite|blatt|anlage)\s?\d{1,5}(?:\s?[a-z](?![a-z]))?')), re.IGNORECASE)
+#: a row of a list with a number that has no currency, or none that can be read
+_NAKED_ROW = re.compile(r'[a-z][a-z .()/-]{3,60}\s\d{1,4}(?:[.,]\d\d)?(?:\s?[a-z])?')
+_ZERO = re.compile(r'(?<![\d.,])0,00(?!\d)')
+_A_NUMBER = re.compile(r'\d\d|\d\s?[.,]')
 
 # ── days ─────────────────────────────────────────────────────────────────────
 
@@ -139,7 +205,7 @@ _START = re.compile(
     r'(?:gueltig|wirksam|gilt|gelten|beginnend|erst(?:mals|malig))(?:\s+(?:zahlbar|faellig))?\s+(?:ab|zum|am|mit|fuer|seit)|'
     r'zum|am|per|vom)\s*[:|]?\s*(?:(?:dem|den|der|die|zum|monat|miete|zahlung|rate)\s+){0,3}(?:(?P<full>' + _DATE.pattern + r')'
     r'|(?P<name>' + _NAME + r')\.?\s+(?P<name_year>20\d\d)(?!\d)'
-    r'|(?P<month>0?[1-9]|1[0-2])\s?(?:[/.]\s?(?P<month_year>20\d\d)|/\s?(?P<month_two>\d\d))(?!\d|[.,/]\d)'
+    r'|(?P<month>0?[1-9]|1[0-2])\s?(?:[/.]\s?(?P<month_year>20\d\d)|/\s?(?P<month_two>\d\d))(?!\w|[.,/]\d)'
     r'|(?P<short_day>[12]\d|3[01]|0?[1-9])\.\s?(?P<short_month>1[0-2]|0?[1-9])\.(?!\s?(?:20)?\d\d(?!\d|,|\s*(?:€|eur)))'
     r'|(?:(?P<named_day>[12]\d|3[01]|0?[1-9])\.\s?)?(?P<named>' + _NAME + ')' + _END
     + r'|(?:kalenderjahr\s+|jahr\s+)?(?P<year>20\d\d)(?!\d|[.,/-]\d|\s*(?:€|euro?))'
@@ -203,6 +269,7 @@ class _Found:
     start: tuple = None             # the day it holds from: (ISO day, sure, quote)
     quote: str = ''
     strong: bool = False            # new by a word or a day of its own, not only because it stands below such a heading
+    included: bool = False          # it is a part of the amount before: "165,00 €, davon Heizkosten 70,00 €"
 
 
 @dataclass
@@ -217,15 +284,24 @@ class _Heading:
     rows: int = 0
     said_monthly: bool = False
     closed: bool = False            # it has an amount itself: only the rows right below it go on
+    waits: tuple = None             # (unit, kind) of a row whose amount is still to come: it may stand in the next line
 
 
 def _plain(text: str) -> str:
-    return text.lower().translate(_PLAIN)
+    return _BARE.sub(lambda found: _DOTTED[found.group(0)], text.lower().translate(_PLAIN))
 
 
 def _amounts(low: str) -> list:
-    """``(start, end, cents)`` of the amounts of money. The year in "ab Juli 2024 € 165,00" is none."""
-    return [amount for amount in _money_in(low) if not _YEAR_FIRST.match(low, amount[0])]
+    """``(start, end, cents)`` of the amounts of money. The year in "ab Juli 2024 € 165,00" is none, and neither is the end of
+    "1s5,00": a letter among the digits hides one."""
+    return [amount for amount in _money_in(low) if not _YEAR_FIRST.match(low, amount[0]) and not _in_pieces(low, *amount[:2])]
+
+
+def _in_pieces(low: str, first: int, last: int) -> bool:
+    """Is a number only what is left of one with a letter in it, or the end of "1. 050,00"?"""
+    before, after = low[max(0, first - 4):first], low[last:last + 3]
+    return bool(re.match(r'0\d', low[first:first + 2])) or before[-1:].isalpha() and not before.endswith(('eur', 'euro')) \
+        or after[:1].isalpha() and not after.startswith(('eur', 'x', 'm'))
 
 
 # ── the lines of a paper as sentences and rows ───────────────────────────────
@@ -238,7 +314,7 @@ def _goes_on(before: str, line: str, stacked: bool) -> bool:
         return True                                             # "ab dem 1." / "Juli 2024"
     if plain.endswith(('.', '!', '?', ':', ';', '|')) or _GREETING.match(plain):
         return False
-    if plain.endswith((',', '-', '–', '(', '+', '/')) or _OPEN_END.search(plain):
+    if plain.endswith((',', '-', '–', '(', '+', '/')) or _OPEN_END.search(plain) or re.match(r'(?:und|sowie|zuzueglich|zzgl\.?)\s', following):
         return True
     has_money, words = bool(_amounts(plain)), before.split()
     if '|' in plain or any(len(each.split()) <= 10 and not _amounts(each) and _columns(each, []) for each in (plain, following)):
@@ -268,7 +344,7 @@ def _sentences(text: str) -> list:
 def _units(text: str) -> list:
     """The text in pieces that say one thing each: whole sentences, however the paper breaks its lines, and rows of tables."""
     joined, before, stacked = [], '', False
-    for line in _lines(text):
+    for line in map(_mended, _lines(text)):
         if joined and len(joined[-1]) < MAX_UNIT and _goes_on(before, line, stacked):
             # a word the paper broke in two, but not "Betriebs-" / "und Heizkosten"
             broken = _BROKEN.search(joined[-1]) and line[:1].islower() and not re.match(r'(?:und|oder|u\.|bzw)', line)
@@ -407,13 +483,34 @@ def _kind_of(low: str, labels: list, used: set, begin: int, place: int, end: int
     return before[-1][2:] if before else ('', False)
 
 
+def _mended(line: str) -> str:
+    """A line with the usual slips of a scan in its numbers put right."""
+    for pattern, put in _SLIPS:
+        line = pattern.sub(put, line)
+    return line
+
+
+def _lacks_one(low: str, money: list, labels: list) -> bool:
+    """Does a word for a part of the rent stand before a number that is none that can be read?"""
+    first = min((end for _, end, kind, _ in labels if kind in PARTS or kind == 'total'), default=None)
+    if first is None:
+        return False
+    rest = _without(_NO_AMOUNT, low)
+    for begin, end, _ in money:
+        rest = rest[:begin] + ' ' * (end - begin) + rest[end:]
+    return bool(_A_NUMBER.search(rest, first))
+
+
 # ── what the amounts of a paper are ──────────────────────────────────────────
 
 def _found_in(units: list, after: str, today: str) -> tuple:
-    """``(amounts, days)``: every amount with what the words around it make of it, and the days from which on the rent to
-    come may hold, as sentences without an amount name them: ``[(unit, ISO day, sure, quote)]``."""
-    out, days, heading = [], [], None
+    """``(amounts, days, unread)``: every amount with what the words around it make of it, and the days from which on the rent
+    to come may hold, as sentences without an amount name them: ``[(unit, ISO day, sure, quote)]``. ``unread``: the units where
+    something about the rent to come cannot be read or has no name."""
+    out, days, unread, heading = [], [], set(), None
     for unit in units:
+        if len(out) > MAX_FOUND:
+            break
         low, money, labels = unit.low, _amounts(unit.low), _labels_in(unit.low)
         about_new, about = bool(_NEW.search(low)), bool(_ABOUT.search(low))
         starts, history = _starts_in(low, about_new or bool(heading) and _is_row(low), after, today)
@@ -421,6 +518,14 @@ def _found_in(units: list, after: str, today: str) -> tuple:
         if _SAME.search(low) and not start:
             heading = None
             continue
+        if (starts or about_new or heading) and _lacks_one(low, money, labels):
+            unread.add(unit.number)
+        waited = heading.waits if heading else None
+        if waited:
+            heading.waits = None
+            if not money or labels or not _PLAIN_ROW.fullmatch(low):
+                unread.add(waited[0])                           # "Heizkosten", and its amount is gone
+                waited = None
         if not money:
             columns = _columns(low, starts)
             if columns or (starts or about_new) and about or starts and len(low.split()) <= 4:
@@ -432,6 +537,10 @@ def _found_in(units: list, after: str, today: str) -> tuple:
             elif heading:
                 heading.start = heading.start or start          # "bisher | neu ab" and the day in the line below
                 heading.rows += 1
+                if len(labels) == 1 and labels[0][2] in PARTS and len(low.split()) <= 3 and not starts:
+                    heading.waits = (unit.number, labels[0][2])
+                elif _NAKED_ROW.fullmatch(_without(_NO_AMOUNT, low).strip()):
+                    unread.add(unit.number)                     # "Betrlebskoslen 95"
             if start and (about or about_new or len(low.split()) <= 5) and not _OTHER_MATTER.search(low):
                 days.append((unit.number, *start))
             continue
@@ -441,11 +550,20 @@ def _found_in(units: list, after: str, today: str) -> tuple:
         close = heading and not history and not past and (_is_row(low) or not heading.closed and heading.unit == unit.number - 1
                                                           and any(label[3] and label[2] != 'pay' for label in labels))
         if close and heading.columns and len(money) == len(heading.columns):
-            out += _row(unit, money, labels, heading)
+            row = _row(unit, money, labels, heading, waited and waited[1])
+            if row is None:
+                unread.add(unit.number)
+            out += row or []
             heading.rows += 1
             continue
         here = _in_sentence(unit, money, labels, starts, history or past and not _FRESH.search(low), heading if close else None)
+        for one in here if waited and close else ():
+            one.kind = waited[1]
         out += here
+        nameless = any(one.role in ('', 'new', 'part') and not one.kind for one in here)
+        if close and heading.columns and len(money) + len(_ZERO.findall(low)) < len(heading.columns) or nameless and (
+                close or any(one.role == 'new' and one.kind in PARTS and one.start for one in here)):
+            unread.add(unit.number)
         whole = next((one for one in here if one.role == 'new' and one.kind in ('total', 'rent', 'sum') and one.start and one.strong), None)
         if whole:
             heading = _Heading(unit.number, whole.start, whole=whole.cents)
@@ -455,18 +573,24 @@ def _found_in(units: list, after: str, today: str) -> tuple:
             heading = None
         elif heading:
             heading.rows += 1
-    return out, days
+    if heading and heading.waits:
+        unread.add(heading.waits[0])
+    return out, days, unread
 
 
-def _row(unit: _Unit, money: list, labels: list, heading: _Heading) -> list:
-    """The amounts of a row by the columns of its table. One in which old and difference do not give new is left out."""
+def _row(unit: _Unit, money: list, labels: list, heading: _Heading, waited: str):
+    """The amounts of a row by the columns of its table. None for one that nobody can place: it has a name that is none of a
+    rent, or old and difference do not give new. ``waited``: what the row is for by the line above it."""
     cents = {role: amount[2] for role, amount in zip(heading.columns, money, strict=True)}
-    kind, monthly = next((label[2:] for label in reversed(labels) if label[1] <= money[0][0]), (heading.kind, heading.monthly))
+    own = (waited, True) if waited else next((label[2:] for label in reversed(labels) if label[1] <= money[0][0]), None)
+    kind, monthly = own or (heading.kind, heading.monthly)
     if kind == 'none' or _YEARLY.search(unit.low[:money[0][0]]):
         return []
+    if not own and re.search(r'[a-z]{3}', _without(_PLAIN_WORD, unit.low[:money[0][0]])):
+        return None
     if 'more' in cents:
         if abs(cents['new'] - cents['old']) != cents['more']:
-            return []
+            return None
         cents['more'] = cents['new'] - cents['old']
     return [_Found(unit.number, amount, role, kind, monthly, start=heading.start, quote=_around(unit.text, money[0][0]), strong=True)
             for role, amount in cents.items()]
@@ -499,7 +623,7 @@ def _in_sentence(unit: _Unit, money: list, labels: list, starts: list, history: 
         start = (*own[1:], unit.text) if own else heading.start if heading and role in ('new', 'more') else None
         said = bool(_MONTHLY.search(low)) or bool(heading and heading.said_monthly)
         before = _Found(unit.number, cents, role, kind, said or monthly or bool(heading and heading.monthly), said, start,
-                        _around(unit.text, first), strong)
+                        _around(unit.text, first), strong, bool(_INCLUDED.search(low[begin:first])))
         out.append(before)
         begin = last
     if history and not starts:                                  # "bis zum 30.06.2023 120,00 €, ab dem 01.07.2023 130,00 €"
@@ -522,15 +646,20 @@ def _around(text: str, place: int) -> str:
 
 # ── what follows from them ───────────────────────────────────────────────────
 
+def _beside(units) -> set:
+    """The sentences that stand near one of these."""
+    return {unit + away for unit in units for away in range(-NEAR, NEAR + 1)}
+
+
 def read(text: str, period_to: str = None, today: str = None) -> Adjustment:
     """What the text of a paper says about the rent to come. ``period_to``: the last day of the time the paper settles, if it
     settles one; ``today``: the day of the paper."""
     out, units = Adjustment(), _units(text or '')
-    found, days = _found_in(units, period_to, today)
+    found, days, unread = _found_in(units, period_to, today)
     new = _without_yearly([one for one in found if one.role == 'new' and one.kind != 'none'])
     new += _parts_of(found, new)
-    dated = [day[0] for day in days] + [one.unit for one in new if one.start]
-    new = [one for one in new if one.kind and (one.start or one.strong and one.monthly or any(abs(unit - one.unit) <= NEAR for unit in dated))]
+    dated = _beside({day[0] for day in days} | {one.unit for one in new if one.start})
+    new = [one for one in new if one.kind and (one.start or one.strong and one.monthly or one.unit in dated)]
     starts = sorted({one.start[0] for one in new if one.start})
     if len(starts) > 1:
         out.notes.append('Das Dokument nennt mehrere Zeitpunkte für eine neue Miete. Gelesen ist der erste, bitte prüfen.')
@@ -539,6 +668,8 @@ def read(text: str, period_to: str = None, today: str = None) -> Adjustment:
             and one.start[0] in (starts[:1] or [one.start[0]])]
     _set_start(out, new + more, days)
     _set_amounts(out, new, more, [one for one in found if one.role == 'old'])
+    if out.says_how_much and unread & _beside({one.unit for one in new + more}):
+        out.notes.append(UNREAD)
     if not out.says_how_much and any(_SAME.search(unit.low) for unit in units):
         out.stays, out.start, out.start_sure, out.quotes = True, None, False, {}
     return out
@@ -546,21 +677,23 @@ def read(text: str, period_to: str = None, today: str = None) -> Adjustment:
 
 def _without_yearly(new: list) -> list:
     """Without the amounts for a year: what is twelve times another new advance, as in "1.980,00 €, im Monat also 165,00 €"."""
-    advances = [one for one in new if one.kind in _ADVANCES]
-    yearly = {one.cents for one in advances for other in advances if abs(one.unit - other.unit) <= NEAR
-              and other.cents > 0 and abs(one.cents - 12 * other.cents) <= 12}
+    said = {(one.unit, one.cents) for one in new if one.kind in _ADVANCES}
+    yearly = {cents for unit, cents in said if any(month > 0 and abs(cents - 12 * month) <= 12 and (unit + away, month) in said
+                                                   for month in range(cents // 12 - 1, cents // 12 + 3) for away in range(-NEAR, NEAR + 1))}
     return [one for one in new if one.said_monthly or one.cents not in yearly]
 
 
 def _parts_of(found: list, new: list) -> list:
     """The rows below a new whole rent that add up to it: its parts, "Kaltmiete 480,00 €" below "ab … 645,00 €"."""
-    out = []
-    for whole in new:
+    out, parts = [], [one for one in found if one.role == 'part' and one.kind in PARTS]
+    for whole in new if parts else ():
         rows, total = [], 0
-        for one in found:
-            if one.unit > whole.unit and one.role == 'part' and one.kind in PARTS and total < whole.cents:
+        for one in parts:
+            if one.unit > whole.unit:
                 rows.append(one)
                 total += one.cents
+            if total >= whole.cents:
+                break
         if len(rows) > 1 and total == whole.cents:
             whole.kind = 'total'
             out += [replace(one, role='new', monthly=True, start=whole.start, strong=True) for one in rows]
@@ -572,7 +705,8 @@ def _set_start(out: Adjustment, amounts: list, days: list) -> None:
     if dated:
         out.start, out.start_sure, quote = dated[0]
     else:
-        near = [day for day in days if not amounts or any(abs(day[0] - one.unit) <= NEAR for one in amounts)]
+        close = _beside({one.unit for one in amounts})
+        near = [day for day in days if not amounts or day[0] in close]
         if len({day[1] for day in near}) > 1 and amounts:
             out.notes.append('Ab wann die neue Miete gilt, sagt das Dokument nicht eindeutig.')
         if len({day[1] for day in near}) != 1:
@@ -602,7 +736,8 @@ def _set_amounts(out: Adjustment, new: list, more: list, old: list) -> None:
     single = {kind: out.new[kind] for kind in ('operating', 'heating') if kind in out.new}
     if out.new.get('advance') in (*single.values(), sum(single.values())):
         _drop(out, 'advance')                                   # the same sum, once with its name and once without
-    elif 'advance' in out.new and len(single) == 1 and out.new['advance'] > sum(single.values()):
+    elif 'advance' in out.new and len(single) == 1 and out.new['advance'] > sum(single.values()) \
+            and any(one.included and one.kind in single for one in new):
         (known, cents), = single.items()                        # "165,00 €, davon für Heizkosten 70,00 €"
         other = 'heating' if known == 'operating' else 'operating'
         out.new[other], out.quotes[other] = out.new.pop('advance') - cents, out.quotes.pop('advance')
@@ -625,7 +760,7 @@ def _set_amounts(out: Adjustment, new: list, more: list, old: list) -> None:
         out.total, out.quotes['total'] = whole.cents, whole.quote
         if has_rent and len(out.new) > 1 and parts != whole.cents:
             out.notes.append('Die neuen Beträge ergeben zusammen nicht die Gesamtmiete des Dokuments. Bitte prüfen.')
-        elif 'rent' in out.new and len(out.new) > 1:
+        elif 'rent' in out.new and len(out.new) > 1 and 'cold' not in out.new:
             out.new['cold'], out.quotes['cold'] = out.new.pop('rent'), out.quotes.pop('rent')
     for amounts, target in ((old, out.old), (more, out.more)):
         for kind in (*PARTS, 'total'):

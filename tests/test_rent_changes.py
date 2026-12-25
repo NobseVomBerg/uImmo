@@ -6,6 +6,7 @@
 Ida Kern rents flat 4 since May 2019 for 480 and an advance of 120. The statement of 2023 raises the advance to 145 from
 July 2024, that of 2024 to 165 a year later. Entered is only what the contract says.
 """
+import json
 import re
 
 import pytest
@@ -14,6 +15,7 @@ from tests import random_rents
 from tests.moving_house import build, pay
 from uimmo import contacts, files, leases, properties, receipts, rent_changes, suggest
 from uimmo.errors import NotFound, ValidationError
+from uimmo.receipts import text
 from uimmo.util import add_months, make_iban
 
 IDA = make_iban('DE', '555555550000000031')
@@ -180,6 +182,16 @@ def test_a_paper_of_somebody_else(flat):
 def test_a_paper_of_several_leases(flat):
     flat.paper(FIRST, links=[('Lease', flat.ids['couple'])])
     assert flat.found()[0].doubts == ['Das Dokument gehört zu mehreren Mietverträgen.']
+
+
+def test_a_scan_is_sure_only_where_the_payments_say_the_same(flat):
+    """In a picture a 5 may be read as a 6, and nothing in the text shows it."""
+    document = flat.paper(FIRST)
+    flat.db.update('Documents', document, {'Reading': json.dumps({'fields': {}, 'notes': [text.NOTE_OCR]})})
+    (only,) = flat.found()
+    assert (only.total, only.sure) == (62500, False) and only.doubts == ['Das Dokument ist ein Scan. Bitte Datum und Betrag vergleichen.']
+    flat.pays()
+    assert flat.said()[0] == ('2024-07-01', 48000, 14500, 0, True)
 
 
 def test_two_papers_for_the_same_day(flat):
@@ -503,6 +515,14 @@ def test_the_leases_of_the_same_tenants_together(flat):
 @pytest.mark.parametrize('first', range(1, 200, 25))
 def test_made_up_leases_with_some_of_their_papers(first):
     wrong = {seed: said for seed in range(first, first + 25) if (said := [each for each in random_rents.Years(seed).judge() if 'WRONG' in each])}
+    assert not wrong
+
+
+@pytest.mark.parametrize('first', range(1, 200, 25))
+def test_made_up_leases_with_papers_from_a_scanner(first):
+    """What cannot be read is missing or said. It never makes a rent wrong that calls itself sure."""
+    wrong = {seed: said for seed in range(first, first + 25)
+             if (said := [each for each in random_rents.Years(seed, scanned=True).judge() if 'WRONG' in each])}
     assert not wrong
 
 
