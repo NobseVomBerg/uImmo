@@ -95,8 +95,7 @@ def _address_note(contact, rented: list):
             unit=home.unit, place=addresses.one_line(home.place) or t('ohne Anschrift'), since=fmt_date(home.since),
             left=left and left.unit, day=left and fmt_date(left.until)), cls='warnColor' if left else None)
 
-    # their own address may still be that of a flat they left
-    left = next((old for old in rented if old.state == addresses.GONE and properties.same_address(contact, old.place)), None)
+    left = addresses.left_behind(contact, rented)
     if home.state == addresses.GONE:
         if not contact['Street']:
             return note('Mietende in {left} am {day}. Die neue Anschrift fehlt noch.', home)

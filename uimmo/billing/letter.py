@@ -51,14 +51,14 @@ def basis_text(key: str, value: Decimal) -> str:
     return _number(value, 3 if key == 'consumption' else 2)
 
 
-def _recipient(db, row, today: str) -> list:
-    tenants = _tenants(db, row)
-    if not tenants:
-        return ['']
-    lines = []
-    for tenant in tenants:
-        lines.extend(contacts.letter_name(tenant).split('\n'))
-    return lines + contacts.address_lines(addresses.for_letter(db, tenants, row['unit'], today))
+def recipient(db, row, today: str) -> addresses.Recipient:
+    """The tenant the letter for this ``row`` of ``settlement.compute`` goes to, with the address that stands in it."""
+    return addresses.for_letter(db, _tenants(db, row), row['unit'], today)
+
+
+def _address_field(db, row, today: str) -> list:
+    names = [line for tenant in _tenants(db, row) for line in contacts.letter_name(tenant).split('\n')]
+    return names + contacts.address_lines(recipient(db, row, today).contact)
 
 
 def _tenants(db, row) -> list:
@@ -87,7 +87,7 @@ def build(db, computed: dict, row: dict, today: str) -> bytes:
     if sender:
         doc.text(' · '.join([sender] + sender_address), size=7, gray=True, width=240)
     doc.y = 136
-    for line in _recipient(db, row, today):
+    for line in _address_field(db, row, today):
         doc.text(line, size=11, width=240)
     place = (sender_address[-1].split(' ', 1)[-1] + ', ') if sender_address else ''
     doc.text_at(doc.right, 150, f'{place}{fmt_date(today)}', 10, align='right')

@@ -4,7 +4,7 @@
 """Page *Abrechnungen*: operating cost statements from draft to the PDF per tenant."""
 import datetime
 
-from .. import money, properties, receipts
+from .. import contacts, money, properties, receipts
 from ..billing import letter, settlement
 from ..choices import ADVANCE_MODES, ALLOCATION_KEYS, METER_TYPES, SETTLEMENT_STATUS
 from ..errors import NotFound, ValidationError
@@ -80,7 +80,7 @@ def _results(req: Request, computed: dict, stored: dict) -> Safe:
                                  f"{fmt_date(slot.first.isoformat())} – {fmt_date(slot.last.isoformat())}",
                                  (slot.days, 'num'), (money.fmt(row['cost_cents']), 'num'),
                                  (money.fmt(row['advance_cents']) if row['lease'] and not row['own_use'] else '', 'num'),
-                                 (balance, 'num'), pdf],
+                                 (balance, 'num'), (pdf, 'nowrap')],
                                 cls='' if row['lease'] and not row['own_use'] else 'inactive'))
         share_rows = [layout.row([
             line['item']['Label'], (money.fmt(line['item']['AmountCents']), 'num'),
@@ -309,6 +309,22 @@ def statement_apply(req: Request):
     return redirect(f'/settlements?id={settlement_id}')
 
 
+def _address_note(row: dict, recipient) -> Safe:
+    """A letter that will not arrive: whose address is missing and what stands in it instead. The name leads to the contact."""
+    if recipient.is_known:                                  # by now; the letter was filed before
+        text = 'Die neue Anschrift steht noch nicht im Anschreiben. Dafür die Abrechnung wieder öffnen und neu abschließen.'
+    elif not recipient.contact['Street']:
+        text = 'Die Anschrift fehlt noch. Im Anschreiben steht keine.'
+    elif recipient.left:
+        text = 'Die neue Anschrift fehlt noch. Im Anschreiben steht die von {unit}, Mietende {day}.'
+    else:
+        text = 'Die Anschrift fehlt noch. Im Anschreiben steht die von {unit}.'
+    left = recipient.left
+    return tag('p', tag('a', contacts.display_name(recipient.contact), href=f"/contacts?id={recipient.contact['ID']}"), ': ',
+               t(text).format(unit=left.unit if left else row['unit']['Abbreviation'], day=fmt_date(left.until) if left else ''),
+               cls='warnColor')
+
+
 def _head_box(req: Request, computed: dict) -> Safe:
     current = computed['settlement']
     back = f"/settlements?id={current['ID']}"
@@ -331,12 +347,13 @@ def _head_box(req: Request, computed: dict) -> Safe:
              'nach Ende des Abrechnungszeitraums zugehen, hier bis zum')
     notes = [tag('p', f"{rule} {deadline.strftime('%d.%m.%Y')}.", cls='warnColor' if late else 'hint')]
     notes += [tag('p', warning, cls='warnColor') for warning in computed['warnings']]
+    notes += [_address_note(row, recipient) for row, recipient in settlement.undeliverable(req.db, computed)]
     if current['Status'] == 'draft':
         form = tag('form', forms.hidden(id=current['ID']), tag('div', buttons, cls='rowWithObjects'),
                    forms.render(HEAD_FIELDS, current), method='post', action='/settlements/update')
     else:
         form = tag('div', tag('div', buttons, cls='rowWithObjects'),
-                   layout.hint(f"{t('Abgeschlossen am')} {current['FinalizedAt'] or ''} · "
+                   layout.hint(f"{t('Abgeschlossen am')} {fmt_date((current['FinalizedAt'] or '')[:10])} · "
                                f"{t(ADVANCE_MODES[current['AdvanceMode']])}"))
     period = f"{fmt_date(current['PeriodFrom'])} – {fmt_date(current['PeriodTo'])} ({computed['period_days']} {t('Tage')})"
     return layout.box(tag('h2', current['Title']), layout.hint(f"{computed['property']['Abbreviation']} · {period}"),
@@ -446,8 +463,7 @@ def item_delete(req: Request):
 def finalize(req: Request):
     settlement_id = req.f_id()
     computed = settlement.finalize(req.db, settlement_id)
-    count = sum(1 for row in computed['rows'] if row['lease'] and not row['own_use']
-                and (row['cost_cents'] or row['advance_cents']))
+    count = sum(map(settlement.has_letter, computed['rows']))
     req.flash(f"{t('Abgeschlossen')}: {count} {t('Abrechnungen als PDF abgelegt')}.")
     return redirect(f'/settlements?id={settlement_id}')
 

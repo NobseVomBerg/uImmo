@@ -7,6 +7,7 @@ An address stands once. As a flat has the one of its building (``properties.addr
 flat. Nothing is copied into the contact, so it stays right when they move to another flat of the stock and when the
 building is corrected; a copy would grow old there without anybody seeing it. What is typed in for a contact goes
 first. After they moved out nobody here knows the new address: it is missing then, and the page of the contact says so.
+A letter still goes to the last flat they had; ``for_letter`` tells when it will not arrive there.
 """
 import datetime
 from typing import NamedTuple
@@ -88,6 +89,13 @@ def shown(contact, rented: list) -> dict:
     return dict(rented[0].place) if follows(contact, rented) else {name: contact[name] for name in (*FIELDS, 'Country')}
 
 
+def left_behind(address, rented: list):
+    """The home they have left and whose address this still is. None when it is another address, or when they rent something
+    there today or soon: a move within the house."""
+    same = next((home for home in rented if properties.same_address(address, home.place)), None)
+    return same if same and same.state == GONE else None
+
+
 def one_line(place) -> str:
     return ', '.join(part for part in (place['Street'], f"{place['PostalCode']} {place['City']}".strip()) if part)
 
@@ -111,19 +119,28 @@ def settle(db, contact_id, values: dict, was_shown: str = '', today: str = None)
         raise ValidationError('Für eine eigene Anschrift fehlen Straße und Hausnummer.', 'Street')
 
 
-def _reached(db, contact, unit, today: str) -> tuple:
-    """``(contact with the address a letter about unit goes to on this day, whether they are there)``: its own, else the unit as
-    long as they rent it, else the flat they live in now or lived in last. Who rents a garage and nothing else gets it there."""
+class Recipient(NamedTuple):
+    """The tenant a letter goes to. ``contact``: with the address that stands in the letter; ``is_known``: as far as anybody knows
+    it arrives there; ``left``: the home they have left and whose address it still is, else None."""
+    contact: dict
+    is_known: bool
+    left: Home
+
+
+def _reached(db, contact, unit, today: str) -> Recipient:
+    """Where a letter about ``unit`` goes on this day: to the contact's own address, else to the unit as long as they rent it, else to
+    the flat they live in now or lived in last. Who rents a garage and nothing else gets it there, and will hardly find it."""
     rented = of(db, contact['ID'], today)
     here = [home for home in rented if home.unit_id == unit['ID'] and home.state == NOW] or rented
     place = here[0].place if here else properties.address(db, unit)
-    if contact['Street'] and not properties.same_address(contact, place):
-        return dict(contact), True
-    return {**contact, **place}, bool(here) and here[0].state != GONE
+    is_own = bool(contact['Street']) and not (here and properties.same_address(contact, place))
+    contact = dict(contact) if is_own else {**contact, **place}
+    left = left_behind(contact, rented)
+    return Recipient(contact, bool(contact['Street'] and (here or is_own) and not left), left)
 
 
-def for_letter(db, tenants: list, unit, today: str) -> dict:
-    """The tenant whose address a letter about ``unit`` goes to on this day, with that address: the first, unless only another one
-    has said where they are now."""
+def for_letter(db, tenants: list, unit, today: str) -> Recipient:
+    """The one of the tenants a letter about ``unit`` goes to on this day: the first, unless only another one has said where they
+    are now."""
     found = [_reached(db, tenant, unit, today) for tenant in tenants]
-    return next((tenant for tenant, is_there in found if is_there), found[0][0])
+    return next((recipient for recipient in found if recipient.is_known), found[0])

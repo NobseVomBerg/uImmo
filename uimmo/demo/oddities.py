@@ -627,6 +627,15 @@ class Oddities(Steps):
         self.expect('fehlen Zählerstände' not in plain, 'Der Zählertausch wird nicht verstanden: „fehlen Zählerstände“.')
         # 30 + 30 cubic metres on two meters against 40: 300 of 500 euros
         self.expect(re.search(r'Kutsche-A Ziegler, Kurt \S+ – \S+ 365 300,00 €', plain), 'Kutsche-A müsste 300 € tragen.')
+        # he is gone before the letters are written, and has not said where to
+        self.change_lease('ka', EndDate=f'{YEAR + 1}-02-28')
+        missing = 'Die neue Anschrift fehlt noch. Im Anschreiben steht die von Kutsche-A, Mietende 28.02.'
+        page = self.open(f"/settlements?id={self.ids['settlement']['Kutsche']}")
+        self.expect(missing in page.plain(), 'Das Anschreiben ginge an die alte Wohnung, und die Abrechnung sagt es nicht.')
+        self.send(self.click(page, 'Ziegler, Kurt').form('/contacts/save'),
+                  {'Street': 'Talweg 3', 'PostalCode': '54322', 'City': 'Neudorf'}, button='Speichern')
+        page = self.open(f"/settlements?id={self.ids['settlement']['Kutsche']}")
+        self.expect(missing not in page.plain(), 'Die neue Anschrift steht am Kontakt, und die Abrechnung vermisst sie weiter.')
         self.expect(self.finish('Kutsche') == 2, 'Es müssten zwei Anschreiben sein.')
 
     @case('Der Mieter kauft das Haus')

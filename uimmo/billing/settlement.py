@@ -457,6 +457,30 @@ def compute(db, settlement_id) -> dict:
             'vacancy_cents': sum(r['cost_cents'] for r in rows if not r['lease'])}
 
 
+# ── letters ──────────────────────────────────────────────────────────────────
+
+def has_letter(row: dict) -> bool:
+    """A lease that carries no cost and paid no advance (a garage) gets no letter, and the owner does not write to himself."""
+    return bool(row['lease'] and not row['own_use'] and (row['cost_cents'] or row['advance_cents']))
+
+
+def undeliverable(db, computed: dict, today: str = None) -> list:
+    """The letters that will not arrive because nobody knows where the tenant lives, one ``(row, recipient)`` for each tenant. A
+    draft is judged as of today. A finished statement remembers which of its letters it was: the address may be known by now
+    (``recipient.is_known``), but the letter on file has the old one."""
+    from . import letter
+    current = computed['settlement']
+    today = today or datetime.date.today().isoformat()
+    filed = json.loads(current['Snapshot'] or '{}').get('undeliverable', ())         # not there before 0.5.7
+    lost = {}
+    for row in filter(has_letter, computed['rows']):
+        recipient = letter.recipient(db, row, today)
+        is_lost = row['slot'].lease_id in filed if current['Status'] == 'final' else not recipient.is_known
+        if is_lost:
+            lost.setdefault(recipient.contact['ID'], (row, recipient))
+    return list(lost.values())
+
+
 # ── finalising ───────────────────────────────────────────────────────────────
 
 def _drop_documents(db, settlement_id) -> None:
@@ -482,9 +506,7 @@ def finalize(db, settlement_id, today: str = None) -> dict:
         for row in computed['rows']:
             slot = row['slot']
             document_id = None
-            # a lease that carries no cost and paid no advance (a garage) gets no letter,
-            # and the owner does not write to himself
-            if row['lease'] and not row['own_use'] and (row['cost_cents'] or row['advance_cents']):
+            if has_letter(row):
                 pdf = letter.build(db, computed, row, today)
                 document_id, _ = files.store(
                     db, 'Documents', f"Abrechnung {settlement_id} {slot.key}.pdf", pdf,
@@ -504,7 +526,9 @@ def finalize(db, settlement_id, today: str = None) -> dict:
             'rows': [{'unit': r['unit']['Abbreviation'], 'tenants': r['tenants'], 'days': r['slot'].days,
                       'cost': r['cost_cents'], 'advance': r['advance_cents'], 'balance': r['balance_cents']}
                      for r in computed['rows']],
-            'warnings': computed['warnings']}
+            'warnings': computed['warnings'],
+            'undeliverable': [row['slot'].lease_id for row in filter(has_letter, computed['rows'])
+                              if not letter.recipient(db, row, today).is_known]}
         db.update('Settlements', settlement_id, {'Status': 'final', 'FinalizedAt': now(),
                                                  'Snapshot': json.dumps(snapshot, ensure_ascii=False)})
         db.log('finalize', 'Settlements', settlement_id, settlement['Title'])

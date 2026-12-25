@@ -275,7 +275,8 @@ Neue Abrechnung: Objekt, Zeitraum, Art der Vorauszahlungen. Zur gewählten Abrec
 Nutzer (Einheit, Zeitraum, Tage, Kostenanteil, Vorauszahlung, Nachzahlung oder Guthaben, PDF-Vorschau) mit
 aufklappbarer Herleitung, rechts Titel, Hinweise und die Kostenposten (aufnehmen, Bezeichnung, angesetzter
 Betrag, Schlüssel, Zählerart, Einheit, Lohnanteil). „Abschließen und PDFs ablegen“ sperrt die Posten und legt je
-Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Rechenregeln: `nebenkosten.md`.
+Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Fehlt die neue Anschrift eines ausgezogenen Mieters, steht das
+bei den Hinweisen; sein Name führt zum Kontakt. Rechenregeln: `nebenkosten.md`.
 
 **Aus der Hausgeldabrechnung** (bei einer WEG, oder sobald eine Hausgeldabrechnung zum Objekt abgelegt ist): die
 Abrechnungen der Hausverwaltung, die zu diesem Objekt und Jahr gehören. „Posten übernehmen“ zeigt die

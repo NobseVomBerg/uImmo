@@ -5,7 +5,8 @@
 
 Whoever is entered together with a lease is but a name. The contact shows the address of the flat, and nothing is
 copied: it follows when they move to another flat of the stock and when the address of the building is corrected.
-What was typed in for the contact goes first. After they moved out the new address is missing, and the contact says so.
+What was typed in for the contact goes first. After they moved out the new address is missing: the contact says so, and
+the statement of operating costs whose letter would still go to the old one.
 """
 import contextlib
 import json
@@ -16,7 +17,7 @@ import pytest
 
 from tests.web_client import PASSWORD, clean_state, reader, site, value, writer  # noqa: F401
 from uimmo import addresses, contacts, leases, properties, system
-from uimmo.billing import letter
+from uimmo.billing import letter, settlement
 from uimmo.db import open_client
 from uimmo.demo.browser import Browser
 
@@ -133,11 +134,25 @@ def test_a_copy_of_the_flats_address_is_none_of_ones_own(db, places):
     assert tuple(addresses.listed(db, today=TODAY)[0][name] for name in FIELDS) == ULME
 
 
+@pytest.mark.parametrize('typed, rented, left', [
+    ('Ulmenweg 4', [('flat', '2026-02-28')], 'Ulme-EG'), ('Am Bach 12', [('flat', '2026-02-28')], None),
+    ('Ulmenweg 4', [('flat', '2025-06-30'), ('other', None)], 'Ulme-EG'),
+    ('Ulmenweg 4', [('flat', '2025-06-30'), ('upstairs', None)], None),                          # moved within the house
+    ('Ulmenweg 4', [('flat', '2025-06-30'), ('upstairs', None), ('other', None)], None),         # and rents another flat besides
+])
+def test_an_address_is_an_old_one_when_nobody_rents_there_any_more(db, places, typed, rented, left):
+    who, places.upstairs = person(db), unit(db, places.top, 'Ulme-OG')
+    for key, end in rented:
+        let(db, getattr(places, key), who, '2024-01-01', end)
+    home = addresses.left_behind({'Street': typed, 'PostalCode': '', 'City': ''}, addresses.of(db, who, TODAY))
+    assert (home and home.unit) == left
+
+
 # ── the letter to a tenant ───────────────────────────────────────────────────
 
 def recipient(db, lease_id: int, today: str = TODAY) -> list:
     lease = leases.get(db, lease_id)
-    return letter._recipient(db, {'lease': lease, 'unit': properties.get(db, lease['PropertyID'])}, today)
+    return letter._address_field(db, {'lease': lease, 'unit': properties.get(db, lease['PropertyID'])}, today)
 
 
 def test_the_letter_about_the_old_flat_goes_to_the_new_one(db, places):
@@ -184,6 +199,13 @@ def test_one_known_address_is_enough_for_all_tenants_of_a_lease(db, places):
     db.update('Contacts', pair[0], {'Street': ''})
     let(db, places.other, pair[0], '2026-01-01')
     assert recipient(db, lease) == ['Thea Probst', 'Arne Probst', 'Lindenallee 9', '54321 Beispielstadt']
+    db.update('Contacts', pair[0], {'Street': 'Ulmenweg 4'})
+    assert recipient(db, lease)[2] == 'Am Bach 12', 'an old address typed in by hand is none, whatever they rent now'
+
+
+def test_the_street_typed_in_by_hand_is_completed_by_that_of_the_flat(db, places):
+    lease = let(db, places.flat, person(db, Street='ulmenweg 4'))
+    assert recipient(db, lease) == ['Thea Probst', 'Ulmenweg 4', '54321 Beispielstadt']
 
 
 def test_the_letter_has_the_whole_address_the_contact_shows(db):
@@ -315,6 +337,16 @@ def test_the_address_of_the_flat_they_left_is_named_as_such(browser, stock, tena
     assert 'Mietende in Ulme-EG am 30.06.2025. Das ist noch die alte Anschrift.' in browser.get(f'/contacts?id={tenant}').plain()
 
 
+def test_an_address_they_still_rent_at_is_no_old_one(browser, stock, tenant):
+    change(stock.client, "UPDATE Contacts SET Street = 'Ulmenweg 4', PostalCode = '54321', City = 'Beispielstadt'")
+    move(stock, tenant)
+    with contextlib.closing(open_client(stock.client, 'test')) as db_:
+        let(db_, unit(db_, stock.ulme, 'Ulme-OG'), tenant, '2025-07-01')
+        db_.execute("UPDATE Leases SET StartDate = '2025-08-01' WHERE PropertyID = ?", (stock.other,))
+    note = 'Eigene Anschrift. Leer gelassen, gilt die der Einheit Linde-EG: Lindenallee 9, 54321 Beispielstadt.'
+    assert note in browser.get(f'/contacts?id={tenant}').plain()
+
+
 def test_after_they_moved_out_the_new_address_is_missing(browser, stock, tenant):
     change(stock.client, "UPDATE Leases SET EndDate = '2025-06-30'")
     page = browser.get(f'/contacts?id={tenant}')
@@ -401,3 +433,134 @@ def test_the_list_is_searched_and_sorted_by_the_address_it_shows(browser, stock,
 def test_the_interface_gives_the_same_address(writer, stock, tenant):
     found = json.loads(writer.get('/api/v1/contacts?search=ulmenweg').text)
     assert [tuple(row[name] for name in ('DisplayName', *FIELDS)) for row in found] == [('Probst, Thea', *ULME)]
+
+
+# ── the statement names the letters that will not arrive ─────────────────────
+
+def book(db, cost, *property_ids) -> None:
+    for property_id in property_ids:
+        db.insert('Bookings', {'BookingDate': '2025-06-30', 'AmountCents': -90000, 'CostTypeID': cost('GRUNDSTEUER'),
+                               'PropertyID': property_id, 'PeriodFrom': '2025-01-01', 'PeriodTo': '2025-12-31'})
+
+
+def undeliverable(db, places, today: str = TODAY) -> list:
+    """Of the statement for 2025: ``(first name, the unit they left)``."""
+    computed = settlement.compute(db, settlement.create(db, places.top, '2025-01-01', '2025-12-31'))
+    return [(to.contact['FirstName'], to.left and to.left.unit) for _, to in settlement.undeliverable(db, computed, today)]
+
+
+GONE_FROM_ULME = ('flat', '2024-01-01', '2026-02-28')
+MOVED_TO_LINDE = [('flat', '2024-01-01', '2025-06-30'), ('other', '2025-07-01', None)]
+
+
+@pytest.mark.parametrize('rented, typed, named', [
+    ([('flat', '2024-01-01', None)], NOTHING, []),
+    ([GONE_FROM_ULME], NOTHING, [('Thea', 'Ulme-EG')]),
+    ([GONE_FROM_ULME], OWN, []),
+    ([GONE_FROM_ULME], ULME, [('Thea', 'Ulme-EG')]),                                # typed in once, and it is still the old one
+    (MOVED_TO_LINDE, NOTHING, []),
+    (MOVED_TO_LINDE, ULME, [('Thea', 'Ulme-EG')]),
+    ([MOVED_TO_LINDE[0], ('other', '2025-07-01', '2026-02-28')], NOTHING, [('Thea', 'Ulme-Linde')]),      # two letters, one address
+    ([GONE_FROM_ULME, ('garage', '2024-01-01', '2026-02-28')], NOTHING, [('Thea', 'Ulme-EG')]),
+    ([('garage', '2024-01-01', None)], NOTHING, [('Thea', None)]),                  # nobody opens a letter box there
+    ([('garage', '2024-01-01', None)], ('Am Anger 3', '', ''), []),                 # a neighbour: they said so themselves
+    ([('space', '2024-01-01', '2026-02-28')], NOTHING, []),                         # no cost, no letter
+])
+def test_the_statement_knows_which_letters_will_not_arrive(db, cost, places, rented, typed, named):
+    who = person(db, **dict(zip(FIELDS, typed)))
+    for key, start, end in rented:
+        let(db, getattr(places, key), who, start, end)
+    book(db, cost, places.top, places.garage)
+    assert undeliverable(db, places) == named
+
+
+def test_one_known_address_is_enough_for_the_statement_too(db, cost, places):
+    pair = [person(db, 'Thea', 'Probst'), person(db, 'Arne', 'Probst')]
+    let(db, places.flat, pair, end='2026-02-28')
+    book(db, cost, places.top)
+    assert undeliverable(db, places) == [('Thea', 'Ulme-EG')] and undeliverable(db, places, '2026-02-28') == []
+    db.update('Contacts', pair[1], dict(zip(FIELDS, OWN)))
+    assert undeliverable(db, places) == []
+
+
+def test_the_owner_who_moved_out_gets_no_letter_that_could_get_lost(db, cost, places):
+    let(db, places.flat, person(db, 'Marta', 'Eigner', IsOwner=1), end='2026-02-28', IsOwnUse=1)
+    book(db, cost, places.top)
+    assert undeliverable(db, places) == []
+
+
+@pytest.fixture
+def statement(browser, stock, tenant) -> str:
+    """The page of a statement for 2025, whose tenant left in September."""
+    with contextlib.closing(open_client(stock.client, 'test')) as db_:
+        book(db_, lambda code: db_.val('SELECT ID FROM CostTypes WHERE Code = ?', (code,)), stock.ulme)
+    change(stock.client, "UPDATE Leases SET EndDate = '2025-09-30'")
+    form = browser.get(f'/settlements?new=1&property={stock.ulme}').form('/settlements/create')
+    return browser.submit(form, {'PeriodFrom': '2025-01-01', 'PeriodTo': '2025-12-31'}).url
+
+
+MISSING = 'Probst, Thea: Die neue Anschrift fehlt noch. Im Anschreiben steht die von Ulme-EG, Mietende 30.09.2025.'
+STILL_OLD = 'Probst, Thea: Die neue Anschrift steht noch nicht im Anschreiben. Dafür die Abrechnung wieder öffnen und neu abschließen.'
+FINISH = 'Abschließen und PDFs ablegen'
+
+
+def notes(page) -> list:
+    """The letters the page of a statement warns of. Each line starts with a link; other warnings have none."""
+    assert page.status == 200 and '<h2>Betriebskostenabrechnung 2025 Ulme</h2>' in page.text
+    return [re.sub(r'<[^>]+>', '', note) for note in re.findall(r'<p class="warnColor">(<a .*?)</p>', page.text, re.S)]
+
+
+def test_the_statement_leads_to_the_contact_whose_address_is_missing(browser, reader, statement):
+    page = browser.get(statement)
+    assert notes(page) == notes(reader.get(statement)) == [MISSING]
+    contact = browser.get(page.link('Probst, Thea'))
+    assert 'Die neue Anschrift fehlt noch.' in contact.plain()
+    browser.submit(contact.form('/contacts/save'), dict(zip(FIELDS, OWN)), 'Speichern')
+    assert notes(browser.get(statement)) == []
+
+
+def test_a_finished_statement_says_so_until_its_letters_are_new(browser, stock, tenant, statement):
+    page = browser.press(browser.get(statement), FINISH)
+    assert '1 Abrechnungen als PDF abgelegt' in page.flash[0] and notes(page) == [MISSING]
+    assert re.search(r'Abgeschlossen am \d\d\.\d\d\.\d{4} ·', page.plain())
+    change(stock.client, "UPDATE Contacts SET Street = 'Am Bach 12', PostalCode = '54322', City = 'Neudorf'")
+    page = browser.get(statement)
+    assert notes(page) == [STILL_OLD], 'the letter on file is the old one'
+    page = browser.press(page, 'Wieder öffnen')
+    assert notes(page) == [] and notes(browser.press(page, FINISH)) == []
+
+
+def test_who_moves_out_after_the_statement_was_finished_has_got_their_letter(browser, stock, tenant, statement):
+    change(stock.client, 'UPDATE Leases SET EndDate = NULL')
+    browser.press(browser.get(statement), FINISH)
+    change(stock.client, "UPDATE Leases SET EndDate = '2025-09-30'")
+    assert notes(browser.get(statement)) == []
+
+
+def test_a_statement_finished_by_an_earlier_version_says_nothing(browser, stock, tenant, statement):
+    browser.press(browser.get(statement), FINISH)
+    change(stock.client, """UPDATE Settlements SET Snapshot = '{"items": [], "rows": [], "warnings": []}'""")
+    assert notes(browser.get(statement)) == []
+
+
+def test_the_flat_they_lived_in_last_is_named(browser, stock, tenant, statement):
+    move(stock, tenant)
+    change(stock.client, "UPDATE Leases SET EndDate = '2025-12-31' WHERE PropertyID = ?", (stock.other,))
+    assert notes(browser.get(statement)) == [MISSING.replace('Ulme-EG, Mietende 30.09.2025', 'Linde-EG, Mietende 31.12.2025')]
+
+
+def test_a_letter_without_any_address_is_named(browser, stock, tenant, statement):
+    change(stock.client, 'UPDATE Leases SET EndDate = NULL')
+    change(stock.client, "UPDATE Properties SET Street = '', PostalCode = '', City = ''")
+    assert notes(browser.get(statement)) == ['Probst, Thea: Die Anschrift fehlt noch. Im Anschreiben steht keine.']
+
+
+def test_a_letter_to_a_garage_is_named(browser, stock, tenant, statement):
+    change(stock.client, "UPDATE Leases SET EndDate = NULL")
+    change(stock.client, "UPDATE Properties SET ObjectType = 'Garage' WHERE ID = ?", (stock.flat,))
+    assert notes(browser.get(statement)) == ['Probst, Thea: Die Anschrift fehlt noch. Im Anschreiben steht die von Ulme-EG.']
+
+
+def test_the_link_to_the_letter_stays_in_one_line(browser, statement):
+    """Links in a list break anywhere, for long file names. In a narrow window this one stood letter below letter."""
+    assert re.search(r'<td class="nowrap"><a [^>]*>Vorschau</a></td>', browser.get(statement).text)

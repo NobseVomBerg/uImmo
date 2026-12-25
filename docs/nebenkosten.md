@@ -153,6 +153,12 @@ Der Brief geht an die eigene Anschrift des Mieters, sonst an die abgerechnete Ei
 Wohnung, in die er im Bestand gezogen ist (`addresses.for_letter`). Ist nach dem Mietende keine neue Anschrift bekannt,
 bleibt es bei der letzten Wohnung. Bei mehreren Mietern zählt der erste, von dem eine bekannt ist.
 
+**Fehlende Anschrift:** Käme ein Anschreiben nicht an, nennt die Abrechnung den Mieter und führt zu seinem Kontakt
+(`settlement.undeliverable`): Er ist ausgezogen und die neue Anschrift fehlt, er mietet nur eine Garage, oder es steht gar
+keine da. Eine abgeschlossene Abrechnung merkt sich, welche ihrer Anschreiben das waren. Wird die Anschrift danach
+eingetragen, bleibt ein Hinweis, bis die Abrechnung wieder geöffnet und neu abgeschlossen ist: Im abgelegten PDF steht
+noch die alte.
+
 Bei einem Nutzungszeitraum, der kürzer ist als der Abrechnungszeitraum, ist der „eigene Anteil“ der Basis schon
 nach Tagen gewichtet (78 m² für 153 von 365 Tagen erscheinen als 32,70); das Anschreiben weist darauf hin.
 

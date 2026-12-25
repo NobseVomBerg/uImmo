@@ -236,4 +236,4 @@ def test_the_letter_to_a_tenant_goes_to_the_address_of_his_flat(entrances):
     tenant = contacts.save(db, None, {'ContactType': 'Person', 'FirstName': 'Ida', 'LastName': 'Brandt'})
     lease = leases.save(db, None, {'PropertyID': ids[31], 'StartDate': '2024-01-01'}, [tenant])
     row = {'unit': properties.get(db, ids[31]), 'lease': leases.get(db, lease)}
-    assert letter._recipient(db, row, '2025-03-01')[-2:] == ['Nebengasse 2', '54321 Beispielstadt']
+    assert letter._address_field(db, row, '2025-03-01')[-2:] == ['Nebengasse 2', '54321 Beispielstadt']
