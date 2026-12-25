@@ -141,6 +141,76 @@ def set_exclusions(db, top_id, cost_type_id, unit_ids) -> None:
                        (unit_id, cost_type_id))
 
 
+def same_key(one: tuple, other: tuple) -> bool:
+    """Whether two ``(key, meter type)`` share costs alike. The meter type only means something where consumption counts."""
+    return one[0] == other[0] and (one[0] != 'consumption' or one[1] == other[1])
+
+
+def set_keys(db, top_id, choices: dict) -> tuple:
+    """Store how an object shares its costs: ``{cost type ID: (key, meter type, IDs of the units that take no part)}``. All
+    of them or, if one cannot be, none.
+
+    A draft goes along: where a position still had the key of the object it gets the new one. A key that was chosen in the
+    draft stays (:func:`other_keys` names it), and a finished statement is not touched. Returns how many cost types changed
+    and the titles of the drafts that followed."""
+    changed, drafts = 0, {}
+    left_out = exclusions(db, top_id)
+    with db.tx():
+        for cost_type_id, (key, meter_type, without) in choices.items():
+            cost_type = db.get('CostTypes', cost_type_id)
+            if cost_type is None:
+                raise NotFound('cost type')
+            if key not in ALLOCATION_KEYS or key == 'direct' or key == 'consumption' and meter_type not in METER_TYPES:
+                raise ValidationError(f"{cost_type['Name']}: Bitte einen Umlageschlüssel wählen.")
+            before, new = key_for(db, top_id, cost_type), (key, meter_type if key == 'consumption' else '')
+            try:
+                set_exclusions(db, top_id, cost_type_id, without)
+            except ValidationError as error:
+                raise ValidationError(f"{cost_type['Name']}: {error.message}") from None
+            other_units = left_out.get(cost_type_id, set()) != {int(unit) for unit in without if unit}
+            if same_key(before, new) and not other_units:
+                continue
+            changed += 1
+            db.execute('DELETE FROM PropertyCostKeys WHERE PropertyID = ? AND CostTypeID = ?', (top_id, cost_type_id))
+            if not same_key(new, usual_key(cost_type)):
+                db.insert('PropertyCostKeys', {'PropertyID': top_id, 'CostTypeID': cost_type_id, 'AllocationKey': new[0], 'MeterType': new[1]})
+            for item in db.q("SELECT i.*, s.Title FROM SettlementItems i JOIN Settlements s ON s.ID = i.SettlementID WHERE s.PropertyID = ? "
+                             "AND s.Status = 'draft' AND i.CostTypeID = ? AND i.UnitID IS NULL AND i.DocumentID IS NULL", (top_id, cost_type_id)):
+                follows = same_key((item['AllocationKey'], item['MeterType']), before) and not same_key(before, new)
+                if follows:
+                    db.update('SettlementItems', item['ID'], {'AllocationKey': new[0], 'MeterType': new[1]})
+                if follows or other_units:
+                    drafts[item['SettlementID']] = item['Title']
+        if changed:
+            db.log('update', 'Properties', top_id, f'Umlageschlüssel ({changed})')
+    return changed, [drafts[number] for number in sorted(drafts)]
+
+
+def other_keys(db, settlement_id) -> list:
+    """The positions of a draft that are shared by another key than the object says: ``[(item, key, meter type)]`` with
+    what the object says. The user chose it here, or the object got its key before drafts went along."""
+    settlement = get(db, settlement_id)
+    if settlement['Status'] != 'draft':
+        return []
+    found = []
+    for item in items(db, settlement_id):
+        if item['UnitID'] is None and item['DocumentID'] is None:
+            usual = key_for(db, settlement['PropertyID'], db.get('CostTypes', item['CostTypeID']))
+            if not same_key(usual, (item['AllocationKey'], item['MeterType'])):
+                found.append((item, *usual))
+    return found
+
+
+def take_keys(db, settlement_id) -> int:
+    """Share the positions of a draft the way its object says. Returns how many changed."""
+    _draft(db, settlement_id)
+    found = other_keys(db, settlement_id)
+    with db.tx():
+        for item, key, meter_type in found:
+            db.update('SettlementItems', item['ID'], {'AllocationKey': key, 'MeterType': meter_type})
+    return len(found)
+
+
 def rebuild_items(db, settlement_id) -> None:
     """Bring the items in line with the bookings. Amounts set by hand stay as they are, and so
     do the items taken from a statement of the property manager."""

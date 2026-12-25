@@ -62,7 +62,8 @@ Flächen, Miteigentumsanteil, Summe der Anteile, Zimmer, Baujahr, Zusatzinfos, a
   Abrechnung. „Einheit zuordnen“ bietet je Vertrag die Einheiten an, die in seiner Zeit frei sind; gebuchte Miete und
   Kaution gehen mit, umlagefähige Kosten bleiben am Objekt.
 - Knöpfe: Speichern, Als neu speichern, Löschen (auf Wunsch mit den Dateien, die nur hier verknüpft sind);
-  darunter „Nebenkostenabrechnung erstellen“, „Buchungen“, „Neue Einheit“.
+  darunter „Nebenkostenabrechnung erstellen“, „Umlageschlüssel“ (bei einem Haus mit Einheiten), „Jahresübersicht“,
+  „Buchungen“, „Neue Einheit“.
 - **Eigentümer:** Kontakt, Bruchteil, Kauf, Verkauf. Zur Auswahl stehen nur Kontakte mit dem Häkchen
   „Eigentümer“. An einem WEG-Gebäude wird keiner eingetragen: Dort stehen zum Lesen die Eigentümer der angelegten
   Wohnungen; gepflegt werden sie an der Wohnung.
@@ -316,7 +317,10 @@ Löschen nennt die Rückfrage, womit das Bild verknüpft ist.
 Neue Abrechnung: Objekt, Zeitraum, Art der Vorauszahlungen. Zur gewählten Abrechnung links das Ergebnis je
 Nutzer (Einheit, Zeitraum, Tage, Kostenanteil, Vorauszahlung, Nachzahlung oder Guthaben, PDF-Vorschau) mit
 aufklappbarer Herleitung, rechts Titel, Hinweise und die Kostenposten (aufnehmen, Bezeichnung, angesetzter
-Betrag, Schlüssel, Zählerart, Einheit, Lohnanteil). „Abschließen und PDFs ablegen“ sperrt die Posten und legt je
+Betrag, Schlüssel samt Zählerart oder Einheit, Lohnanteil). Die Seite eines Entwurfs ist ein Formular: „Speichern“
+übernimmt alle Zeilen, und auch jeder andere Knopf („Kosten neu aus den Buchungen holen“, ✖, „Hinzufügen“, „Abschließen“)
+nimmt mit, was gerade eingetippt ist. Ist ein Betrag nicht lesbar, bleibt alles Eingegebene stehen. Weicht ein Schlüssel von
+dem des Objekts ab, steht das dabei, und „Schlüssel des Objekts übernehmen“ gleicht ihn an. „Abschließen und PDFs ablegen“ sperrt die Posten und legt je
 Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Fehlt die neue Anschrift eines ausgezogenen Mieters, steht das
 bei den Hinweisen; sein Name führt zum Kontakt. Dort steht auch ein Mietvertrag, der noch am ganzen Objekt statt an einer
 Einheit hängt. Rechenregeln: `nebenkosten.md`.
@@ -336,7 +340,10 @@ des Papiers erscheinen im Anschreiben. Ein zweites Übernehmen ersetzt das erste
 - **Konten** `/accounts`: Liste mit Saldo (Anfangsbestand plus Bewegungen) und Zahl offener Bewegungen. Formular: Name,
   Kontoart, IBAN, BIC, Bank, Inhaber, Anfangsbestand. Block Verknüpfungen: mit Objekten und Kontakten. Ein Konto, das
   zu genau einem Objekt gehört, schlägt dieses Objekt bei jeder Buchung vor.
-- **Umlageschlüssel je Objekt:** je umlagefähiger Kostenart ein abweichender Schlüssel, und unter „Nimmt nicht
+- **Umlageschlüssel je Objekt:** alle Kostenarten auf einer Seite, auch über „Umlageschlüssel“ am Objekt zu erreichen.
+  „Speichern“ übernimmt die ganze Seite. Was vom Standard abweicht, ist so gekennzeichnet; bei „Verbrauch“ steht die
+  Zählerart gleich mit in der Auswahl. Ein neuer Schlüssel gilt auch in einer angefangenen Abrechnung des Objekts, solange dort
+  kein anderer gewählt ist, und die Meldung nennt sie. Abgeschlossene Abrechnungen bleiben unberührt. Unter „Nimmt nicht
   teil“ die Einheiten, die von dieser Kostenart nichts tragen (eine Wohnung mit eigenem Eingang nichts von der
   Treppenhausreinigung). Mindestens eine Einheit muss übrig bleiben. Darunter stehen die Kosten, die kein Mieter trägt:
   Ihr Schlüssel gilt nur für die Jahresübersicht.

@@ -501,7 +501,10 @@ def statement(browser, stock, tenant) -> str:
 
 MISSING = 'Probst, Thea: Die neue Anschrift fehlt noch. Im Anschreiben steht die von Ulme-EG, Mietende 30.09.2025.'
 STILL_OLD = 'Probst, Thea: Die neue Anschrift steht noch nicht im Anschreiben. Dafür die Abrechnung wieder öffnen und neu abschließen.'
-FINISH = 'Abschließen und PDFs ablegen'
+
+
+def finish(browser, page):
+    return browser.submit(page.form('/settlements/update'), button='Abschließen und PDFs ablegen')
 
 
 def notes(page) -> list:
@@ -520,25 +523,25 @@ def test_the_statement_leads_to_the_contact_whose_address_is_missing(browser, re
 
 
 def test_a_finished_statement_says_so_until_its_letters_are_new(browser, stock, tenant, statement):
-    page = browser.press(browser.get(statement), FINISH)
+    page = finish(browser, browser.get(statement))
     assert '1 Abrechnungen als PDF abgelegt' in page.flash[0] and notes(page) == [MISSING]
     assert re.search(r'Abgeschlossen am \d\d\.\d\d\.\d{4} ·', page.plain())
     change(stock.client, "UPDATE Contacts SET Street = 'Am Bach 12', PostalCode = '54322', City = 'Neudorf'")
     page = browser.get(statement)
     assert notes(page) == [STILL_OLD], 'the letter on file is the old one'
     page = browser.press(page, 'Wieder öffnen')
-    assert notes(page) == [] and notes(browser.press(page, FINISH)) == []
+    assert notes(page) == [] and notes(finish(browser, page)) == []
 
 
 def test_who_moves_out_after_the_statement_was_finished_has_got_their_letter(browser, stock, tenant, statement):
     change(stock.client, 'UPDATE Leases SET EndDate = NULL')
-    browser.press(browser.get(statement), FINISH)
+    finish(browser, browser.get(statement))
     change(stock.client, "UPDATE Leases SET EndDate = '2025-09-30'")
     assert notes(browser.get(statement)) == []
 
 
 def test_a_statement_finished_by_an_earlier_version_says_nothing(browser, stock, tenant, statement):
-    browser.press(browser.get(statement), FINISH)
+    finish(browser, browser.get(statement))
     change(stock.client, """UPDATE Settlements SET Snapshot = '{"items": [], "rows": [], "warnings": []}'""")
     assert notes(browser.get(statement)) == []
 

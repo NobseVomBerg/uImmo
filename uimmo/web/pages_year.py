@@ -3,11 +3,10 @@
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Page *Buchungen → Jahresübersicht*: what an object brought in and cost, split by its uses (:mod:`uimmo.usage`)."""
 from .. import leases, money, properties, usage
-from ..billing import letter
 from ..choices import USES
 from ..i18n import t
 from ..util import fmt_date
-from . import layout, pages_transactions
+from . import blocks, layout, pages_transactions
 from .html import Safe, join, tag
 from .http import Request, route
 
@@ -23,7 +22,7 @@ def _split_by(row: dict, property_id: int) -> object:
     """What a cost type was split by; the key leads to where it is chosen."""
     if not row['key']:
         return t('direkt')
-    key = tag('a', letter.key_label(*row['key']).replace(' (m²)', ''), href=f'/masterdata/keys?property={property_id}')
+    key = tag('a', blocks.key_name(*row['key']), href=f'/masterdata/keys?property={property_id}')
     return join([key, f", {t('teils direkt')}"]) if row['direct'] else key
 
 

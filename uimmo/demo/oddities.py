@@ -684,9 +684,8 @@ class Oddities(Steps):
         self.meter('alt', 'Kutsche-A', 'Kaltwasser', 'ALT-1', [(f'{YEAR - 1}-12-31', 800), (f'{YEAR}-06-17', 830)])
         self.meter('neu', 'Kutsche-A', 'Kaltwasser', 'NEU-1', [(f'{YEAR}-06-17', 2), (f'{YEAR}-12-31', 32)])
         self.meter('b', 'Kutsche-B', 'Kaltwasser', 'B-1', [(f'{YEAR - 1}-12-31', 100), (f'{YEAR}-12-31', 140)])
-        page = self.open(f"/masterdata/keys?property={self.ids['property']['Kutsche']}")
-        form = page.form('/masterdata/keys/save', having={'cost_type': self.cost_type('WASSER')})
-        self.send(form, {'AllocationKey': 'consumption', 'MeterType': 'water'})
+        page = self.click(self.open(f"/properties?id={self.ids['property']['Kutsche']}"), 'Umlageschlüssel')
+        self.send(page.form('/masterdata/keys/save'), {f"key{self.cost_type('WASSER')}": 'consumption:water'}, button='Speichern')
         self.cash(f'{YEAR}-12-30', -50000, 'WASSER', 'Kutsche', text='Wasser 2025', PeriodFrom=f'{YEAR}-01-01',
                   PeriodTo=f'{YEAR}-12-31')
         self.settle('Kutsche', f'{YEAR}-01-01', f'{YEAR}-12-31')

@@ -6,11 +6,11 @@ import datetime
 
 from .. import contacts, leases, money, properties, receipts
 from ..billing import letter, settlement
-from ..choices import ADVANCE_MODES, ALLOCATION_KEYS, METER_TYPES, SETTLEMENT_STATUS
+from ..choices import ADVANCE_MODES, SETTLEMENT_STATUS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..util import add_months, fmt_date, to_date
-from . import forms, layout
+from . import blocks, forms, layout
 from .html import Safe, join, tag
 from .http import Request, download, redirect, route
 
@@ -25,6 +25,7 @@ def _new_fields(db) -> list:
     ]
 
 
+STATEMENT = 'statement'         # the id of the one form of a draft; the fields of the positions name it
 HEAD_FIELDS = [
     forms.Field('Title', 'Titel', required=True, max_length=150),
     forms.Field('AdvanceMode', 'Vorauszahlungen', 'select', True, list(ADVANCE_MODES.items()), empty_label=None),
@@ -32,12 +33,11 @@ HEAD_FIELDS = [
 ]
 
 
-def _select(name: str, options, value, empty=None, form=None) -> Safe:
-    """A select box; ``form`` ties it to a form elsewhere on the page (the row's own form)."""
+def _select(name: str, options, value, empty=None) -> Safe:
     items = [tag('option', empty, value='')] if empty is not None else []
     items += [tag('option', label, value=key, selected=str(key) == str(value if value is not None else ''))
               for key, label in options]
-    return tag('select', items, name=name, form=form)
+    return tag('select', items, name=name)
 
 
 def _list(req: Request, selected) -> Safe:
@@ -107,16 +107,20 @@ def _results(req: Request, computed: dict, stored: dict) -> Safe:
                       title='Ergebnis je Nutzer')
 
 
-def _items_box(req: Request, computed: dict) -> Safe:
+def _shown(req: Request, typed: bool, name: str, stored) -> str:
+    """What a field shows: what was typed in a form that is shown again, else what is stored."""
+    return req.f(name) if typed else stored
+
+
+def _items_box(req: Request, computed: dict, typed: bool = False) -> Safe:
+    """The positions. Their fields belong to the one form of the draft (``STATEMENT``), so whichever button of the page is
+    pressed, nothing that was typed gets lost."""
     current = computed['settlement']
     editable = current['Status'] == 'draft' and layout.need_write(req)
     units = [(u.id, u.label) for u in computed['units']]
-    keys = list(ALLOCATION_KEYS.items())
-    meter_types = [(k, v[0]) for k, v in METER_TYPES.items()]
-    back = f"/settlements?id={current['ID']}"
     lines = []
     for item in computed['items']:
-        form_id = f"item{item['ID']}"
+        number, name = item['ID'], item['Label']
         differs = item['AmountCents'] != item['BookedCents']
         without = tag('small', f" {t('ohne')} {', '.join(item['Excluded'])}") if item['Excluded'] else None
         source = tag('small', ' ', tag('a', t('aus Hausgeldabrechnung'), href=f"/documents?id={item['DocumentID']}")) \
@@ -124,53 +128,60 @@ def _items_box(req: Request, computed: dict) -> Safe:
         if not editable:
             lines.append(layout.row([
                 '✔' if item['IsIncluded'] else '–',
-                join([item['Label'] + (f" ({item['UnitAbbreviation']})" if item['UnitAbbreviation'] else ''), without, source]),
+                join([name + (f" ({item['UnitAbbreviation']})" if item['UnitAbbreviation'] else ''), without, source]),
                 (money.fmt(item['BookedCents']), 'num'), (money.fmt(item['AmountCents']), 'num'),
                 letter.key_label(item['AllocationKey'], item['MeterType']), (money.fmt(item['LaborCents']), 'num'), '']))
             continue
         lines.append(tag('tr',
-                         tag('td', tag('input', type='checkbox', name='IsIncluded', value='1', form=form_id,
-                                       checked=bool(item['IsIncluded']), title=t('in die Abrechnung aufnehmen'))),
-                         tag('td', tag('input', name='Label', value=item['Label'], form=form_id, maxlength=120),
-                             without, source),
+                         tag('td', tag('input', type='hidden', name='item', value=number, form=STATEMENT),
+                             tag('input', type='checkbox', name=f'IsIncluded{number}', value='1', form=STATEMENT,
+                                 checked=_shown(req, typed, f'IsIncluded{number}', '1' if item['IsIncluded'] else '') == '1',
+                                 title=t('in die Abrechnung aufnehmen'), aria_label=f"{name} {t('in die Abrechnung aufnehmen')}")),
+                         tag('td', tag('input', name=f'Label{number}', value=_shown(req, typed, f'Label{number}', name), form=STATEMENT,
+                                       maxlength=120, aria_label=f"{t('Bezeichnung')} {name}"), without, source),
                          tag('td', money.fmt(item['BookedCents']), cls='num'),
-                         tag('td', tag('input', name='AmountCents', value=money.form_value(item['AmountCents']),
-                                       form=form_id, cls='warnColor' if differs else None, size=9), cls='colAmount'),
-                         tag('td', tag('div', _select('AllocationKey', keys, item['AllocationKey'], form=form_id),
-                                       _select('MeterType', meter_types, item['MeterType'], t('Zählerart'), form_id),
-                                       _select('UnitID', units, item['UnitID'], t('Einheit (direkt)'), form_id),
-                                       cls='keyRow')),
-                         tag('td', tag('input', name='LaborCents', value=money.form_value(item['LaborCents'])
-                                       if item['LaborCents'] else '', form=form_id, size=7), cls='colAmount'),
-                         tag('td', tag('form', forms.hidden(settlement=current['ID'], id=item['ID'], back=back),
-                                       tag('button', '💾', type='submit', cls='action-icon', title=t('Zeile speichern')),
-                                       method='post', action='/settlements/item/save', id=form_id),
-                             layout.post_button('✖', '/settlements/item/delete',
-                                                {'settlement': current['ID'], 'id': item['ID'], 'back': back}, icon=True,
-                                                confirm=t('Diesen Posten aus der Abrechnung entfernen?')), cls='nowrap')))
+                         tag('td', tag('input', name=f'AmountCents{number}', form=STATEMENT, cls='warnColor' if differs else None, size=9,
+                                       value=_shown(req, typed, f'AmountCents{number}', money.form_value(item['AmountCents'])),
+                                       aria_label=f"{t('Angesetzter Betrag')} {name}"), cls='colAmount'),
+                         tag('td', blocks.key_select(f'Key{number}', _shown(req, typed, f'Key{number}', blocks.key_value(
+                             item['AllocationKey'], item['MeterType'], item['UnitID'])), name, units, STATEMENT)),
+                         tag('td', tag('input', name=f'LaborCents{number}', form=STATEMENT, size=7, aria_label=f"{t('Lohnanteil')} {name}",
+                                       value=_shown(req, typed, f'LaborCents{number}', money.form_value(item['LaborCents'])
+                                                    if item['LaborCents'] else '')), cls='colAmount'),
+                         tag('td', tag('button', '✖', type='submit', name='remove', value=number, form=STATEMENT, cls='action-icon',
+                                       data_confirm=t('Diesen Posten aus der Abrechnung entfernen?'), title=t('Posten entfernen'),
+                                       aria_label=f"{name} {t('entfernen')}"), cls='nowrap')))
     parts = [layout.table(['', 'Kostenart', ('gebucht', 'num'), ('angesetzt', 'num'), 'Umlageschlüssel',
                            ('Lohnanteil', 'num'), ''], lines, cls='splitTable', empty='Keine umlagefähigen Kosten gebucht.')]
     if editable:
         cost_types = [(r['ID'], r['Name']) for r in req.db.q(
             'SELECT ID, Name FROM CostTypes WHERE IsAllocatable = 1 AND IsActive = 1 ORDER BY SortOrder')]
+        others = settlement.other_keys(req.db, current['ID'])
+        if others:
+            parts.append(tag('p', t('Hier anders verteilt als am Objekt eingestellt:'), ' ', ', '.join(
+                f"{item['Label']} ({t('am Objekt gilt')} {blocks.key_name(key, meter)})" for item, key, meter in others), '. ',
+                layout.button('Schlüssel des Objekts übernehmen', 'gray', small=True, name='do', value='keys', form=STATEMENT), cls='warnColor'))
+        new = {name: _shown(req, typed, f'new{name}', '') for name in ('CostTypeID', 'AmountCents', 'Key', 'LaborCents')}
         parts.append(tag('details', tag('summary', t('Posten von Hand hinzufügen')),
-                         tag('form', forms.hidden(settlement=current['ID'], back=back),
-                             tag('div', _select('CostTypeID', cost_types, None),
-                                 tag('input', name='AmountCents', placeholder=t('Betrag'), size=9),
-                                 _select('AllocationKey', keys, 'living_area'),
-                                 _select('MeterType', meter_types, '', t('Zählerart')),
-                                 _select('UnitID', units, '', t('Einheit (direkt)')),
-                                 tag('input', name='LaborCents', placeholder=t('Lohnanteil'), size=7),
-                                 tag('input', type='hidden', name='IsIncluded', value='1'),
-                                 layout.button('Hinzufügen', 'blue', small=True), cls='rowWithObjects'),
-                             method='post', action='/settlements/item/save')))
-        parts.append(tag('div', layout.post_button('Kosten neu aus den Buchungen holen', '/settlements/rebuild',
-                                                   {'id': current['ID'], 'back': back}, 'gray'),
+                         tag('div', tag('select', [tag('option', label, value=value, selected=str(value) == new['CostTypeID'])
+                                                   for value, label in cost_types], name='newCostTypeID', form=STATEMENT,
+                                        aria_label=t('Kostenart des neuen Postens')),
+                             tag('input', name='newAmountCents', value=new['AmountCents'], placeholder=t('Betrag'), size=9, form=STATEMENT,
+                                 aria_label=t('Betrag des neuen Postens')),
+                             blocks.key_select('newKey', new['Key'] or 'living_area', t('des neuen Postens'), units, STATEMENT),
+                             tag('input', name='newLaborCents', value=new['LaborCents'], placeholder=t('Lohnanteil'), size=7, form=STATEMENT,
+                                 aria_label=t('Lohnanteil des neuen Postens')),
+                             layout.button('Hinzufügen', 'blue', small=True, form=STATEMENT), cls='rowWithObjects'),
+                         open=bool(new['AmountCents'])))
+        parts.append(tag('div', layout.button('Speichern', form=STATEMENT),
+                         layout.button('Kosten neu aus den Buchungen holen', 'gray', small=True, name='do', value='rebuild', form=STATEMENT),
+                         layout.link_button('Umlageschlüssel des Objekts', f"/masterdata/keys?property={current['PropertyID']}", 'gray', small=True),
                          cls='rowWithObjects'))
         parts.append(layout.hint(t('„gebucht“ ist die Summe der Buchungen mit Leistungszeitraum in der Abrechnung. '
                                    '„angesetzt“ geht in die Abrechnung; ein abweichender Betrag bleibt beim Neuholen stehen. '
-                                   'Kosten, die auf eine Einheit gebucht sind, gehen direkt an diese Einheit.')))
-    return layout.box(parts, title='Kostenposten')
+                                   'Kosten, die auf eine Einheit gebucht sind, gehen direkt an diese Einheit. Ein Schlüssel, der hier '
+                                   'gewählt ist, gilt nur für diese Abrechnung.')))
+    return layout.box(parts, title='Kostenposten', id='items')
 
 
 def _statements_box(req: Request, computed: dict):
@@ -332,16 +343,16 @@ def _unit_note(lease: dict) -> Safe:
                tag('a', t('Einheit zuordnen'), href=f"/properties?id={lease['PropertyID']}#without-unit"), cls='warnColor')
 
 
-def _head_box(req: Request, computed: dict) -> Safe:
+def _head_box(req: Request, computed: dict, typed: bool = False) -> Safe:
     current = computed['settlement']
     back = f"/settlements?id={current['ID']}"
     writable = layout.need_write(req)
     buttons = []
     if writable and current['Status'] == 'draft':
         buttons = [layout.button('Speichern'),
-                   layout.post_button('Abschließen und PDFs ablegen', '/settlements/finalize', {'id': current['ID']},
-                                      'green', t('Die Abrechnung abschließen? Für jeden Mietvertrag wird ein PDF erzeugt '
-                                                 'und als Dokument abgelegt. Die Posten sind danach gesperrt.'), small=False),
+                   layout.button('Abschließen und PDFs ablegen', formaction='/settlements/finalize',
+                                 data_confirm=t('Die Abrechnung abschließen? Für jeden Mietvertrag wird ein PDF erzeugt '
+                                                'und als Dokument abgelegt. Die Posten sind danach gesperrt.')),
                    layout.post_button('Löschen', '/settlements/delete', {'id': current['ID']}, 'red',
                                       t('Diese Abrechnung löschen?'), small=False)]
     elif writable:
@@ -357,8 +368,9 @@ def _head_box(req: Request, computed: dict) -> Safe:
     notes += [tag('p', warning, cls='warnColor') for warning in computed['warnings']]
     notes += [_address_note(row, recipient) for row, recipient in settlement.undeliverable(req.db, computed)]
     if current['Status'] == 'draft':
+        head = {field.name: _shown(req, typed, field.name, current[field.name]) for field in HEAD_FIELDS}
         form = tag('form', forms.hidden(id=current['ID']), tag('div', buttons, cls='rowWithObjects'),
-                   forms.render(HEAD_FIELDS, current), method='post', action='/settlements/update')
+                   forms.render(HEAD_FIELDS, head), method='post', action='/settlements/update', id=STATEMENT)
     else:
         form = tag('div', tag('div', buttons, cls='rowWithObjects'),
                    layout.hint(f"{t('Abgeschlossen am')} {fmt_date((current['FinalizedAt'] or '')[:10])} · "
@@ -384,7 +396,8 @@ def _new_box(req: Request, values=None, errors=None) -> Safe:
                           method='post', action='/settlements/create'), title='Neue Nebenkostenabrechnung')
 
 
-def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):
+def _page(req: Request, selected=None, values=None, errors=None, status: int = 200, typed: bool = False):
+    """``typed``: the form of a draft was refused; its fields show what was typed."""
     db = req.db
     menu2 = join([layout.property_select(req), tag('span', cls='spacer'),
                   layout.link_button('Neue Abrechnung', '/settlements?new=1', small=True)])
@@ -396,7 +409,8 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
             if result['LeaseID'] and result['DocumentID']:
                 stored[f"L{result['LeaseID']}"] = result['DocumentID']
         left.append(_results(req, computed, stored))
-        right = [_head_box(req, computed), _statements_box(req, computed), _crossing_box(req, computed), _items_box(req, computed)]
+        right = [_head_box(req, computed, typed), _statements_box(req, computed), _crossing_box(req, computed),
+                 _items_box(req, computed, typed)]
     else:
         right = [_new_box(req, values, errors)]
     return layout.page(req, 'settlements', layout.two_columns(left, right, even=True), 'Abrechnungen', menu2,
@@ -428,49 +442,81 @@ def create(req: Request):
     return _page(req, None, values, errors, 400)
 
 
-@route('POST', '/settlements/update')
-def update(req: Request):
+def _amount(req: Request, name: str, missing=None):
+    if not req.f(name):
+        return missing
+    try:
+        return money.parse(req.f(name))
+    except ValueError:
+        raise ValidationError('Der Betrag ist nicht lesbar.') from None
+
+
+def _store(req: Request, settlement_id: int) -> None:
+    """Store what the form of a draft holds: its head, all positions and one that is new."""
+    db = req.db
     values, errors = forms.parse(HEAD_FIELDS, req)
     if errors:
         raise ValidationError(forms.first_error(errors, HEAD_FIELDS))
-    settlement.update(req.db, req.f_id(), values['Title'], values['AdvanceMode'], values['Notes'])
-    req.flash(t('Gespeichert.'))
-    return redirect(f'/settlements?id={req.f_id()}')
+    settlement.update(db, settlement_id, values['Title'], values['AdvanceMode'], values['Notes'])
+    named = {item['ID']: item['Label'] for item in settlement.items(db, settlement_id)}
+
+    def put(item_id, called: str, more: dict) -> None:
+        def field(name: str) -> str:
+            return f'new{name}' if item_id is None else f'{name}{item_id}'
+
+        key, meter_type, unit_id = blocks.read_key(req.f(field('Key')))
+        values = {'AllocationKey': key, 'MeterType': meter_type, 'UnitID': unit_id, 'AmountCents': _amount(req, field('AmountCents')),
+                  'LaborCents': _amount(req, field('LaborCents'), 0), **more}
+        settlement.save_item(db, settlement_id, item_id, values)
+
+    lines = [(int(text), named.get(int(text), ''), {'IsIncluded': int(req.f(f'IsIncluded{text}') == '1'),
+                                                    'Label': req.f(f'Label{text}')[:120] or named.get(int(text), '')})
+             for text in req.f_all('item') if text.isascii() and text.isdigit()]
+    if req.f('newAmountCents'):
+        lines.append((None, t('Neuer Posten'), {'CostTypeID': req.f_id('newCostTypeID'), 'IsIncluded': 1}))
+    for item_id, called, more in lines:
+        try:
+            put(item_id, called, more)
+        except ValidationError as error:
+            raise ValidationError(f'{called}: {error.message}') from None
 
 
-@route('POST', '/settlements/rebuild')
-def rebuild(req: Request):
-    settlement.rebuild_items(req.db, req.f_id())
-    req.flash(t('Die Kosten wurden neu aus den Buchungen geholt.'))
-    return redirect(req.back('/settlements'))
-
-
-@route('POST', '/settlements/item/save')
-def item_save(req: Request):
-    settlement_id = req.f_id('settlement')
-    values = {'AllocationKey': req.f('AllocationKey'), 'MeterType': req.f('MeterType'), 'UnitID': req.f_id('UnitID'),
-              'IsIncluded': 1 if req.f('IsIncluded') == '1' else 0, 'CostTypeID': req.f_id('CostTypeID')}
-    if req.f('Label'):
-        values['Label'] = req.f('Label')[:120]
+@route('POST', '/settlements/update')
+def update(req: Request):
+    """Everything on the page of a draft is saved at once, whichever of its buttons was pressed. ``do`` and ``remove`` say
+    what the button is for besides."""
+    db, settlement_id, wish, remove = req.db, req.f_id(), req.f('do'), req.f_id('remove')
+    said = 'Gespeichert.'
     try:
-        values['AmountCents'] = money.parse(req.f('AmountCents'))
-        values['LaborCents'] = money.parse(req.f('LaborCents')) if req.f('LaborCents') else 0
-    except ValueError:
-        raise ValidationError('Der Betrag ist nicht lesbar.') from None
-    settlement.save_item(req.db, settlement_id, req.f_id(), values)
-    return redirect(req.back(f'/settlements?id={settlement_id}'))
-
-
-@route('POST', '/settlements/item/delete')
-def item_delete(req: Request):
-    settlement.delete_item(req.db, req.f_id('settlement'), req.f_id())
-    return redirect(req.back('/settlements'))
+        with db.tx():
+            _store(req, settlement_id)
+            if remove:
+                settlement.delete_item(db, settlement_id, remove)
+                said = 'Gespeichert. Der Posten ist entfernt.'
+            elif wish == 'rebuild':
+                settlement.rebuild_items(db, settlement_id)
+                said = 'Gespeichert. Die Kosten wurden neu aus den Buchungen geholt.'
+            elif wish == 'keys':
+                settlement.take_keys(db, settlement_id)
+                said = 'Gespeichert. Verteilt wird jetzt, wie es am Objekt eingestellt ist.'
+    except ValidationError as error:
+        req.flash(error.message, 'error')
+        return _page(req, settlement_id, status=400, typed=True)
+    req.flash(t(said))
+    return redirect(f'/settlements?id={settlement_id}' + ('#items' if remove or wish or req.f('newAmountCents') else ''))
 
 
 @route('POST', '/settlements/finalize')
 def finalize(req: Request):
+    """Finish the statement as it stands on the page, with what was typed and not saved."""
     settlement_id = req.f_id()
-    computed = settlement.finalize(req.db, settlement_id)
+    try:
+        with req.db.tx():
+            _store(req, settlement_id)
+            computed = settlement.finalize(req.db, settlement_id)
+    except ValidationError as error:
+        req.flash(error.message, 'error')
+        return _page(req, settlement_id, status=400, typed=True)
     count = sum(map(settlement.has_letter, computed['rows']))
     req.flash(f"{t('Abgeschlossen')}: {count} {t('Abrechnungen als PDF abgelegt')}.")
     return redirect(f'/settlements?id={settlement_id}')

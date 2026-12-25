@@ -11,7 +11,7 @@ from ..choices import ALLOCATION_KEYS, COST_GROUPS, COST_KINDS, METER_TYPES
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..util import fmt_date
-from . import forms, layout
+from . import blocks, forms, layout
 from .html import join, tag
 from .http import Request, redirect, route
 
@@ -130,92 +130,84 @@ def _short(abbreviation: str, prefix: str) -> str:
     return rest or abbreviation
 
 
-@route('GET', '/masterdata/keys')
-def keys(req: Request):
-    db = req.db
+def _keys_page(req: Request, typed: dict = None, status: int = 200):
+    """``typed``: what a refused form held, ``{cost type ID: (choice, IDs of the units left out)}``."""
+    db, write = req.db, layout.need_write(req)
     tops = properties.options(db, tops_only=True)
-    selected = req.q_id('property') or req.property_filter() or (tops[0][0] if tops else None)
+    selected = req.f_id('property') if typed else req.q_id('property') or req.property_filter() or (tops[0][0] if tops else None)
     if selected and db.get('Properties', selected) is not None:
         selected = properties.top_of(db, selected)['ID']
     picker = tag('form', tag('select', [tag('option', label, value=value, selected=value == selected)
-                                        for value, label in tops], name='property', data_autosubmit=True),
+                                        for value, label in tops], name='property', data_autosubmit=True, aria_label=t('Objekt')),
                  method='get', action='/masterdata/keys')
     lines, others, units = [], [], []
     if selected:
-        own = {r['CostTypeID'] for r in db.q('SELECT CostTypeID FROM PropertyCostKeys WHERE PropertyID = ?', (selected,))}
         units = [dict(r) for r in db.q('SELECT ID, Abbreviation FROM Properties WHERE ParentID = ? '
                                        'ORDER BY Abbreviation COLLATE NOCASE, ID', (selected,))]
         prefix = properties.get(db, selected)['Abbreviation']
         left_out = settlement.exclusions(db, selected)
         for cost_type in db.q("SELECT * FROM CostTypes WHERE (IsAllocatable = 1 OR Kind = 'expense') AND IsActive = 1 ORDER BY SortOrder"):
-            key, meter_type = settlement.key_for(db, selected, cost_type)
-            form_id = f"key{cost_type['ID']}"
-            cells = [cost_type['Name'], letter.key_label(*settlement.usual_key(cost_type))]
-            out = left_out.get(cost_type['ID'], set())
-            if layout.need_write(req):
-                own_checks = tag('div', [
-                    tag('label', tag('input', type='checkbox', name='without', value=unit['ID'], form=form_id,
-                                     checked=unit['ID'] in out), ' ', _short(unit['Abbreviation'], prefix))
-                    for unit in units], cls='checkRow') if len(units) > 1 else ''
+            number, name = cost_type['ID'], cost_type['Name']
+            usual, chosen = settlement.usual_key(cost_type), settlement.key_for(db, selected, cost_type)
+            out = left_out.get(number, set())
+            differs = out or not settlement.same_key(usual, chosen)
+            choice, ticked = (typed or {}).get(number, (blocks.key_value(*chosen), out))
+            cells = [[name, forms.hidden(cost_type=number) if write else None, [' ', layout.badge(t('abweichend'), 'orange')] if differs else None],
+                     blocks.key_name(*usual)]
+            if write:
+                cells += [blocks.key_select(f'key{number}', choice, name),
+                          tag('div', [tag('label', tag('input', type='checkbox', name=f'without{number}', value=unit['ID'], checked=unit['ID'] in ticked,
+                                                       aria_label=f"{name}: {unit['Abbreviation']} {t('nimmt nicht teil')}"),
+                                          ' ', _short(unit['Abbreviation'], prefix)) for unit in units], cls='checkRow') if len(units) > 1 else '']
             else:
-                own_checks = ', '.join(_short(u['Abbreviation'], prefix) for u in units if u['ID'] in out)
-            if layout.need_write(req):
-                cells += [join([tag('select', [tag('option', label, value=value, selected=value == key)
-                                               for value, label in ALLOCATION_KEYS.items() if value != 'direct'],
-                                    name='AllocationKey', form=form_id),
-                                tag('select', [tag('option', '–', value='')] + [
-                                    tag('option', label, value=value, selected=value == meter_type)
-                                    for value, label in METER_CHOICES], name='MeterType', form=form_id)]),
-                          own_checks,
-                          tag('form', forms.hidden(property=selected, cost_type=cost_type['ID']),
-                              tag('button', '💾', type='submit', cls='action-icon', title=t('Speichern')),
-                              method='post', action='/masterdata/keys/save', id=form_id)]
-            else:
-                cells += [letter.key_label(key, meter_type), own_checks, '']
-            (lines if cost_type['IsAllocatable'] else others).append(
-                layout.row(cells, cls='row-open' if cost_type['ID'] in own or out else ''))
-    heads = ['Kostenart', 'Standard', 'Für dieses Objekt', 'Nimmt nicht teil', '']
-    body = tag('div', layout.box(
-        layout.table(heads, lines, cls='plainTable',
-                     empty='Bitte zuerst ein Objekt anlegen.'),
-        layout.hint(t('Hervorgehobene Zeilen weichen vom Standard ab. Der Schlüssel gilt für neue Abrechnungen dieses '
-                      'Objekts; in einer Abrechnung lässt er sich je Posten noch ändern.')),
+                cells += [blocks.key_name(*chosen), ', '.join(_short(u['Abbreviation'], prefix) for u in units if u['ID'] in out)]
+            (lines if cost_type['IsAllocatable'] else others).append(layout.row(cells))
+    heads = ['Kostenart', 'Standard', 'Für dieses Objekt', 'Nimmt nicht teil' if len(units) > 1 else '']
+    save_button = tag('div', layout.button('Speichern'), cls='rowWithObjects') if write and lines else None
+    shared = layout.box(
+        save_button, layout.table(heads, lines, cls='plainTable', empty='Bitte zuerst ein Objekt anlegen.'),
+        layout.hint(t('„Speichern“ übernimmt die ganze Seite. Ein neuer Schlüssel gilt auch in einer angefangenen Abrechnung dieses Objekts, '
+                      'solange dort kein anderer gewählt ist. Abgeschlossene Abrechnungen bleiben, wie sie sind.')),
         layout.hint(t('„Nimmt nicht teil“: Die angekreuzte Einheit trägt von dieser Kostenart nichts, zum Beispiel '
                       'eine Wohnung mit eigenem Eingang nichts von der Treppenhausreinigung. Die übrigen Einheiten '
                       'teilen sich die Kosten. Das gilt für jede Abrechnung, die noch nicht abgeschlossen ist.'))
-        if len(units) > 1 else None,
-        title='Umlageschlüssel je Objekt'), layout.box(
+        if len(units) > 1 else None, title='Umlageschlüssel je Objekt')
+    own = layout.box(
         layout.table(heads, others, cls='plainTable'),
         layout.hint([t('Diese Kosten trägt kein Mieter. Ihr Schlüssel sagt, wie sich Kosten am ganzen Haus in der'), ' ',
                      tag('a', t('Jahresübersicht'), href=f'/transactions/year?property={selected}'), ' ',
                      t('auf vermietet, privat und Firma verteilen.')]),
-        title='Nur für die Jahresübersicht') if others else None, cls='grid1Col gridMain')
-    return layout.page(req, 'masterdata', body, 'Umlageschlüssel', menu2('keys', picker))
+        save_button, title='Nur für die Jahresübersicht') if others else None
+    body = tag('form', forms.hidden(property=selected), shared, own, method='post', action='/masterdata/keys/save', cls='grid1Col gridMain') \
+        if write else tag('div', shared, own, cls='grid1Col gridMain')
+    return layout.page(req, 'masterdata', body, 'Umlageschlüssel', menu2('keys', picker), status=status)
+
+
+@route('GET', '/masterdata/keys')
+def keys(req: Request):
+    return _keys_page(req)
 
 
 @route('POST', '/masterdata/keys/save')
 def keys_save(req: Request):
-    db = req.db
-    property_id, cost_type_id = req.f_id('property'), req.f_id('cost_type')
-    key, meter_type = req.f('AllocationKey'), req.f('MeterType')
-    cost_type = db.get('CostTypes', cost_type_id)
-    if db.get('Properties', property_id) is None or cost_type is None:
-        raise NotFound('key')
-    if key not in ALLOCATION_KEYS or key == 'direct':
-        raise ValidationError('Bitte einen Umlageschlüssel wählen.')
-    if key == 'consumption' and meter_type not in METER_TYPES:
-        raise ValidationError('Der Schlüssel „Verbrauch“ braucht eine Zählerart.')
-    if key != 'consumption':
-        meter_type = ''
-    without = [value for value in req.f_all('without') if value.isdigit()]
-    with db.tx():
-        db.execute('DELETE FROM PropertyCostKeys WHERE PropertyID = ? AND CostTypeID = ?', (property_id, cost_type_id))
-        usual, usual_meter = settlement.usual_key(cost_type)
-        if (key, meter_type) != (usual, usual_meter if key == 'consumption' else ''):
-            db.execute('INSERT INTO PropertyCostKeys (PropertyID, CostTypeID, AllocationKey, MeterType) VALUES (?, ?, ?, ?)',
-                       (property_id, cost_type_id, key, meter_type))
-        settlement.set_exclusions(db, property_id, cost_type_id, without)
-    req.flash(t('Gespeichert.'))
+    """All keys of an object at once."""
+    property_id = req.f_id('property')
+    if req.db.get('Properties', property_id) is None:
+        raise NotFound('property')
+    typed = {int(number): (req.f(f'key{number}'), {int(unit) for unit in req.f_all(f'without{number}') if unit.isascii() and unit.isdigit()})
+             for number in req.f_all('cost_type') if number.isascii() and number.isdigit()}
+    try:
+        changed, drafts = settlement.set_keys(req.db, property_id, {
+            number: (*blocks.read_key(choice)[:2], without) for number, (choice, without) in typed.items()})
+    except ValidationError as error:
+        req.flash(error.message, 'error')
+        return _keys_page(req, typed, 400)
+    if changed:
+        names = ', '.join(f'„{title}“' for title in drafts)
+        followed = t('Auch übernommen in den Entwurf') if len(drafts) == 1 else t('Auch übernommen in die Entwürfe')
+        req.flash(t('Gespeichert.') + (f' {followed} {names}.' if drafts else ''))
+    else:
+        req.flash(t('Es war nichts zu ändern.'), 'info')
     return redirect(f'/masterdata/keys?property={property_id}')
 
 

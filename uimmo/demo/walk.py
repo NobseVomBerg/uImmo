@@ -195,12 +195,11 @@ class Walk(Steps):
                  'hochgeladenen Verträgen vorbelegt')
 
     def keys(self) -> None:
-        house = self.ids['property']['Ahorn7']
+        page, changes = self.open(self.open(f"/properties?id={self.ids['property']['Ahorn7']}").link('Umlageschlüssel')), {}
         for code, (key, without) in world.HOUSE_KEYS.items():
-            page = self.open(f'/masterdata/keys?property={house}')
-            form = page.form('/masterdata/keys/save', having={'cost_type': self.cost_type(code)})
-            self.send(form, {'AllocationKey': key, 'MeterType': 'water' if key == 'consumption' else '',
-                             'without': [self.ids['property'][unit] for unit in without]})
+            changes[f'key{self.cost_type(code)}'] = 'consumption:water' if key == 'consumption' else key
+            changes[f'without{self.cost_type(code)}'] = [self.ids['property'][unit] for unit in without]
+        self.send(page.form('/masterdata/keys/save'), changes, button='Speichern')
         self.log('Umlageschlüssel und Ausnahmen des Hauses')
 
     def meters(self) -> None:
@@ -394,8 +393,7 @@ class Walk(Steps):
 
     def _finish(self, settlement: int) -> None:
         page = self.open(f'/settlements?id={settlement}')
-        url, fields = page.poster('Abschließen und PDFs ablegen')
-        done = self.b._post(url, list(fields.items()))
+        done = self.b.submit(page.form('/settlements/update'), button='Abschließen und PDFs ablegen')
         self.stats['forms'] += 1
         if not done.flash or done.flash[1] != 'success':
             raise WalkError(f'Abschließen der Abrechnung {settlement}: {done.flash}')

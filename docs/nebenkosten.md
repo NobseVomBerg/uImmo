@@ -21,7 +21,8 @@ Die Rechnung für 2025, die 2026 bezahlt wird, trägt den Zeitraum 2025 und zäh
 reicht, steht unter „Kosten über den Jahreswechsel“.
 
 - Kosten auf dem **Objekt** werden nach dem Schlüssel der Kostenart auf alle Einheiten verteilt. Der Schlüssel
-  kommt aus `PropertyCostKeys` (je Objekt), sonst aus der Kostenart.
+  kommt aus `PropertyCostKeys` (je Objekt), sonst aus der Kostenart. Ändert ihn das Objekt, folgt ein Entwurf
+  (`settlement.set_keys`), außer wo in ihm ein anderer Schlüssel gewählt ist (`settlement.other_keys`).
 - Kosten auf einer **Einheit** gehen direkt an diese Einheit.
 - Der Betrag eines Postens ist die Summe der Buchungen (Erstattungen mindern). Er lässt sich überschreiben; ein
   überschriebener Betrag bleibt beim „Neu holen“ stehen. Posten lassen sich hinzufügen und ausschalten.

@@ -386,9 +386,9 @@ def test_the_keys_of_the_other_costs_are_chosen_beside_those_of_the_statement(wr
     assert 'Nur für die Jahresübersicht' in page and 'Darlehenszinsen' in page and 'Kautionen' not in page
     number = value(site.a, "SELECT ID FROM CostTypes WHERE Code = 'ZINSEN'")
     post = {'property': stock['house'], 'cost_type': number}
-    writer.post('/masterdata/keys/save', {**post, 'AllocationKey': 'living_area'})
+    writer.post('/masterdata/keys/save', {**post, f'key{number}': 'living_area'})
     assert rows(site.a, 'SELECT AllocationKey FROM PropertyCostKeys WHERE CostTypeID = ?', (number,)) == [('living_area',)]
-    writer.post('/masterdata/keys/save', {**post, 'AllocationKey': 'total_area'})      # what it is anyway
+    writer.post('/masterdata/keys/save', {**post, f'key{number}': 'total_area'})       # what it is anyway
     assert rows(site.a, 'SELECT AllocationKey FROM PropertyCostKeys WHERE CostTypeID = ?', (number,)) == []
 
 

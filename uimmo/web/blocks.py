@@ -8,12 +8,44 @@ and small buttons to open, download, edit and unlink them. They work the same fo
 contacts, leases and payments - the record is named by its entity type and ID.
 """
 from .. import banking, contacts, files, money, properties, receipts
-from ..choices import DOCUMENT_TYPES, PICTURE_TYPES, document_group
+from ..billing import letter
+from ..choices import ALLOCATION_KEYS, DOCUMENT_TYPES, METER_TYPES, PICTURE_TYPES, document_group
 from ..i18n import t
 from ..receipts.lease import FIELD_LABELS
 from ..util import fmt_date, fmt_iban
 from . import forms, layout
 from .html import Safe, join, json_attr, tag
+
+
+def key_value(key: str, meter_type: str = '', unit_id: int = None) -> str:
+    """An allocation key with what it needs, as one choice: "living_area", "consumption:water", "direct:7"."""
+    return f'{key}:{meter_type}' if key == 'consumption' else f'{key}:{unit_id}' if key == 'direct' else key
+
+
+def read_key(text: str) -> tuple:
+    """``(key, meter type, unit ID)`` of a choice. What is none comes back as a key that does not exist."""
+    key, _, rest = text.partition(':')
+    if key == 'consumption':
+        return key, rest, None
+    if key == 'direct':
+        return key, '', int(rest) if rest.isascii() and rest.isdigit() else None
+    return text, '', None
+
+
+def key_name(key: str, meter_type: str = '') -> str:
+    """What a key is called where one is chosen; what it is measured in stands on the statement."""
+    return letter.key_label(key, meter_type) if key == 'consumption' else ALLOCATION_KEYS.get(key, key)
+
+
+def key_select(name: str, value: str, called: str, units: list = (), form: str = None) -> Safe:
+    """How a cost is shared. ``units``: ``(ID, label)`` of those that could carry it alone."""
+    options = [(key, key_name(key)) for key in ALLOCATION_KEYS if key not in ('consumption', 'direct')]
+    options += [(key_value('consumption', meter), key_name('consumption', meter)) for meter in METER_TYPES]
+    options += [(key_value('direct', unit_id=unit), f"{t('nur')} {label}") for unit, label in units]
+    if value not in dict(options):                          # an old choice there is no more: shown, so that it is not changed unseen
+        options.insert(0, (value, key_name(*read_key(value)[:2])))
+    return tag('select', [tag('option', t(label), value=choice, selected=choice == value) for choice, label in options],
+               name=name, form=form, aria_label=f"{t('Umlageschlüssel')} {called}")
 
 
 def dropzone(url: str, fields: dict, label: str, accept: str = None) -> Safe:

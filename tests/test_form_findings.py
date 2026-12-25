@@ -142,20 +142,20 @@ def _house(client_id):
 
 def test_the_key_page_stores_who_takes_no_part(writer, site):
     top, units, cleaning = _house(site.a)
-    form = {'property': top, 'cost_type': cleaning, 'AllocationKey': 'living_area', 'MeterType': '', 'without': [units[0]]}
+    form = {'property': top, 'cost_type': cleaning, f'key{cleaning}': 'living_area', f'without{cleaning}': [units[0]]}
     assert writer.post('/masterdata/keys/save', form).status == 303
     assert value(site.a, 'SELECT PropertyID FROM PropertyCostExclusions') == units[0]
     page = writer.get(f'/masterdata/keys?property={top}').text
-    assert f'name="without" value="{units[0]}" form="key{cleaning}" checked' in page
-    assert writer.post('/masterdata/keys/save', {**form, 'without': []}).status == 303
+    assert f'name="without{cleaning}" value="{units[0]}" checked' in page
+    assert writer.post('/masterdata/keys/save', {**form, f'without{cleaning}': []}).status == 303
     assert value(site.a, 'SELECT COUNT(*) FROM PropertyCostExclusions') == 0
 
 
 def test_the_key_page_refuses_to_leave_out_everyone(writer, site):
     top, units, cleaning = _house(site.a)
-    response = writer.post('/masterdata/keys/save', {'property': top, 'cost_type': cleaning, 'AllocationKey': 'living_area',
-                                                    'without': units})
-    assert 'Mindestens eine Einheit' in flash(writer.get(f'/masterdata/keys?property={top}'))[0]
+    response = writer.post('/masterdata/keys/save', {'property': top, 'cost_type': cleaning, f'key{cleaning}': 'living_area',
+                                                    f'without{cleaning}': units})
+    assert response.status == 400 and 'Mindestens eine Einheit' in flash(response)[0]
     assert value(site.a, 'SELECT COUNT(*) FROM PropertyCostExclusions') == 0
 
 

@@ -450,5 +450,5 @@ class Steps:
     def finish(self, key: str) -> int:
         """Finish a statement. Returns how many letters were filed."""
         page = self.open(f"/settlements?id={self.ids['settlement'][key]}")
-        done = self.press(page, 'Abschließen und PDFs ablegen')
+        done = self.send(page.form('/settlements/update'), button='Abschließen und PDFs ablegen')
         return int(re.search(r'(\d+)', done.flash[0]).group(1))
