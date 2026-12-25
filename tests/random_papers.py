@@ -10,6 +10,7 @@ Everything in it is invented.
 """
 import collections
 import random
+import re
 import sys
 import textwrap
 
@@ -84,6 +85,23 @@ BESIDE = [
 ]
 COSTS = ['Grundsteuer', 'Wasser', 'Abwasser', 'Müllabfuhr', 'Gebäudereinigung', 'Gartenpflege', 'Allgemeinstrom', 'Hausmeister', 'Versicherung',
          'Schornsteinfeger', 'Heizkosten', 'Warmwasser', 'Aufzug']
+
+
+_FLAT = {'ä': 'a', 'ö': 'o', 'ü': 'u', 'ß': 'B', 'Ä': 'A', 'Ö': 'O', 'Ü': 'U'}
+#: the usual slips of a scan: pattern, how often in a hundred, what comes instead. No digit becomes another one, for that nobody
+#: could see in the text
+SLIPS = [
+    ('[äöüßÄÖÜ]', 50, lambda rnd, found: _FLAT[found]), ('€', 40, lambda rnd, found: rnd.choice(['C', 'E', ''])),
+    (r'(?<=\d)[.,](?=\d)', 12, lambda rnd, found: found + ' '), (r'(?<=[\d.,])[01](?=[\d.,])', 5, lambda rnd, found: 'O' if found == '0' else 'l'),
+    (r'(?<=\d),(?=\d\d(?!\d))', 10, lambda rnd, found: '.'), ('[a-z]', 1, lambda rnd, found: rnd.choice('aceimnorstu')),
+    ('(?m)^(?=.)', 10, lambda rnd, found: rnd.choice(['. ', "' ", '| ', '- ', '_ '])), (' ', 2, lambda rnd, found: '\n')]
+
+
+def misread(text: str, rnd, kinds=range(len(SLIPS))) -> str:
+    for kind in kinds:
+        pattern, often, put = SLIPS[kind]
+        text = re.sub(pattern, lambda found: put(rnd, found.group(0)) if rnd.random() * 100 < often else found.group(0), text)     # noqa: B023
+    return text
 
 
 def _euro(cents: int, spelling: str) -> str:

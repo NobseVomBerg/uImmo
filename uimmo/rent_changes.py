@@ -13,9 +13,9 @@ rent. Here that is one more row of ``LeaseTerms`` with a first day of its own. T
 open - whether "Miete" is the cold rent or all of it, whether "die Vorauszahlung" is one of the two or both - follows
 from what fits: the rent before, what it was before by the words of the paper, the sum it names, and what is paid since.
 
-A proposal is sure where a paper names the day and the amount and nothing speaks against it. What only the payments
-tell never is: more may come for another reason. Nothing is stored before the user says so (:func:`take`), and what
-they do not want is not proposed again (:func:`refuse`).
+A proposal is sure where a paper names the day and the amount and nothing speaks against it; of a scan only where the
+payments say the same. What only the payments tell never is: more may come for another reason. Nothing is stored before
+the user says so (:func:`take`), and what they do not want is not proposed again (:func:`refuse`).
 """
 import re
 from dataclasses import dataclass, field, replace
@@ -147,7 +147,7 @@ class _Reading:
     unfit: list = field(default_factory=list)       # words of the paper that have no place in it
     open: list = field(default_factory=list)        # what stays to be looked at even if the sum is right
     fits: int = 0
-    was_right: bool = False     # the rent before is the one the paper starts from
+    was_right: bool = False     # the whole rent before is the one the paper starts from
 
     @property
     def score(self) -> int:
@@ -261,7 +261,7 @@ def _weigh(one: _Reading, got: Adjustment, paid) -> _Reading:
         ways = [one.meant[kind]] if kind in one.meant else _meanings(kind, one.base, got)
         here = [sum(one.base[column] for column in columns) for columns in ways]
         if cents in here:
-            fits, was_right = fits + 1, True
+            fits, was_right = fits + 1, was_right or len(ways[here.index(cents)]) == len(WHOLE)
         else:
             before.append(f"{PARTS.get(kind, 'Gesamtmiete')} laut Dokument bisher {fmt(cents)}, hier {fmt(here[0])}. Fehlt davor eine Anpassung?")
     if all(len(columns) < len(WHOLE) for columns in one.meant.values()):
@@ -305,6 +305,7 @@ class _Paper:
     statement: bool = True
     shared: bool = False        # it belongs to other leases as well
     names_tenant: bool = True
+    scanned: bool = False       # its text was recognised in a picture
 
     @property
     def key(self) -> str:
@@ -438,6 +439,9 @@ class _Rents:
         change.doubts += [note for note in got.notes if not note.startswith('Der Tag steht')]
         if there:
             change.doubts.append(f'Eingetragen sind für diesen Tag bisher {fmt(total_of(there))}.')
+        # a digit that was recognised as another one shows only where the payments tell the day and the sum as well
+        if paper.scanned and not (paid and month_start(day) <= time.months[0] <= add_months(month_start(day), NEAR)):
+            change.doubts.append('Das Dokument ist ein Scan. Bitte Datum und Betrag vergleichen.')
         return change
 
     def _rests_on(self, best: _Reading, day: str, sum_is_right: bool) -> list:
@@ -630,7 +634,7 @@ def _papers(db, lease_id) -> list:
         if got and got.says_how_much:
             row = {name: doc[name] for name in doc.keys() if name not in ('Text', 'Leases')}
             out.append(_Paper(row, got, receipts.day_of(doc)[0] or doc['PeriodTo'], is_statement(doc), doc['Leases'] > 1,
-                              not names or _found_in(names, doc['Text']) > 0))
+                              not names or _found_in(names, doc['Text']) > 0, receipts.is_scan(doc)))
     return sorted(out, key=lambda paper: (paper.place, paper.doc['ID']))
 
 

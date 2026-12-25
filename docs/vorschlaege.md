@@ -318,6 +318,12 @@ Jahresbeträge, Nachzahlung, Guthaben, Raten, Kaution und Anteile sind keine Mie
 Papiers abgeleitet und gemeldet, ebenso mehrere Tage oder Beträge. Eine Tabellenzeile, in der bisher und Differenz nicht den
 neuen Betrag ergeben, bleibt weg.
 
+**Scans:** Übliche Lesefehler in Zahlen werden berichtigt (Leerzeichen hinter dem Komma, Punkt statt Komma, O statt 0, C statt €,
+fehlende Umlaute), aber nie eine Ziffer durch eine andere ersetzt. Steht neben der neuen Miete ein Betrag, der sich trotzdem
+nicht lesen oder keinem Wort zuordnen lässt, wird das gemeldet, und nichts davon ist sicher: Sonst würde der Rest für das Ganze
+gehalten. Eine falsch erkannte Ziffer sieht dem Text niemand an. Ein Scan ist deshalb nur sicher, wenn die Zahlungen denselben
+Tag und denselben Betrag sagen.
+
 Gelesen werden Nebenkosten- und Heizkostenabrechnung, Schriftverkehr und „Sonstiges“, von den Mietverträgen nur ein
 Nachtrag. Abrechnungen, die die App selbst geschrieben hat, bleiben außen vor.
 
@@ -391,7 +397,7 @@ Buchen eines nach dem anderen. `python -m tests.random_tenants 5000 20` prüft z
 
 `tests/random_papers.py` und `tests/random_rents.py` tun dasselbe für neue Miethöhen: Das erste würfelt Abrechnungen und
 Schreiben aus üblichen Sätzen und prüft, was gelesen wird, das zweite Mietverträge über mehrere Jahre mit einem Teil ihrer
-Papiere und Zahlungen. Kein angekreuzter Vorschlag darf falsch sein, und kommen alle Papiere einzeln und in beliebiger
+Papiere und Zahlungen, mit `scan` auch mit den Lesefehlern eines Scans. Kein angekreuzter Vorschlag darf falsch sein, und kommen alle Papiere einzeln und in beliebiger
 Reihenfolge, müssen am Ende alle Miethöhen stimmen.
 
 Die Demodaten sind sauberer als echte Auszüge. Die Zahlen zeigen, dass die Mechanik trägt, nicht, wie hoch die

@@ -8,6 +8,7 @@ import pytest
 
 from tests.random_papers import Paper
 from uimmo.receipts import adjustment
+from uimmo.receipts.adjustment import UNREAD, _amounts
 
 JULY = '2024-07-01'
 WHOLE_RENT = {'cold': 48000, 'operating': 9500, 'heating': 7000}
@@ -190,7 +191,8 @@ def test_an_amount_for_a_year_is_none_for_a_month():
                  'Berechnung der neuen Vorauszahlung:\n1.980,00 € : 12 Monate = 165,00 €\nNeue Vorauszahlung ab 01.07.2024 165,00 €'):
         assert read(text).new == {'advance': 16500}, text
     # a rent that happens to be twelve times the heating advance is one all the same
-    got = read('Neue Vorauszahlungen ab 01.07.2024:\nBetriebskosten 95,00 €\nHeizkosten 70,00 €\nBitte ändern Sie Ihren Dauerauftrag ab 01.07.2024 auf 840,00 €.')
+    got = read('Neue Vorauszahlungen ab 01.07.2024:\nBetriebskosten 95,00 €\nHeizkosten 70,00 €\n'
+               'Bitte ändern Sie Ihren Dauerauftrag ab 01.07.2024 auf 840,00 €.')
     assert (got.new, got.total) == ({'operating': 9500, 'heating': 7000}, 84000)
 
 
@@ -221,6 +223,56 @@ def test_made_up_papers_are_read_right():
 def test_no_text_keeps_the_reader_busy():
     begin = time.perf_counter()
     for text in ('neben' * 40000, 'Vorauszahlung ab 1.\n' * 10000, 'jährlich ' * 22000, ('Miete inkl. ' + 'x' * 280 + '\n') * 700, '(' * 200000,
-                 'auf € € € ' * 20000, 'Betriebskosten 1,00 2,00\n' * 8000, 'neue Miete ab 01.07.2024\n' * 4000, ''):
+                 'auf € € € ' * 20000, 'Betriebskosten 1,00 2,00\n' * 8000, 'neue Miete ab 01.07.2024\n' * 4000, '',
+                 '1' * 200000, '1O' * 100000, 'Neue Miete ab 01.07.2024:\n' + ('auf 1,00 € ' * 26 + '\n') * 700, ('1 € ' * 72 + '\n') * 690):
         adjustment.read(text, '2023-12-31', '2024-06-01')
     assert time.perf_counter() - begin < 20
+
+
+# ── from a scanner ───────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize('text, new, total', [
+    ('Ihre neue Vorauszahlung beträgt ab dem O1.07.2024 165, 00 €.', {'advance': 16500}, None),
+    ('Ihre neue Vorauszahlung beträgt ab dem 01. 07 .2024 165.00 C.', {'advance': 16500}, None),
+    ('Ihre neue Vorauszahlung beträgt ab dem 0l.07.2024 € 165.00.', {'advance': 16500}, None),
+    ('Ihre neue Vorauszahlung betragt ab 07/2O24 165,00 €.', {'advance': 16500}, None),
+    ('Bitte uberweisen Sie ab dem 01.07.2024 kunftig 645,00 €.', {'pay': 64500}, None),
+    ('Die Vorauszahlungen für Betrieos- und Heizkosten betragen ab 01.07.2024 monatlich 165,00 €.', {'advance': 16500}, None),
+    ('Die Vorauszahlungen für Betriebs- rnd Heizkosten betragen ab 01.07.2024 monatlich 165,00 €.', {'advance': 16500}, None),
+    ('Die Vorauszahlungen für Warmwasser- und Heizkosten betragen ab 01.07.2024 monatlich 70,00 €.', {'heating': 7000}, None),
+    ('| Ihr monatlicher Abschlag ändert sich zum 1.7.2024 von 140,00\nEuro auf 165,00 Euro.', {'advance': 16500}, None),
+    ('Neue Vorauszahlungen ab 01.07.2024:\nBetriebskosten 95,O0 €\nHeizkosten 7O,- €', {'operating': 9500, 'heating': 7000}, None),
+    ('Die Vorauszahlungen betragen ab\n01.07.2024 für Betriebskosten EUR 95,00\nund für Heizkosten EUR 70,00.', {'operating': 9500, 'heating': 7000}, None),
+    ('Ihre neue Gesamtmiete beträgt ab 01.07.2024 1. 045,00 €.', {}, 104500),
+    ('Neue Miete ab 01.07.2024:\nKaltmiete\n480,00 €\nBetriebskosten 95,00 €\nHeizkosten\n70,00 €\nGesamtmiete 645,00 €',
+     {'cold': 48000, 'operating': 9500, 'heating': 7000}, 64500)])
+def test_the_usual_slips_of_a_scan(text, new, total):
+    got = read(text)
+    assert (got.start, got.new, got.total, got.notes) == (JULY, new, total, [])
+
+
+@pytest.mark.parametrize('text, new', [
+    ('Neue Vorauszahlungen ab 01.07.2024:\nBetriebskosten 9S,00 €\nHeizkosten 70,00 €', {'heating': 7000}),         # not 0,00 € and not 9 €
+    ('Neue Vorauszahlungen ab 01.07.2024:\nBetriebskosten\nHeizkosten 70,00 €', {'heating': 7000}),
+    ('Neue Vorauszahlungen ab 01.07.2024:\nBetrlebskoslen 95,00 €\nHeizkosten 70,00 €', {'heating': 7000}),
+    ('Neue Vorauszahlungen ab 01.07.2024:\nBetrlebskoslen 95\nHeizkosten 70 €', {'heating': 7000}),
+    ('Wir passen die Vorauszahlung für Betriebskosten ab 01.07.2024 auf 95,00 € und für Heizkoslen auf 7?,00 € an.', {'operating': 9500}),
+    ('Vorauszahlungen bisher neu ab 01.07.2024\nBetriebskosten 80,00 € 9S,00 €\nHeizkosten 60,00 € 70,00 €', {'heating': 7000, 'operating': 8000})])
+def test_an_amount_that_cannot_be_read_is_said(text, new):
+    got = read(text)
+    assert got.new == new and UNREAD in got.notes
+
+
+@pytest.mark.parametrize('text', [
+    'Bitte überweisen Sie gemäß § 560 Abs. 4 BGB ab dem 01.07.2024 für die Wohnung 12 monatlich 645,00 €.',
+    'Ihre neue Vorauszahlung beträgt ab 01.07.2024 165,00 € (1.980,00 € : 12 Monate).',
+    'Neue Miete ab 01.07.2024 für 65 m²: 645,00 €, zahlbar bis zum 3. Werktag.',
+    'Ihre neue Miete für die Wohnung Ufergasse 12 C, Haus 14 E beträgt ab 01.07.2024 645,00 €.'])
+def test_other_numbers_beside_the_rent_are_no_amounts(text):
+    got = read(text)
+    assert got.notes == [] and 64500 in (got.total, *got.new.values()) or got.new == {'advance': 16500}
+
+
+def test_no_part_of_a_longer_number_is_an_amount():
+    assert _amounts('€ 910.00') == _amounts('1s5,00 €') == _amounts('050,00 €') == []
+    assert _amounts('eur165,00 und 70,00€') == [(3, 9, 16500), (14, 19, 7000)]

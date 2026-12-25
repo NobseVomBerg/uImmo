@@ -38,6 +38,11 @@ def partial_note(read: int, pages: int) -> str:
     return f'Nur die ersten {read} von {pages} Seiten wurden gelesen: Die Zeit für das Lesen war um.'
 
 
+def is_recognised(notes) -> bool:
+    """By the notes of a reading: was the text recognised in a picture, all of it or as far as the time reached?"""
+    return any(note == NOTE_OCR or note.startswith('Nur die ersten ') for note in notes)
+
+
 def ocr_available() -> bool:
     return shutil.which('tesseract') is not None
 

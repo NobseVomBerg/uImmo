@@ -101,7 +101,7 @@ Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anred
 - **Wurde die Miete angepasst?** Alte Nebenkostenabrechnungen und Schreiben einfach auf den Mietvertrag ziehen, auch
   mehrere auf einmal und in beliebiger Reihenfolge. Nennt eines davon eine neue Vorauszahlung oder Miete, steht sie hier
   mit Datum, Betrag, Fundstelle und dem, was die Zahlungen dazu sagen. Angekreuzt ist, was ein Dokument eindeutig sagt und
-  keine Zahlung widerlegt. „Auswahl übernehmen“ trägt alles Angekreuzte ein, ✏️ öffnet es vorher im Formular, ✖ fragt nicht
+  keine Zahlung widerlegt, bei einem Scan nur, was die Zahlungen bestätigen. „Auswahl übernehmen“ trägt alles Angekreuzte ein, ✏️ öffnet es vorher im Formular, ✖ fragt nicht
   mehr danach. Fehlt das Dokument, zeigt die Seite, seit wann jeden Monat mehr kommt als vereinbart; das ist nie
   angekreuzt. Abrechnungen, die die Mieter nennen und bei keinem Mietvertrag liegen, bietet sie zum Verknüpfen an.
 - **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (die für diesen Monat
