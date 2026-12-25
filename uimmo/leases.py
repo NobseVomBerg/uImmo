@@ -9,6 +9,10 @@ spread, but nothing is owed and no statement is written. What the tenants owe ea
 not a column of the lease but a row of ``LeaseTerms`` with a start date: a rent increase or a
 new advance payment is a new term, and the old one stays as history.
 
+A house without units is let as its own unit. When it gets units later, its lease stays at the
+house and belongs to none of them (:func:`without_unit`) until the user says to which
+(:func:`to_unit`).
+
 The tenant account compares what the terms say is due (Soll) with what was booked to the
 lease (Ist), month by month.
 """
@@ -94,6 +98,22 @@ def list_all(db, property_ids=None, period=None, active_on=None) -> list:
     return out
 
 
+def without_unit(db, property_id, period=None) -> list:
+    """The leases that stayed at a whole object when it got units. They belong to none of its units, so a statement,
+    which looks at the units, does not see them. ``period`` = (from, to) keeps those touching it."""
+    if db.val('SELECT 1 FROM Properties WHERE ParentID = ? LIMIT 1', (property_id,)) is None:
+        return []
+    return list_all(db, property_ids=[property_id], period=period)
+
+
+def free_units(db, lease) -> list:
+    """The units of the object a lease stayed at that are not let while it runs."""
+    return [dict(unit) for unit in db.q('SELECT * FROM Properties WHERE ParentID = ? ORDER BY Abbreviation COLLATE NOCASE, ID',
+                                        (lease['PropertyID'],))
+            if not any(overlap(lease['StartDate'], lease['EndDate'], other['StartDate'], other['EndDate'])
+                       for other in db.q('SELECT StartDate, EndDate FROM Leases WHERE PropertyID = ?', (unit['ID'],)))]
+
+
 def who(lease) -> str:
     """The tenants of a row of :func:`list_all` as they are named in lists."""
     names = lease['Tenants'] or 'ohne Mieter'
@@ -146,6 +166,8 @@ def save(db, lease_id, values: dict, tenant_ids: list) -> int:
             db.update('Leases', lease_id, values)
             _first_term_follows(db, lease_id, before['StartDate'], values['StartDate'])
             _contract_follows(db, lease_id, before, values)
+            if unit['ParentID'] is not None and unit['ParentID'] == before['PropertyID']:
+                _payments_follow(db, lease_id, unit)
             db.log('update', 'Leases', lease_id)
         db.execute('DELETE FROM LeaseTenants WHERE LeaseID = ?', (lease_id,))
         for position, contact_id in enumerate(tenant_ids):
@@ -157,11 +179,19 @@ def save(db, lease_id, values: dict, tenant_ids: list) -> int:
     return lease_id
 
 
-def put_right(db, lease_id, column: str, day: str) -> None:
-    """Correct the start or the end of a lease and nothing else."""
+def put_right(db, lease_id, column: str, value) -> None:
+    """Correct the start, the end or the unit of a lease and nothing else."""
     lease = get(db, lease_id)
-    save(db, lease_id, {**{name: lease[name] for name in ('PropertyID', 'StartDate', 'EndDate', 'PaymentDay', 'IsOwnUse')}, column: day},
+    save(db, lease_id, {**{name: lease[name] for name in ('PropertyID', 'StartDate', 'EndDate', 'PaymentDay', 'IsOwnUse')}, column: value},
          [tenant['ID'] for tenant in tenants(db, lease_id)])
+
+
+def to_unit(db, lease_id, unit_id) -> None:
+    """Give a lease that stayed at the whole object the unit it is about. Its payments go along."""
+    lease, unit = get(db, lease_id), db.get('Properties', unit_id)
+    if unit is None or unit['ParentID'] is None or unit['ParentID'] != lease['PropertyID']:
+        raise ValidationError('Bitte eine Einheit des Objekts wählen, an dem der Mietvertrag hängt.', 'PropertyID')
+    put_right(db, lease_id, 'PropertyID', unit['ID'])
 
 
 def put_agreed(db, lease_id, values: dict) -> None:
@@ -183,6 +213,13 @@ def _first_term_follows(db, lease_id, before: str, start: str) -> None:
     dates = [term['ValidFrom'] for term in terms(db, lease_id)]
     if start != before and dates[:1] == [before] and all(start < later for later in dates[1:]):
         db.execute('UPDATE LeaseTerms SET ValidFrom = ? WHERE LeaseID = ? AND ValidFrom = ?', (start, lease_id, before))
+
+
+def _payments_follow(db, lease_id, unit) -> None:
+    """What was booked to a lease at the whole object is about its unit, once it has one. A cost that is spread among the
+    units stays at the object: at the unit it would be a cost of this unit alone."""
+    db.execute('UPDATE Bookings SET PropertyID = ? WHERE LeaseID = ? AND PropertyID = ? '
+               'AND CostTypeID IN (SELECT ID FROM CostTypes WHERE IsAllocatable = 0)', (unit['ID'], lease_id, unit['ParentID']))
 
 
 def _contract_follows(db, lease_id, before, values: dict) -> None:

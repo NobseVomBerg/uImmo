@@ -457,6 +457,18 @@ def attach(req: Request):
     return redirect(f'/leases?id={lease_id}')
 
 
+@route('POST', '/leases/unit')
+def unit(req: Request):
+    """The unit of a lease that stayed at the whole object when it got units."""
+    lease_id, unit_id = req.f_id('lease'), req.f_id('unit')
+    leases.to_unit(req.db, lease_id, unit_id)
+    files.refresh_names_of(req.db, 'Lease', lease_id)
+    name = leases.who({**leases.get(req.db, lease_id), 'Tenants': leases.tenant_names(req.db, lease_id)})
+    req.flash(t('Der Mietvertrag {name} gehört jetzt zu {unit}.').format(
+        name=name, unit=properties.get(req.db, unit_id)['Abbreviation']))
+    return redirect(req.back(f'/leases?id={lease_id}'))
+
+
 @route('POST', '/leases/delete')
 def delete(req: Request):
     removed = blocks.delete_entity(req, 'Lease', req.f_id(), leases.delete)

@@ -212,6 +212,36 @@ def _leases_box(req: Request, prop):
                       tag('div', buttons, cls='rowWithObjects') if buttons else None, title='Mietverträge')
 
 
+def _without_unit_box(req: Request, prop):
+    """Leases from the time before the object had units: each with the units it can belong to."""
+    found = leases.without_unit(req.db, prop['ID'])
+    if not found:
+        return None
+    lines = []
+    for lease in found:
+        name, units = leases.who(lease), leases.free_units(req.db, lease)
+        action = ''
+        if not units:
+            action = tag('span', t('In dieser Zeit hat jede Einheit schon einen Mietvertrag.'), cls='muted')
+        elif layout.need_write(req):
+            action = tag('form', forms.hidden(lease=lease['ID'], back=f"/properties?id={prop['ID']}"),
+                         tag('select', tag('option', t('Einheit wählen'), value=''),
+                             [tag('option', properties.label(unit), value=unit['ID']) for unit in units],
+                             name='unit', required=True, aria_label=f"{t('Einheit für den Mietvertrag')} {name}"),
+                         layout.button('Einheit zuordnen', 'green', small=True, aria_label=f"{t('Einheit zuordnen')}: {name}"),
+                         method='post', action='/leases/unit', cls='rowWithObjects')
+        time = f"{fmt_date(lease['StartDate'])} – {fmt_date(lease['EndDate'])}" if lease['EndDate'] \
+            else f"{t('seit')} {fmt_date(lease['StartDate'])}"
+        lines += [tag('p', tag('a', name, href=f"/leases?id={lease['ID']}"), f' · {time}'), action]
+    return layout.box(
+        tag('p', t('Das Objekt hat Einheiten. Ein Mietvertrag, der noch am ganzen Objekt hängt, zählt in der '
+                   'Nebenkostenabrechnung nicht mit, und seine Einheit gilt als Leerstand.'), cls='warnColor'),
+        lines,
+        layout.hint(t('Miete und Kaution, die schon gebucht sind, gehen mit. War das ganze Objekt vermietet, bevor es Einheiten '
+                      'hatte, bleibt der Vertrag hier.')),
+        title='Mietvertrag ohne Einheit', id='without-unit', attention=any(not lease['EndDate'] for lease in found))
+
+
 def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     db = req.db
     req.period()
@@ -265,7 +295,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
     right = [layout.box(form)]
     if prop:
         back = f"/properties?id={prop['ID']}"
-        right.insert(0, blocks.waiting_contracts(req, prop['ID']))
+        right[:0] = [_without_unit_box(req, prop), blocks.waiting_contracts(req, prop['ID'])]
         right += [_owners_box(req, prop), _leases_box(req, prop), blocks.bank_accounts(req, 'Property', prop['ID'], back),
                   blocks.pictures(req, 'Property', prop['ID'], back), blocks.documents(req, 'Property', prop['ID'], back)]
     return layout.page(req, 'properties', layout.two_columns(_list(req, selected), right), 'Objekte',
@@ -321,6 +351,9 @@ def save(req: Request):
                 building = properties.top_of(req.db, saved)
                 message += ' ' + t('Das Gebäude „{name}“ wurde mit angelegt.').format(name=building['Abbreviation'])
                 message += ' ' + t(properties.missing(building))
+            elif property_id is None and values['ParentID'] and leases.without_unit(req.db, values['ParentID']):
+                message += ' ' + t('Am Objekt {name} hängt noch ein Mietvertrag. Dort lässt er sich einer Einheit zuordnen.').format(
+                    name=properties.get(req.db, values['ParentID'])['Abbreviation'])
             req.flash(message.strip())
             return redirect(f'/properties?id={saved}')
     req.flash(forms.first_error(errors, fields), 'error')

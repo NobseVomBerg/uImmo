@@ -4,7 +4,7 @@
 """Page *Abrechnungen*: operating cost statements from draft to the PDF per tenant."""
 import datetime
 
-from .. import contacts, money, properties, receipts
+from .. import contacts, leases, money, properties, receipts
 from ..billing import letter, settlement
 from ..choices import ADVANCE_MODES, ALLOCATION_KEYS, METER_TYPES, SETTLEMENT_STATUS
 from ..errors import NotFound, ValidationError
@@ -325,6 +325,13 @@ def _address_note(row: dict, recipient) -> Safe:
                cls='warnColor')
 
 
+def _unit_note(lease: dict) -> Safe:
+    """A lease of that time at the whole object: the statement goes by units and does not count it."""
+    return tag('p', tag('a', leases.who(lease), href=f"/leases?id={lease['ID']}"), ': ',
+               t('Der Mietvertrag hängt am ganzen Objekt und nicht an einer Einheit. Hier zählt er deshalb nicht mit.'), ' ',
+               tag('a', t('Einheit zuordnen'), href=f"/properties?id={lease['PropertyID']}#without-unit"), cls='warnColor')
+
+
 def _head_box(req: Request, computed: dict) -> Safe:
     current = computed['settlement']
     back = f"/settlements?id={current['ID']}"
@@ -346,6 +353,7 @@ def _head_box(req: Request, computed: dict) -> Safe:
     rule = t('Hinweis: Eine Betriebskostenabrechnung muss dem Mieter in der Regel innerhalb von zwölf Monaten '
              'nach Ende des Abrechnungszeitraums zugehen, hier bis zum')
     notes = [tag('p', f"{rule} {deadline.strftime('%d.%m.%Y')}.", cls='warnColor' if late else 'hint')]
+    notes += map(_unit_note, computed['without_unit'])
     notes += [tag('p', warning, cls='warnColor') for warning in computed['warnings']]
     notes += [_address_note(row, recipient) for row, recipient in settlement.undeliverable(req.db, computed)]
     if current['Status'] == 'draft':

@@ -81,7 +81,7 @@ def test_the_case_works_out(done, name):
     assert name in done.run.played, dict(done.run.failed).get(name)
 
 
-@pytest.mark.parametrize('name', ['meter_exchange', 'book_down_the_list', 'contract_completed_among_the_papers', 'amount_lost_in_the_scan'])
+@pytest.mark.parametrize('name', ['meter_exchange', 'divided_later', 'book_down_the_list', 'contract_completed_among_the_papers', 'amount_lost_in_the_scan'])
 def test_a_case_stands_on_its_own(done, tmp_path, name):
     """The cases are meant to be used again: each plays alone in an empty stock."""
     new_stock(tmp_path / 'alone', 'Allein')

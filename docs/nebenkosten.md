@@ -8,6 +8,8 @@ Code: `uimmo/billing/engine.py` (Rechnen, ohne Datenbank), `settlement.py` (Date
 - **Abrechnung** (`Settlements`): ein ganzes Objekt, ein Zeitraum von höchstens einem Jahr.
 - **Posten** (`SettlementItems`): eine Kostenart mit Betrag und Umlageschlüssel.
 - **Einheit**: jede Einheit des Objekts; ein Objekt ohne Einheiten ist seine eigene Einheit.
+  Hat es Einheiten, zählen nur deren Mietverträge; einen, der noch am Objekt selbst hängt, nennt die Abrechnung
+  (`leases.without_unit`).
 - **Nutzungszeitraum** (Slot): ein Mietvertrag oder ein Leerstand. Die Slots einer Einheit decken den
   Abrechnungszeitraum lückenlos ab; Lücken zwischen Verträgen sind Leerstand, dessen Anteil der Eigentümer trägt.
 

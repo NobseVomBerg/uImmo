@@ -452,6 +452,7 @@ def compute(db, settlement_id) -> dict:
     return {'settlement': settlement, 'property': top, 'first': first, 'last': last,
             'period_days': (last - first).days + 1, 'units': units, 'slots': slots, 'items': all_items,
             'rows': rows, 'warnings': warnings, 'hints': hints, 'total_cents': total,
+            'without_unit': leases.without_unit(db, top['ID'], (first, last)),
             'tenant_cents': sum(r['cost_cents'] for r in rows if r['lease'] and not r['own_use']),
             'own_use_cents': sum(r['cost_cents'] for r in rows if r['own_use']),
             'vacancy_cents': sum(r['cost_cents'] for r in rows if not r['lease'])}

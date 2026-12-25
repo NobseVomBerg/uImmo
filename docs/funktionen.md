@@ -57,6 +57,10 @@ Flächen, Miteigentumsanteil, Summe der Anteile, Zimmer, Baujahr, Zusatzinfos, a
 - „?“ oben rechts im Formular zeigt eine kurze Hilfe, was für ein eigenes Haus und was für eine Wohnung in
   einer WEG anzulegen ist; bei leerem Bestand ist sie von Anfang an offen. Der Baustein (`layout.help_button`,
   `layout.help_box`) ist für weitere Formulare gedacht.
+- **Mietvertrag ohne Einheit:** Bekommt ein vermietetes Haus später Einheiten, hängt sein Mietvertrag weiter am ganzen
+  Objekt und fehlt in der Nebenkostenabrechnung. Das steht dann oben am Objekt, beim Anlegen der Einheit und in der
+  Abrechnung. „Einheit zuordnen“ bietet je Vertrag die Einheiten an, die in seiner Zeit frei sind; gebuchte Miete und
+  Kaution gehen mit, umlagefähige Kosten bleiben am Objekt.
 - Knöpfe: Speichern, Als neu speichern, Löschen (auf Wunsch mit den Dateien, die nur hier verknüpft sind);
   darunter „Nebenkostenabrechnung erstellen“, „Buchungen“, „Neue Einheit“.
 - **Eigentümer:** Kontakt, Bruchteil, Kauf, Verkauf. Zur Auswahl stehen nur Kontakte mit dem Häkchen
@@ -278,7 +282,8 @@ Nutzer (Einheit, Zeitraum, Tage, Kostenanteil, Vorauszahlung, Nachzahlung oder G
 aufklappbarer Herleitung, rechts Titel, Hinweise und die Kostenposten (aufnehmen, Bezeichnung, angesetzter
 Betrag, Schlüssel, Zählerart, Einheit, Lohnanteil). „Abschließen und PDFs ablegen“ sperrt die Posten und legt je
 Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Fehlt die neue Anschrift eines ausgezogenen Mieters, steht das
-bei den Hinweisen; sein Name führt zum Kontakt. Rechenregeln: `nebenkosten.md`.
+bei den Hinweisen; sein Name führt zum Kontakt. Dort steht auch ein Mietvertrag, der noch am ganzen Objekt statt an einer
+Einheit hängt. Rechenregeln: `nebenkosten.md`.
 
 **Aus der Hausgeldabrechnung** (bei einer WEG, oder sobald eine Hausgeldabrechnung zum Objekt abgelegt ist): die
 Abrechnungen der Hausverwaltung, die zu diesem Objekt und Jahr gehören. „Posten übernehmen“ zeigt die

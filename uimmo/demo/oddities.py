@@ -668,6 +668,30 @@ class Oddities(Steps):
         self.expect(missing not in page.plain(), 'Die neue Anschrift steht am Kontakt, und die Abrechnung vermisst sie weiter.')
         self.expect(self.finish('Kutsche') == 2, 'Es müssten zwei Anschreiben sein.')
 
+    @case('Ein vermietetes Haus wird aufgeteilt, der Mietvertrag bekommt seine Wohnung')
+    def divided_later(self) -> None:
+        """The barn was entered as one object and let. Then it gets two flats, and its lease belongs to neither of them."""
+        self.whole('Scheune', Name='Ausgebaute Scheune', Street='Am Mühlrad 19', **PLACE, LandArea='450', LivingArea='140')
+        self.person('fiete', 'Fiete', 'Tenne', 'Herr', IsTenant='1')
+        self.lease('scheune', 'Scheune', ['fiete'], f'{YEAR - 1}-03-01', rent=48000, advance=9000)
+        rent = self.cash(f'{YEAR}-04-02', 57000, 'MIETE', 'Scheune', 'scheune', 'Miete April bar')
+        self.cash(f'{YEAR}-05-15', -42000, 'GRUNDSTEUER', 'Scheune', text='Grundsteuer 2025', PeriodFrom=f'{YEAR}-01-01',
+                  PeriodTo=f'{YEAR}-12-31')
+        for name in ('Scheune-EG', 'Scheune-OG'):
+            self.unit(name, 'Scheune', Name=f'Wohnung {name[-2:]}', LivingArea='70')
+        number = self.settle('Scheune', f'{YEAR}-01-01', f'{YEAR}-12-31')
+        page = self.open(f'/settlements?id={number}')
+        self.expect('Tenne, Fiete : Der Mietvertrag hängt am ganzen Objekt' in page.plain(),
+                    'Der Mieter fehlt in der Abrechnung, und sie sagt es nicht.')
+        form = self.click(page, 'Einheit zuordnen').form('/leases/unit')
+        page = self.send(form, {'unit': self.ids['property']['Scheune-EG']}, button='Einheit zuordnen')
+        self.expect('Mietvertrag ohne Einheit' not in page.plain(), 'Der Mietvertrag hat eine Einheit, und das Objekt vermisst sie weiter.')
+        plain = self.open(f'/settlements?id={number}').plain()
+        self.expect(re.search(r'Scheune-EG Tenne, Fiete \S+ – \S+ 365 210,00 € 90,00 €', plain) and 'hängt am ganzen Objekt' not in plain,
+                    'Die Abrechnung müsste dem Mieter die Hälfte der Grundsteuer und seine Vorauszahlung zurechnen.')
+        booked = self.open(f'/transactions/journal?id={rent}').form('/transactions/journal/save').value('PropertyID')
+        self.expect(str(booked) == str(self.ids['property']['Scheune-EG']), 'Die gebuchte Miete ist nicht mitgegangen.')
+
     @case('Der Mieter kauft das Haus')
     def tenant_becomes_owner(self) -> None:
         self.whole('Schmiede', Name='Alte Schmiede', Street='Am Mühlrad 9', **PLACE, LandArea='400', LivingArea='110')
