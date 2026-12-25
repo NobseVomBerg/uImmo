@@ -99,7 +99,7 @@ def test_an_existing_stock_gets_the_cost_type_and_keeps_its_bookings(tmp_path):
     old_stock(tmp_path / 'old.db')
     database = Database(tmp_path / 'old.db')
     try:
-        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 5
+        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 6
         rent = database.one("SELECT * FROM CostTypes WHERE Code = 'MIETE'")
         assert (rent['Name'], rent['Kind'], rent['CostGroup'], rent['AllocationKey']) == ('Miete', 'income', 'rent', 'direct')
         assert rent['SortOrder'] < database.val("SELECT SortOrder FROM CostTypes WHERE Code = 'KALTMIETE'")

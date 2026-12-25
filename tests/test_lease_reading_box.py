@@ -370,7 +370,9 @@ def test_a_rent_can_be_changed_instead_of_deleted(writer, reader, site):
     assert rents(site, ids['lease']) == [('2024-02-01', 54000, 9500, 0, 0, 2), ('2025-03-01', 56500, 0, 0, 3500, 2)]
     # two rents from the same day are one too many
     refused = writer.post('/leases/term/save', {'id': second, 'lease': ids['lease'], 'term_ValidFrom': '2024-02-01', 'term_ColdRentCents': '1'})
-    assert 'schon eine Miethöhe' in flash(writer.get(refused.header('Location')))[0]
+    assert refused.status == 400 and 'schon eine Miethöhe' in flash(refused)[0]
+    form = re.search(r'<form[^>]*action="/leases/term/save".*?</form>', refused.text, re.S).group(0)            # what was typed is still there
+    assert _field(form, 'term_ColdRentCents') == '1,00' and _field(form, 'id') == str(second) and '<details open' in refused.text
     assert rents(site, ids['lease'])[1][1] == 56500 and first != second
 
 
@@ -382,7 +384,8 @@ def test_the_rent_of_another_lease_is_not_reached_through_this_one(writer, site)
     assert writer.post('/leases/term/save', form).status == 404
     assert rents(site, other) == [('2020-01-01', 41000, 0, 0, 0, 1)] and len(rents(site, ids['lease'])) == 1
     page = writer.get(f"/leases?id={ids['lease']}&term={foreign}").text                     # nothing to change here: the form for a new one
-    assert _field(re.search(r'<form[^>]*action="/leases/term/save".*?</form>', page, re.S).group(0), 'term_ColdRentCents') == ''
+    form = re.search(r'<form[^>]*action="/leases/term/save".*?</form>', page, re.S).group(0)
+    assert _field(form, 'term_ValidFrom') == '' and _field(form, 'term_ColdRentCents') == '540,00' and 'name="id"' not in form
 
 
 def test_a_deposit_is_not_negative(writer, site):

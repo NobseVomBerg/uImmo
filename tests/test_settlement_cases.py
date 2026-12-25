@@ -330,7 +330,7 @@ def test_a_database_of_the_schema_before_is_brought_up_to_date(tmp_path):
     con.close()
     database = Database(path)
     try:
-        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 5
+        assert database.val('PRAGMA user_version') == SCHEMA_VERSION == 6
         assert database.one('SELECT IsOwnUse, StartDate FROM Leases WHERE ID = 1')['IsOwnUse'] == 0
         assert database.val('SELECT COUNT(*) FROM PropertyCostExclusions') == 0
         columns = {row['name'] for row in database.q('PRAGMA table_info(SettlementItems)')}

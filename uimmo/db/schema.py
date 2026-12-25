@@ -120,6 +120,7 @@ CREATE TABLE LeaseTerms (
     OtherCents INTEGER NOT NULL DEFAULT 0,
     Persons INTEGER NOT NULL DEFAULT 1,
     Notes TEXT NOT NULL DEFAULT '',
+    DocumentID INTEGER REFERENCES Documents(ID) ON DELETE SET NULL,
     UNIQUE (LeaseID, ValidFrom)
 );
 
@@ -435,5 +436,9 @@ SELECT 1 FROM (SELECT 'invoice' AS Code UNION SELECT 'notice' UNION SELECT 'wate
 UNION SELECT 'insurance' UNION SELECT 'weg_statement' UNION SELECT 'operating_statement' UNION SELECT 'budget' UNION SELECT 'lease') k
 WHERE instr(',' || Documents.DocumentTypes || ',', ',' || k.Code || ',') > 0);
 ALTER TABLE Documents DROP COLUMN BaseType;
+""",
+    # 0.6: a rent knows the paper it came with - a statement that raised the advance, a letter that raised the rent
+    6: """
+ALTER TABLE LeaseTerms ADD COLUMN DocumentID INTEGER REFERENCES Documents(ID) ON DELETE SET NULL;
 """,
 }

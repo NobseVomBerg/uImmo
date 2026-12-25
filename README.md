@@ -81,7 +81,8 @@ wieder zum Entwurf.
 zimmerweise vermietet, zwei Mieter gleichen Namens, eine Mutter, die für ihren Sohn zahlt, eine bare Miete, die die
 Eigentümerin einzahlt, Wohnung und Garage in einer Überweisung, eine geplatzte Lastschrift, Kaution in Raten, ein Umzug
 im Haus mit Mietschulden, ein verpachteter Acker, ein Zählertausch, eine Rechnung für zwei Häuser, eine Gasrechnung
-von Juli bis Juni mit ihren Abschlägen, drei Papiere zu einer Zahlung, Mieter, die nur im hochgeladenen Vertrag stehen.
+von Juli bis Juni mit ihren Abschlägen, drei Papiere zu einer Zahlung, Mieter, die nur im hochgeladenen Vertrag stehen, ein
+alter Mietvertrag, dessen Vorauszahlung längst zweimal angepasst wurde.
 Jeder Fall lässt sich einzeln durchspielen:
 `python -m uimmo.demo.oddities --list`.
 
@@ -94,7 +95,7 @@ Jeder Fall lässt sich einzeln durchspielen:
 | Übersicht | Offene Bewegungen und Dokumente, Mietrückstände, Einnahmen und Ausgaben, Stand der Abrechnungen |
 | Objekte | Ganze Objekte (Alleineigentum, WEG) und ihre Einheiten, Eigentümer, Konten, Bilder, Dokumente |
 | Kontakte | Eigentümer, Mieter, Dienstleister mit Bankverbindungen |
-| Mietverträge | Mieter, Miethöhe im Zeitverlauf, Mieterkonto (Soll gegen Ist), Kaution; alle offenen Zahlungen eines Mieters auf einer Seite, auch nach einem Umzug im Haus; ein hochgeladener Mietvertrag führt zum vorbelegten Formular |
+| Mietverträge | Mieter, Miethöhe im Zeitverlauf mit Vorschlägen aus alten Abrechnungen und Zahlungen, Mieterkonto (Soll gegen Ist), Kaution; alle offenen Zahlungen eines Mieters auf einer Seite, auch nach einem Umzug im Haus; ein hochgeladener Mietvertrag führt zum vorbelegten Formular |
 | Buchungen | Kontobewegungen mit Vorschlägen, Aufteilung, Journal, Import (CAMT, CSV), Regeln |
 | Dokumente | Rechnungen, Verträge und Unterlagen mit Erkennung und Fundstellen; beliebig viele Zahlungen je Dokument und Dokumente je Zahlung |
 | Bilder | Bilder mit Vorschau und Vollansicht |

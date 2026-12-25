@@ -37,10 +37,11 @@ uimmo/
   tenancies.py           Mieter über die Zeit: Verträge, die aufeinander folgen, Rückstände, Kaution
   tenant_payments.py     wessen Zahlung es ist und wofür (Miete, Rate, Rückstand)
   lease_dates.py         Daten eines Mietvertrags, die kaum stimmen können
+  rent_changes.py        neue Miethöhen, die Dokumente oder Zahlungen verraten
   importers/             Kontoauszüge: camt.py, csvbank.py -> base.Statement
   receipts/              Belegerkennung: text.py, rules.py, model.py; statement.py (Kostentabelle einer Hausverwaltung),
-                         lease.py (Mietvertrag lesen), contract.py (vom Dokument zum Mietvertrag), payments.py
-                         (Dokumente und ihre Zahlungen);
+                         lease.py (Mietvertrag lesen), contract.py (vom Dokument zum Mietvertrag), adjustment.py (die neue
+                         Miete in einer Abrechnung oder einem Schreiben), payments.py (Dokumente und ihre Zahlungen);
                          isolated.py und worker.py lesen im Kindprozess
   childproc.py           Kindprozesse mit Zeit-, Speicher- und Ausgabegrenze
   billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py

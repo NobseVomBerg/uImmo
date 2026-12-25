@@ -91,7 +91,14 @@ Einheit, bis zu drei Mieter, Kennung, Beginn, Ende, Kaution, Zahltag; bei einem 
 Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anrede, Vorname und Name mit angelegt.
 
 - **Miethöhe im Zeitverlauf:** Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung, Sonstiges, Personen,
-  jeweils „gültig ab“. Eine Mietanpassung ist ein neuer Eintrag; ✏️ berichtigt einen vorhandenen.
+  jeweils „gültig ab“. Eine Mietanpassung ist ein neuer Eintrag; das Formular beginnt mit den bisherigen Beträgen.
+  ✏️ berichtigt einen vorhandenen, 📎 zeigt das Dokument, aus dem er stammt.
+- **Wurde die Miete angepasst?** Alte Nebenkostenabrechnungen und Schreiben einfach auf den Mietvertrag ziehen, auch
+  mehrere auf einmal und in beliebiger Reihenfolge. Nennt eines davon eine neue Vorauszahlung oder Miete, steht sie hier
+  mit Datum, Betrag, Fundstelle und dem, was die Zahlungen dazu sagen. Angekreuzt ist, was ein Dokument eindeutig sagt und
+  keine Zahlung widerlegt. „Auswahl übernehmen“ trägt alles Angekreuzte ein, ✏️ öffnet es vorher im Formular, ✖ fragt nicht
+  mehr danach. Fehlt das Dokument, zeigt die Seite, seit wann jeden Monat mehr kommt als vereinbart; das ist nie
+  angekreuzt. Abrechnungen, die die Mieter nennen und bei keinem Mietvertrag liegen, bietet sie zum Verknüpfen an.
 - **Mieterkonto:** je Monat Soll (aus der Miethöhe, angebrochene Monate nach Tagen), Ist (die für diesen Monat
   gebuchten Mieten) und Differenz. Eine Mietzahlung ist eine Buchung „Miete“, gleich wie hoch sie ist. Geht ihr
   Zeitraum über mehrere Monate (zwei Mieten auf einmal, eine Jahrespacht), zählt sie für jeden davon.
@@ -132,6 +139,8 @@ Alles, was die Mieter eines Vertrags gezahlt haben und noch nicht gebucht ist, a
   Sein übriges Geld bleibt unter „Kontobewegungen“ offen. Einmal als „Privat“ gebucht, wird das beim nächsten Mal vorgeschlagen.
 - Rechts stehen die Verträge der Mieter, ihr Mieterkonto und die Kaution, so wie sie nach dem Buchen der Liste
   aussähen. Ein Monat, für den dann noch Miete fehlt, fällt dort auf.
+- Kommt jeden Monat mehr, als vereinbart ist, oder nennt ein Dokument eine neue Miete, steht darüber „Wurde die Miete
+  angepasst?“. Ist die neue Miethöhe eingetragen, werden auch die Zahlungen sicher, die auf sie warten.
 
 ## Buchungen
 
@@ -213,6 +222,10 @@ das auf nichts warten soll: einen Mietvertrag ohne Vertrag, eine alte oder priva
   und sonst, wie viel fehlt. „Im Mietvertrag speichern“ ändert den Vertrag; Einheit, Mieter und spätere Miethöhen
   stehen dort. Fehlt der Vertrag noch, sind es die Vorschläge für sein Formular. Über den Feldern des Dokuments steht,
   zu welchem Vertrag es gehört oder dass der noch fehlt (siehe Mietverträge).
+- **Neue Miethöhe** bei einer Nebenkostenabrechnung und jedem Schreiben zu einem Mietvertrag, das eine Miete nennt: das
+  Formular der Miethöhe, vorbelegt aus dem Dokument, mit der Fundstelle unter jedem Feld. Steht nichts darin, sagt der
+  Kasten das. Ist die Miethöhe eingetragen, steht dort, bei welchem Vertrag. Liegt eine Abrechnung noch bei keinem Vertrag,
+  werden die genannt, deren Mieter darin vorkommen.
 - **Kontobewegungen:** was auf das Dokument gezahlt wurde, mit Summe. Weicht sie vom Betrag des Dokuments ab, steht
   der daneben: Eine Jahresrechnung nennt meist nur den Rest, die Abschläge kommen dazu. Bei einem Mietvertrag
   stehen die gebuchten Mieten seines Mietverhältnisses schon da, und „Ansehen und buchen“ führt zu den offenen

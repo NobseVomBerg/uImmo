@@ -16,19 +16,10 @@ from ..i18n import t
 from ..receipts.contract import COLUMNS
 from ..receipts.lease import STEPPED
 from ..util import MONTH_NAMES, fmt_date, to_date
-from . import blocks, forms, layout, pages_tenancies
+from . import blocks, forms, layout, pages_rents, pages_tenancies
 from .html import Safe, join, tag
 from .http import Request, redirect, route
-
-TERM_FIELDS = [
-    forms.Field('ValidFrom', 'Gültig ab', 'date', True),
-    forms.Field('ColdRentCents', 'Kaltmiete', 'money'),
-    forms.Field('OperatingAdvanceCents', 'Betriebskosten-Vorauszahlung', 'money'),
-    forms.Field('HeatingAdvanceCents', 'Heizkosten-Vorauszahlung', 'money'),
-    forms.Field('OtherCents', 'Sonstiges (Stellplatz, Zuschläge)', 'money'),
-    forms.Field('Persons', 'Personen', 'int'),
-]
-
+from .pages_rents import TERM_FIELDS
 
 NEW = 'new'                     # the choice of a tenant who is no contact yet; his name stands in the rows below it
 
@@ -98,36 +89,6 @@ def _list(req: Request, selected, odd: dict):
             layout.edit_icon(f"/leases?id={lease['ID']}")], f"/leases?id={lease['ID']}", lease['ID'] == selected))
     return layout.table(['Einheit', 'Mieter', 'Beginn', 'Ende', ('Miete gesamt', 'num'), 'Status', ''], rows,
                         empty='Keine Mietverträge im gewählten Zeitraum.', sorting=order)
-
-
-def _terms_box(req: Request, lease):
-    """The rents of a lease with the form for a new one or, opened by its ✏️, for one that is there."""
-    back = f"/leases?id={lease['ID']}"
-    lines, terms, opened = [], leases.terms(req.db, lease['ID']), None
-    for term in terms:
-        cells = [(fmt_date(term['ValidFrom']), 'nowrap'), (money.fmt(term['ColdRentCents']), 'num'),
-                 (money.fmt(term['OperatingAdvanceCents']), 'num'), (money.fmt(term['HeatingAdvanceCents']), 'num'),
-                 (money.fmt(term['OtherCents']), 'num'), (money.fmt(leases.total_of(term)), 'num'),
-                 (term['Persons'], 'num')]
-        if layout.need_write(req):
-            opened = term if term['ID'] == req.q_id('term') else opened
-            day = fmt_date(term['ValidFrom'])
-            cells.append(([layout.icon_link('✏️', f"{back}&term={term['ID']}#terms", f"{t('Miethöhe ab')} {day} {t('ändern')}"),
-                           layout.post_button('✖', '/leases/term/delete', {'id': term['ID'], 'back': back}, icon=True,
-                                              title=f"{t('Miethöhe ab')} {day} {t('löschen')}", confirm=t('Diese Miethöhe löschen?'))], 'nowrap'))
-        lines.append(layout.row(cells))
-    parts = [layout.table(['Gültig ab', ('Kaltmiete', 'num'), ('BK-VZ', 'num'), ('HK-VZ', 'num'), ('Sonstiges', 'num'),
-                           ('Gesamt', 'num'), ('Pers.', 'num'), ''], lines, cls='plainTable',
-                          empty='Noch keine Miethöhe eingetragen.')]
-    if layout.need_write(req):
-        title = f"{t('Miethöhe ab')} {fmt_date(opened['ValidFrom'])} {t('ändern')}" if opened else t('Neue Miethöhe eintragen (Mietanpassung)')
-        parts.append(tag('details', tag('summary', title),
-                         tag('form', forms.hidden(id=opened['ID'] if opened else None, lease=lease['ID'], back=back),
-                             forms.render(TERM_FIELDS, opened or {'Persons': 1}, prefix='term_'),
-                             layout.button('Miethöhe speichern', 'blue', small=True),
-                             layout.link_button('Abbrechen', back, 'gray', small=True) if opened else None,
-                             method='post', action='/leases/term/save'), open=bool(opened)))
-    return layout.box(parts, title='Miethöhe im Zeitverlauf', id='terms')
 
 
 def _account_box(req: Request, lease):
@@ -317,8 +278,8 @@ def _upload_box(req: Request):
                       title='Aus einem Mietvertrag')
 
 
-def _page(req: Request, selected=None, values=None, errors=None, status: int = 200, document=None):
-    """``document``: the tenancy agreement a new lease is filled from."""
+def _page(req: Request, selected=None, values=None, errors=None, status: int = 200, document=None, refused: tuple = None):
+    """``document``: the tenancy agreement a new lease is filled from. ``refused``: see ``pages_rents.terms_box``."""
     db = req.db
     lease = leases.get(db, selected) if selected else None
     place = req.q_id('property')                # the page of a unit or a house that led here
@@ -375,8 +336,8 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
     if lease:
         back = f"/leases?id={lease['ID']}"
         right[:0] = [pages_tenancies.date_box(req, odd[lease['ID']], back) if lease['ID'] in odd else None,
-                     pages_tenancies.open_box(req, story)]
-        right += [_terms_box(req, lease), _account_box(req, lease), pages_tenancies.deposit_box(story, story.lease),
+                     pages_rents.changes_box(req, lease['ID'], [story.lease], story.planned, back), pages_tenancies.open_box(req, story)]
+        right += [pages_rents.terms_box(req, lease, story.planned, refused), _account_box(req, lease), pages_tenancies.deposit_box(story, story.lease),
                   blocks.documents(req, 'Lease', lease['ID'], back), blocks.pictures(req, 'Lease', lease['ID'], back)]
     menu2 = join([layout.property_select(req), tag('span', cls='spacer'),
                   layout.link_button('Neuer Mietvertrag', '/leases?new=1', small=True)])
@@ -466,14 +427,25 @@ def delete(req: Request):
 
 @route('POST', '/leases/term/save')
 def term_save(req: Request):
+    """Store a rent. ``document``: the paper of the lease it is from."""
+    db, lease_id, document = req.db, req.f_id('lease'), req.f_id('document')
+    leases.get(db, lease_id)
+    if document and lease_id not in receipts.leases_of(db, document):
+        raise NotFound('document')
     values, errors = forms.parse(TERM_FIELDS, req, prefix='term_')
+    if not errors:
+        row = {**values, **{field.name: values[field.name] or 0 for field in TERM_FIELDS if field.kind == 'money'},
+               'Persons': values['Persons'] if values['Persons'] is not None else 1, **({'DocumentID': document} if document else {})}
+        try:
+            leases.save_term(db, lease_id, req.f_id(), row)
+        except ValidationError as error:
+            errors[error.field or '_'] = error.message
     if errors:
-        raise ValidationError(forms.first_error(errors, TERM_FIELDS))
-    for field in TERM_FIELDS:
-        if field.kind == 'money':
-            values[field.name] = values[field.name] or 0
-    values['Persons'] = values['Persons'] if values['Persons'] is not None else 1
-    leases.save_term(req.db, req.f_id('lease'), req.f_id(), values)
+        if req.back('').startswith('/documents'):               # beside the paper the form is filled from it again
+            raise ValidationError(forms.first_error(errors, TERM_FIELDS))
+        req.flash(forms.first_error(errors, TERM_FIELDS), 'error')
+        req.query = {'id': [str(lease_id)]}
+        return _page(req, lease_id, status=400, refused=(values, errors))
     req.flash(t('Miethöhe gespeichert.'))
     return redirect(req.back('/leases'))
 

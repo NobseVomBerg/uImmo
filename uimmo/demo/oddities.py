@@ -359,6 +359,44 @@ class Oddities(Steps):
                     f'Die zweite Einlage: angeboten wird {title}')
         self.book(form)
 
+    @case('Alter Mietvertrag: Die Vorauszahlung wurde zweimal angepasst, die Abrechnungen dazu kommen später')
+    def old_lease_adjusted(self) -> None:
+        self.unit('Mühle-Kontor', 'Mühle', Name='Altes Kontor', Location='1. OG', LivingArea='64')
+        self.person('greta', 'Greta', 'Thorvald', IsTenant='1', Iban=iban(395))
+        self.lease('kontor', 'Mühle-Kontor', ['greta'], f'{YEAR - 4}-03-01', rent=53500, advance=12500, persons=2)
+        def paid(first: int, last: int, cents: int) -> list:
+            return [movement(f'{YEAR}-{month:02d}-03', cents, 'Greta Thorvald', iban(395), 'Miete altes Kontor') for month in range(first, last + 1)]
+        self.bank(*paid(1, 6, 68500), *paid(7, 9, 71000))
+        page = self.open(f"/leases?id={self.ids['lease']['kontor']}&year={YEAR}")
+        self.expect('Wurde die Miete angepasst?' in page.plain() and self.marks(page) == [False, False],
+                    'Es kommt mehr, als im Mietvertrag steht: Danach müsste gefragt werden, ohne etwas anzukreuzen.')
+        head = ['Erbengemeinschaft Vogelsang, Am Mühlrad 1, 54321 Beispielstadt', 'Frau Greta Thorvald, Altes Kontor']
+        page = self.drop(page, '/documents/upload', [
+            ('Abrechnung erstes Jahr.pdf', sheet(
+                f'Nebenkostenabrechnung {YEAR - 2}', *head, f'21.05.{YEAR - 1}', f'Abrechnungszeitraum: 01.01.{YEAR - 2} - 31.12.{YEAR - 2}',
+                'Grundsteuer 402,10 €', 'Wasser und Abwasser 611,85 €', 'Müllabfuhr 288,40 €', 'Versicherung 514,65 €',
+                'Summe Ihrer Kosten 1.817,00 €', 'Ihre Vorauszahlungen 12 x 125,00 € = 1.500,00 €', 'Nachzahlung 317,00 €',
+                f'Ihre monatliche Vorauszahlung erhöht sich ab dem 01.07.{YEAR - 1} von 125,00 € auf 150,00 €.'), 'application/pdf'),
+            ('Abrechnung zweites Jahr.pdf', sheet(
+                f'Nebenkostenabrechnung {YEAR - 1}', *head, f'19.05.{YEAR}', f'Abrechnungszeitraum: 01.01.{YEAR - 1} - 31.12.{YEAR - 1}',
+                'Summe Ihrer Kosten 2.004,00 €', 'Ihre Vorauszahlungen 1.650,00 €', 'Nachzahlung 354,00 €', f'Neue Miete ab 01.07.{YEAR}',
+                'Grundmiete 535,00 €', 'Betriebskostenvorauszahlung 175,00 €', 'Gesamtmiete 710,00 €'), 'application/pdf')])
+        self.expect('Darin stehen 2 neue Miethöhen' in page.flash[0] and self.marks(page) == [True, True],
+                    f'Beide Abrechnungen nennen eine neue Miete: {page.flash}')
+        page = self.send(page.form('/leases/terms/take'))
+        self.expect('Wurde die Miete angepasst?' not in page.plain(), 'Nach dem Eintragen wird noch einmal gefragt.')
+        page = self.click(page, 'Ansehen und buchen')
+        self.expect(len(self.ticked(page, 'tx')) == 9, f"Mit den neuen Miethöhen ist jede Zahlung sicher: {len(self.ticked(page, 'tx'))} von 9")
+        self.send(page.form('/leases/payments/book'))
+        account = self.tenant_account('kontor', YEAR)
+        self.expect(all(account[f'{month} {YEAR}'][2] == 0 for month in ('Januar', 'Juni', 'Juli', 'September')),
+                    f'Das Mieterkonto geht nicht auf: {account}')
+        # what came next nobody has explained yet; it is left to whoever tries the page
+        self.bank(*paid(10, 12, 73500))
+        page = self.open(f"/leases?id={self.ids['lease']['kontor']}&year={YEAR}")
+        self.expect(self.marks(page) == [False] and 'Ein Dokument dazu fehlt.' in page.plain(),
+                    'Seit Oktober kommt wieder mehr: Danach wird nicht gefragt.')
+
     # ── costs ───────────────────────────────────────────────────────────────
 
     @case('Eine Rechnung für zwei Häuser, erst falsch aufgeteilt')

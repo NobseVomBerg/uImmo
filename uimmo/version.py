@@ -23,8 +23,8 @@ buster: a change to the stylesheet or the script needs a new version to reach th
 database with a higher number than the app comes from a newer version and is not opened.
 """
 MAJOR = 0
-SCHEMA_STEP = 5      # +1 with every change to db/schema.py (the middle number); at most 999
-PATCH = 8            # +1 with every other change to the app
+SCHEMA_STEP = 6      # +1 with every change to db/schema.py (the middle number); at most 999
+PATCH = 0            # +1 with every other change to the app
 
 SCHEMA_VERSION = MAJOR * 1000 + SCHEMA_STEP
 APP_VERSION = f'{MAJOR}.{SCHEMA_STEP}.{PATCH}'

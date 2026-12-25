@@ -422,6 +422,11 @@ class Steps:
         found = re.findall(rf'<input type="checkbox" name="{name}" value="(\d+)"([^>]*)>', page.text)
         return [int(value) for value, more in found if ' checked' in more]
 
+    @staticmethod
+    def marks(page: Page) -> list:
+        """Whether they are ticked, for each rent the page proposes ("Wurde die Miete angepasst?")."""
+        return [' checked' in more for more in re.findall(r'<input type="checkbox" name="mark" value="[^"]*"([^>]*)>', page.text)]
+
     def put_payments(self, key: str, *words, book: bool = False) -> Page:
         """Put payments to a document in one go: from its page to the list, tick, press one button. ``words``: which rows,
         otherwise all that fit. ``book``: book the open ones as well."""
