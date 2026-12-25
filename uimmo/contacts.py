@@ -29,17 +29,10 @@ def letter_name(contact) -> str:
 
 
 def address_lines(contact) -> list:
-    lines = [line for line in letter_name(contact).split('\n') if line]
-    if contact['AddressExtra']:
-        lines.append(contact['AddressExtra'])
-    if contact['Street']:
-        lines.append(contact['Street'])
-    place = ' '.join(p for p in (contact['PostalCode'], contact['City']) if p)
-    if place:
-        lines.append(place)
-    if contact['Country'] and contact['Country'] not in ('Deutschland', 'BRD', 'DE'):
-        lines.append(contact['Country'])
-    return lines
+    """What stands below the name in an address field."""
+    abroad = contact['Country'] if contact['Country'] not in ('Deutschland', 'BRD', 'DE') else ''
+    lines = (contact['AddressExtra'], contact['Street'], f"{contact['PostalCode']} {contact['City']}".strip(), abroad)
+    return [line for line in lines if line]
 
 
 def roles_text(contact) -> str:
@@ -47,16 +40,16 @@ def roles_text(contact) -> str:
                                              ('IsSupplier', 'Dienstleister')) if contact[flag])
 
 
-def list_all(db, role: str = '', search: str = '') -> list:
-    where, params = [], []
-    if role in ('IsOwner', 'IsTenant', 'IsSupplier'):
-        where.append(f'{role} = 1')
-    rows = [dict(r) for r in db.q('SELECT * FROM Contacts' + (' WHERE ' + ' AND '.join(where) if where else ''), params)]
-    if search:
-        rows = matching(rows, search, lambda r: ' '.join(str(r[k]) for k in (
-            'Company', 'LastName', 'FirstName', 'Street', 'PostalCode', 'City', 'Email', 'Phone', 'Notes', 'MatchText')))
-    rows.sort(key=lambda r: fold(display_name(r)))
-    return rows
+def list_all(db, role: str = '') -> list:
+    """The contacts by name, as they are stored. A list for the user is ``addresses.listed``: a tenant has the address of the flat."""
+    where = f' WHERE {role} = 1' if role in ('IsOwner', 'IsTenant', 'IsSupplier') else ''
+    return sorted((dict(r) for r in db.q('SELECT * FROM Contacts' + where)), key=lambda r: fold(display_name(r)))
+
+
+def search(rows: list, text: str) -> list:
+    """The contacts among ``rows`` a search box finds."""
+    return matching(rows, text, lambda r: ' '.join(str(r[k]) for k in (
+        'Company', 'LastName', 'FirstName', 'Street', 'PostalCode', 'City', 'Email', 'Phone', 'Notes', 'MatchText')))
 
 
 def options(db, role: str = '') -> list:

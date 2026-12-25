@@ -33,6 +33,7 @@ uimmo/
   db/                    Datenbank eines Bestands: Verbindung, Schema, vorbelegte Kostenarten
   properties.py contacts.py leases.py banking.py meters.py files.py    Fachlogik
   suggest.py             Buchungsvorschläge; suggestion.py: was ein Vorschlag ist
+  addresses.py           Anschrift eines Kontakts: die eigene, sonst die der gemieteten Wohnung
   tenancies.py           Mieter über die Zeit: Verträge, die aufeinander folgen, Rückstände, Kaution
   tenant_payments.py     wessen Zahlung es ist und wofür (Miete, Rate, Rückstand)
   lease_dates.py         Daten eines Mietvertrags, die kaum stimmen können

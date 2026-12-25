@@ -644,6 +644,7 @@ class Oddities(Steps):
         page = self.open(f"/contacts?id={self.ids['contact']['wanda']}")
         text = page.plain()
         self.expect('Mieter Schmiede' in text and 'Eigentümer Schmiede 1/1' in text, 'Die Käuferin steht nicht als Mieterin und Eigentümerin da.')
+        self.expect(page.form('/contacts/save').value('Street') == 'Am Mühlrad 9', 'Die Käuferin wohnt weiter dort, der Kontakt weiß es nicht.')
         listing = self.search(self.click(self.open('/contacts?role='), 'Eigentümer'), 'Käufer')
         self.expect(len(self.rows(listing)) == 1, 'Unter „Eigentümer“ fehlt die Käuferin.')
         self.click(listing, 'alle')

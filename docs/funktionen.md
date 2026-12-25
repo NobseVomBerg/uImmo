@@ -74,6 +74,16 @@ E-Mail, Telefon, Rollen, Bankverbindungen (eine IBAN je Zeile, geprüft), Suchbe
 im Kontoauszug zu erkennen ist, zum Beispiel ein früherer Name), Zusatzinfos. Blöcke: Objekte und Verträge des
 Kontakts, Bankkonten, Bilder, Dokumente.
 
+**Anschrift eines Mieters:** Ohne eigene zeigt der Kontakt die seiner Einheit, in Formular, Liste und Suche.
+Gespeichert wird sie nicht: Nach einem Umzug im Bestand oder einer Korrektur am Gebäude stimmt sie weiter. Eine
+eingetragene andere geht vor, geleerte Felder folgen wieder der Einheit; unter der Straße steht, welcher Fall gilt.
+
+- Garage, Stellplatz, Grundstück und „Sonstiges“ ohne Wohnfläche zählen nicht. Wer Wohnung und Laden mietet, wohnt in der
+  Wohnung; von zwei Wohnungen zählt die später gemietete.
+- Ein künftiger Vertrag zählt schon; der Hinweis nennt dann den Mietbeginn.
+- Nach dem Mietende bleibt die Anschrift leer, und am Kontakt steht, dass die neue noch fehlt. Wer die Wohnung oder das Haus
+  gekauft hat, wohnt weiter dort.
+
 ## Mietverträge `/leases`
 
 Liste der Verträge, die den gewählten Zeitraum berühren, mit Status (aktiv, beendet, künftig). Formular:

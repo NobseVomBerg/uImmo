@@ -19,7 +19,7 @@ Fehler kommen als `{"error": "Satz für den Nutzer"}` mit passendem Status (400,
 |---|---|
 | `GET /api/v1/session` | `version`, `user`, `isAdmin`, `csrfToken`, `clientId`, `clients` (ID, Name, Role) |
 | `GET /api/v1/properties` | Objekte und Einheiten in Baumreihenfolge, `Depth` 0 oder 1 |
-| `GET /api/v1/contacts?search=` | Kontakte mit `DisplayName` und Rollen |
+| `GET /api/v1/contacts?search=` | Kontakte mit `DisplayName` und Rollen; ein Mieter ohne eigene Anschrift mit der seiner Einheit |
 | `GET /api/v1/leases` | Mietverträge mit Einheit, Mietern, Beginn, Ende |
 | `GET /api/v1/transactions?status=open&account=1` | Kontobewegungen des Zeitraums der Sitzung (höchstens 500) |
 | `GET /api/v1/documents?status=read` | Dokumente mit `FileUrl` und `Group`: `bill` (Rechnung oder Zahlungsbeleg), `standing` (Vertrag, eigene Abrechnung) oder `file` (Unterlage). `Group` ersetzt seit 0.5 `BaseType` |

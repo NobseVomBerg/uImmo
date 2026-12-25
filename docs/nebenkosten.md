@@ -145,10 +145,13 @@ Saldo = Kostenanteil − Vorauszahlungen. Positiv ist eine Nachzahlung, negativ 
 
 ## Das Anschreiben
 
-Absender, Empfänger (Anschrift des Mieters, sonst die der Einheit), Objekt, Abrechnungs- und Nutzungszeitraum,
-Tabelle mit Kostenart, Gesamtkosten, Schlüssel, Gesamtbasis, eigenem Anteil und Betrag, dann Vorauszahlungen und
-Ergebnis, Zahlungsziel und Konto, die enthaltenen Arbeitskosten nach § 35a EStG. Einleitung, Schlusstext,
-Zahlungsziel und Konto stehen in den Einstellungen des Bestands.
+Absender, Empfänger, Objekt, Abrechnungs- und Nutzungszeitraum, Tabelle mit Kostenart, Gesamtkosten, Schlüssel,
+Gesamtbasis, eigenem Anteil und Betrag, dann Vorauszahlungen und Ergebnis, Zahlungsziel und Konto, die enthaltenen
+Arbeitskosten nach § 35a EStG. Einleitung, Schlusstext, Zahlungsziel und Konto stehen in den Einstellungen des Bestands.
+
+Der Brief geht an die eigene Anschrift des Mieters, sonst an die abgerechnete Einheit, solange er sie mietet, danach an die
+Wohnung, in die er im Bestand gezogen ist (`addresses.for_letter`). Ist nach dem Mietende keine neue Anschrift bekannt,
+bleibt es bei der letzten Wohnung. Bei mehreren Mietern zählt der erste, von dem eine bekannt ist.
 
 Bei einem Nutzungszeitraum, der kürzer ist als der Abrechnungszeitraum, ist der „eigene Anteil“ der Basis schon
 nach Tagen gewichtet (78 m² für 153 von 365 Tagen erscheinen als 32,70); das Anschreiben weist darauf hin.

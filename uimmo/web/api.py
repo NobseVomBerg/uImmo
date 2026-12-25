@@ -8,7 +8,7 @@ on every POST (header ``X-CSRF-Token``; ``GET /api/v1/session`` returns it). Err
 as ``{"error": "German sentence"}`` with a matching status code. ``docs/api.md`` lists the
 endpoints. Tokens for devices instead of cookies are planned, not built.
 """
-from .. import banking, contacts, files, leases, properties, receipts
+from .. import addresses, banking, contacts, files, leases, properties, receipts
 from ..choices import document_group
 from ..errors import ValidationError
 from ..version import APP_VERSION
@@ -49,7 +49,7 @@ def api_properties(req: Request):
 @route('GET', '/api/v1/contacts')
 def api_contacts(req: Request):
     return json([{**_pick(c, CONTACT_KEYS), 'DisplayName': contacts.display_name(c)}
-                 for c in contacts.list_all(req.db, search=req.q('search'))])
+                 for c in addresses.listed(req.db, search=req.q('search'))])
 
 
 @route('GET', '/api/v1/leases')

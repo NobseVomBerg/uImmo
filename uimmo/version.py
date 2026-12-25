@@ -24,7 +24,7 @@ database with a higher number than the app comes from a newer version and is not
 """
 MAJOR = 0
 SCHEMA_STEP = 5      # +1 with every change to db/schema.py (the middle number); at most 999
-PATCH = 5            # +1 with every other change to the app
+PATCH = 6            # +1 with every other change to the app
 
 SCHEMA_VERSION = MAJOR * 1000 + SCHEMA_STEP
 APP_VERSION = f'{MAJOR}.{SCHEMA_STEP}.{PATCH}'

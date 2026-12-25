@@ -14,7 +14,7 @@ defaults are neutral; they are no legal advice.
 import datetime
 from decimal import Decimal
 
-from .. import contacts, money, pdfgen, properties
+from .. import addresses, contacts, money, pdfgen, properties
 from ..choices import ALLOCATION_KEYS, METER_TYPES
 from ..util import fmt_date, fmt_iban
 
@@ -51,19 +51,14 @@ def basis_text(key: str, value: Decimal) -> str:
     return _number(value, 3 if key == 'consumption' else 2)
 
 
-def _recipient(db, row) -> list:
-    tenants = [t for t in _tenants(db, row)]
+def _recipient(db, row, today: str) -> list:
+    tenants = _tenants(db, row)
     if not tenants:
         return ['']
     lines = []
     for tenant in tenants:
         lines.extend(contacts.letter_name(tenant).split('\n'))
-    first = tenants[0]
-    if first['Street']:
-        rest = contacts.address_lines(first)[len(contacts.letter_name(first).split('\n')):]
-        return lines + rest
-    place = properties.address(db, row['unit'])
-    return lines + [place['Street'], f"{place['PostalCode']} {place['City']}".strip()]
+    return lines + contacts.address_lines(addresses.for_letter(db, tenants, row['unit'], today))
 
 
 def _tenants(db, row) -> list:
@@ -92,7 +87,7 @@ def build(db, computed: dict, row: dict, today: str) -> bytes:
     if sender:
         doc.text(' · '.join([sender] + sender_address), size=7, gray=True, width=240)
     doc.y = 136
-    for line in _recipient(db, row):
+    for line in _recipient(db, row, today):
         doc.text(line, size=11, width=240)
     place = (sender_address[-1].split(' ', 1)[-1] + ', ') if sender_address else ''
     doc.text_at(doc.right, 150, f'{place}{fmt_date(today)}', 10, align='right')

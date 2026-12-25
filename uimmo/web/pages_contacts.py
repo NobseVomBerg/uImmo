@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 unsix IT Engineering
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Page *Kontakte*: owners, tenants and suppliers."""
-from .. import contacts, files, leases, properties
+from .. import addresses, contacts, files, leases, properties
 from ..choices import CONTACT_TYPES, SALUTATIONS
 from ..errors import ValidationError
 from ..i18n import t
@@ -48,18 +48,13 @@ def _menu2(req: Request):
 
 def _list(req: Request, selected):
     compact = layout.is_compact(req)
-
-    def place(contact) -> str:
-        return ' '.join(p for p in (contact['Street'] + ',' if contact['Street'] else '', contact['PostalCode'],
-                                    contact['City']) if p)
-
-    columns = {'Name': contacts.display_name, 'Rolle': contacts.roles_text, 'Anschrift': place}
+    columns = {'Name': contacts.display_name, 'Rolle': contacts.roles_text, 'Anschrift': addresses.one_line}
     if not compact:
         columns.update({'E-Mail': lambda c: c['Email'], 'Telefon': lambda c: c['Phone']})
     order = layout.Sorting(req, columns, 'Name')
     rows = []
-    for contact in order.apply(contacts.list_all(req.db, req.choice('role', ROLE_FILTER), req.q('search'))):
-        cells = [contacts.display_name(contact), contacts.roles_text(contact), place(contact)]
+    for contact in order.apply(addresses.listed(req.db, req.choice('role', ROLE_FILTER), req.q('search'))):
+        cells = [contacts.display_name(contact), contacts.roles_text(contact), addresses.one_line(contact)]
         if not compact:
             pictures = []
             for owned in properties.ownerships(req.db, contact_id=contact['ID'])[:3]:
@@ -88,12 +83,42 @@ def _relations_box(req: Request, contact):
                       title='Objekte und Verträge')
 
 
+def _address_note(contact, rented: list):
+    """Whose address stands in the form, or that the new one is missing: read at the street. ``rented``: the homes of the contact."""
+    if not rented:
+        return None
+    home = rented[0]
+
+    def note(text: str, left=None):
+        """``left``: the flat they moved out of, when there is something to do about it."""
+        return tag('small', t(text).format(
+            unit=home.unit, place=addresses.one_line(home.place) or t('ohne Anschrift'), since=fmt_date(home.since),
+            left=left and left.unit, day=left and fmt_date(left.until)), cls='warnColor' if left else None)
+
+    # their own address may still be that of a flat they left
+    left = next((old for old in rented if old.state == addresses.GONE and properties.same_address(contact, old.place)), None)
+    if home.state == addresses.GONE:
+        if not contact['Street']:
+            return note('Mietende in {left} am {day}. Die neue Anschrift fehlt noch.', home)
+        return note('Mietende in {left} am {day}. Das ist noch die alte Anschrift.', left) if left else None
+    if not addresses.follows(contact, rented):
+        if left:
+            return note('Noch die Anschrift von {left}, Mietende {day}. Leer gelassen, gilt die der Einheit {unit}: {place}.', left)
+        return note('Eigene Anschrift. Leer gelassen, gilt die der Einheit {unit}: {place}.')
+    if not addresses.one_line(home.place):
+        return note('Die Einheit {unit} hat noch keine Anschrift.')
+    if home.state == addresses.SOON:
+        return note('Wie die Einheit {unit}, gemietet ab {since}. Nur ändern, wenn die Postanschrift eine andere ist.')
+    return note('Wie die Einheit {unit}. Nur ändern, wenn die Postanschrift eine andere ist.')
+
+
 def _page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     db = req.db
     req.period()
     contact = contacts.get(db, selected) if selected else None
+    rented = addresses.of(db, selected)
     if values is None:
-        values = dict(contact) if contact else {'ContactType': 'Person', 'Country': 'Deutschland'}
+        values = {**contact, **addresses.shown(contact, rented)} if contact else {'ContactType': 'Person', 'Country': 'Deutschland'}
         values['IBANs'] = '\n'.join(fmt_iban(i) for i in contacts.ibans(db, selected)) if contact else ''
     buttons = []
     if layout.need_write(req):
@@ -103,9 +128,12 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                         layout.button('Löschen', 'red', formaction='/contacts/delete', formnovalidate=True,
                                       data_confirm=t('Diesen Kontakt wirklich löschen?')),
                         blocks.with_files_checkbox()]
-    form = tag('form', forms.hidden(id=contact['ID'] if contact else None),
+    # the address the form shows for the flat; saving must know it (see ``addresses.settle``)
+    shown = addresses.one_line(rented[0].place) if rented and addresses.follows(contact, rented) else None
+    form = tag('form', forms.hidden(id=contact['ID'] if contact else None, address_of_flat=shown),
                tag('h2', contacts.display_name(contact) if contact else t('Neuer Kontakt')),
-               tag('div', buttons, cls='rowWithObjects'), forms.render(FIELDS, values, errors),
+               tag('div', buttons, cls='rowWithObjects'),
+               forms.render(FIELDS, values, errors, below={'Street': _address_note(contact, rented)}),
                method='post', action='/contacts/save')
     right = [layout.box(form)]
     if contact:
@@ -130,11 +158,14 @@ def save(req: Request):
     values, errors = forms.parse(FIELDS, req)
     if not errors:
         ibans = (values.pop('IBANs') or '').replace(',', '\n').split('\n')
+        typed = dict(values)                        # a refused form shows what was typed
         try:
+            if contact_id:
+                addresses.settle(req.db, contact_id, values, req.f('address_of_flat'))
             saved = contacts.save(req.db, contact_id, dict(values), ibans)
         except ValidationError as error:
             errors[error.field or '_'] = error.message
-            values['IBANs'] = '\n'.join(ibans)
+            values = {**typed, 'IBANs': '\n'.join(ibans)}
         else:
             files.refresh_names_of(req.db, 'Contact', saved)
             req.flash(t('Gespeichert.'))
