@@ -37,6 +37,8 @@ COMPONENTS = (
 WHOLE_RENT = 'MIETE'
 ADVANCE_CODES = ('BK_VORAUSZAHLUNG', 'HK_VORAUSZAHLUNG')
 MAX_MONTHS = 120                # months one payment is spread over at most
+#: setting: this and the ID of a lease -> the changes of its rent the user does not want (:mod:`uimmo.rent_changes`)
+NO_CHANGE = 'rent_change_no:'
 RENT_CODES = (WHOLE_RENT,) + tuple(code for _, code in COMPONENTS)
 #: who leaves a flat and rents a garage has not moved there; everything else is a place to live in
 _KINDS = {'Garage': 'parking', 'ParkingSpace': 'parking', 'Commercial': 'business'}
@@ -245,6 +247,7 @@ def delete(db, lease_id) -> None:
         with db.tx():
             for table in ('DocumentLinks', 'PictureLinks'):
                 db.execute(f"DELETE FROM {table} WHERE EntityType = 'Lease' AND EntityID = ?", (lease_id,))
+            db.execute('DELETE FROM Settings WHERE Key = ?', (f'{NO_CHANGE}{lease_id}',))
             db.delete('Leases', lease_id)
             db.log('delete', 'Leases', lease_id)
     except sqlite3.IntegrityError:

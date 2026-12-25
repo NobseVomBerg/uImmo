@@ -30,6 +30,8 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
   nennt (Verbrauch bis 31. Dezember, Verbrauch ab 1. Januar), liest niemand, und nach Gradtagen wird nicht gerechnet.
 - Mahnwesen: Mahnstufen und Schreiben aus dem Mieterkonto.
 - Mieterhöhung: Staffel und Index, Schreiben, Fristen.
+- Die eigene Nebenkostenabrechnung schlägt keine neue Vorauszahlung vor. Gelesen wird sie nur aus Papieren, die jemand anders
+  geschrieben hat; aus der eigenen ist die Miethöhe von Hand einzutragen.
 - Kautionsabrechnung beim Auszug; Kautionskonto je Mieter mit Zinsen.
 - Dass ein Vertrag auf einen anderen folgt (Umzug im Haus), erkennt die App an Mietern und Daten. Von Hand verbinden
   oder trennen lassen sich zwei Verträge nicht.

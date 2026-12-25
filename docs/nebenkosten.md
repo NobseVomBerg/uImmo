@@ -122,7 +122,8 @@ damit er sich prüfen lässt. Zwei Zähler nebeneinander (Küche und Bad) werden
     wird nichts zweimal von ihm verlangt. Erst wenn die Zahlung eines Monats kleiner ist als die
     Vorauszahlung, zählt nur die Zahlung.
   - Zahlt er mehr als vereinbart, ist der Mehrbetrag ein Guthaben auf seinem Mieterkonto und keine höhere
-    Vorauszahlung. Soll er eine sein, bekommt der Vertrag eine neue Miethöhe mit der höheren Vorauszahlung.
+    Vorauszahlung. Soll er eine sein, bekommt der Vertrag eine neue Miethöhe mit der höheren Vorauszahlung; der
+    Mietvertrag schlägt sie vor, wenn ein Dokument oder die Zahlungen dafür sprechen („Wurde die Miete angepasst?“).
   - Ein Monat ohne Zahlung zählt nicht.
   - Was einzeln als Betriebskosten- oder Heizkosten-Vorauszahlung gebucht ist (ältere Buchungen, ein Mieter,
     der sie getrennt überweist), zählt wie gebucht und nicht doppelt.

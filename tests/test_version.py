@@ -29,6 +29,12 @@ def test_the_schema_version_follows_major_and_schema_step():
     assert version.SCHEMA_VERSION == version.MAJOR * 1000 + version.SCHEMA_STEP
 
 
+def test_every_schema_step_has_its_migration():
+    """Two branches can take the same number, and a stock that has one of them would never get the other."""
+    of_this_major = [number for number in schema.MIGRATIONS if number // 1000 == version.MAJOR]
+    assert sorted(of_this_major) == list(range(min(of_this_major), version.SCHEMA_VERSION + 1))
+
+
 def test_a_fresh_database_carries_the_schema_version(db):
     """A new client database is stamped with the current schema version."""
     assert db.val('PRAGMA user_version') == version.SCHEMA_VERSION

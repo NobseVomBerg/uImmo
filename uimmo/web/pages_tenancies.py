@@ -19,7 +19,7 @@ from .. import lease_dates, leases, money, receipts, suggest
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..util import MONTH_NAMES, add_months, fmt_date, to_date
-from . import forms, layout
+from . import forms, layout, pages_rents
 from .html import Safe, join, tag
 from .http import Request, redirect, route
 
@@ -155,7 +155,7 @@ def date_box(req: Request, question: lease_dates.Question, back: str) -> Safe:
 
 def start_hint(doc, start):
     """The same question below the start of a lease that is still to be made from its contract."""
-    signed, sure = lease_dates.signed_on(doc)
+    signed, sure = receipts.day_of(doc)
     odd, meant = lease_dates.start_in_doubt(start, signed, sure) if signed and isinstance(start, str) and to_date(start) else (False, None)
     if not odd:
         return None
@@ -247,6 +247,7 @@ def _page(req: Request, lease_id, ticked=None, status: int = 200):
             if story.waiting > suggest.MAX_IN_SEQUENCE else None, table]
     odd = lease_dates.questions(req.db)
     right = [date_box(req, odd[lease['ID']], req.url()) for lease in story.leases if lease['ID'] in odd]
+    right.append(pages_rents.changes_box(req, lease_id, story.leases, story.planned, req.url()))
     right += [_leases_box(story), _account_box(story), deposit_box(story, story.chain[-1], with_list=True)]
     return layout.page(req, 'leases', layout.two_columns(left, right), 'Zahlungen der Mieter',
                        join([tag('span', t('Zahlungen der Mieter'), cls='activePage'), Safe(' | '),

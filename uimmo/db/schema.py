@@ -121,6 +121,7 @@ CREATE TABLE LeaseTerms (
     OtherCents INTEGER NOT NULL DEFAULT 0,
     Persons INTEGER NOT NULL DEFAULT 1,
     Notes TEXT NOT NULL DEFAULT '',
+    DocumentID INTEGER REFERENCES Documents(ID) ON DELETE SET NULL,
     UNIQUE (LeaseID, ValidFrom)
 );
 
@@ -439,9 +440,13 @@ UNION SELECT 'insurance' UNION SELECT 'weg_statement' UNION SELECT 'operating_st
 WHERE instr(',' || Documents.DocumentTypes || ',', ',' || k.Code || ',') > 0);
 ALTER TABLE Documents DROP COLUMN BaseType;
 """,
-    # who uses what is not let (the owner or his firm), and the tax a cost contains, for the share of the firm.
-    # Own use entered before was "the owner lives here himself": private.
+    # 0.6: a rent knows the paper it came with - a statement that raised the advance, a letter that raised the rent
     6: """
+ALTER TABLE LeaseTerms ADD COLUMN DocumentID INTEGER REFERENCES Documents(ID) ON DELETE SET NULL;
+""",
+    # 0.7: who uses what is not let (the owner or his firm), and the tax a cost contains, for the share of the firm.
+    # Own use entered before was "the owner lives here himself": private.
+    7: """
 ALTER TABLE Leases ADD COLUMN OwnUseKind TEXT NOT NULL DEFAULT 'private';
 ALTER TABLE Bookings ADD COLUMN VatCents INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE Documents ADD COLUMN VatCents INTEGER NOT NULL DEFAULT 0;

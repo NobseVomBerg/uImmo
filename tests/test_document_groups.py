@@ -210,10 +210,12 @@ def test_a_statement_for_a_tenant_has_the_amount_that_is_paid_on_it(site):
 # ── a stock of the version before ────────────────────────────────────────────
 
 def schema_with_base_type() -> str:
-    """The schema of version 0.4, where every document had a "BaseType"."""
+    """The schema of version 0.4, where every document had a "BaseType" and no rent knew its paper."""
     line = "    DocumentTypes TEXT NOT NULL DEFAULT 'other',\n"
-    assert schema.SCHEMA.count(line) == 1 and 'BaseType' not in schema.SCHEMA
-    return without_uses(schema.SCHEMA).replace(line, line + "    BaseType TEXT NOT NULL DEFAULT 'basic' CHECK (BaseType IN ('basic', 'voucher')),\n")
+    paper = "    DocumentID INTEGER REFERENCES Documents(ID) ON DELETE SET NULL,\n    UNIQUE (LeaseID, ValidFrom)\n"
+    assert schema.SCHEMA.count(line) == schema.SCHEMA.count(paper) == 1 and 'BaseType' not in schema.SCHEMA
+    return (without_uses(schema.SCHEMA).replace(line, line + "    BaseType TEXT NOT NULL DEFAULT 'basic' CHECK (BaseType IN ('basic', 'voucher')),\n")
+            .replace(paper, "    UNIQUE (LeaseID, ValidFrom)\n"))
 
 
 def without_uses(text: str) -> str:

@@ -25,7 +25,7 @@ from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..receipts.contract import WAITING
 from ..util import clean_iban, fmt_date, fmt_iban, matching, valid_iban
-from . import blocks, forms, layout, pages_leases, pages_tenancies
+from . import blocks, forms, layout, pages_leases, pages_rents, pages_tenancies
 from .html import Safe, join, tag
 from .http import MAX_UPLOAD_BYTES, Request, download, json, redirect, route
 
@@ -471,7 +471,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                    layout.hint([f"{t('Status')}: ", _status_badges(db, doc), f" · {t('Original')}: {doc['OriginalName']}"]),
                    forms.render(_fields(db), values, errors), method='post', action='/documents/save')
         right += [layout.box(form, attention=state == 'missing'), _payments_box(req, doc, paid), _statement_box(req, doc),
-                  _lease_box(req, doc, refused), _reading_box(req, doc),
+                  _lease_box(req, doc, refused), pages_rents.document_box(req, doc), _reading_box(req, doc),
                   blocks.links(req, 'Documents', doc['ID'], back), blocks.preview(doc)]
     new_count = db.val("SELECT COUNT(*) FROM Documents WHERE Status = 'new'")
     extra = layout.post_button(f"{new_count} {t('neue Dokumente lesen')}", '/documents/read-new', {}, 'blue') \
@@ -550,7 +550,10 @@ def upload(req: Request):
     single = (stored + known)[0] if len(stored + known) == 1 and not problems else None
     target = _on_to_the_lease(req, single, bool(stored), as_lease) if single else None
     if target is None:
-        req.flash(*_upload_text(req.db, stored, known, problems))
+        text, kind = _upload_text(req.db, stored, known, problems)
+        if req.f('link_type') == 'Lease' and req.f_id('link_id') and stored + known:
+            text = ' '.join([text, *pages_rents.upload_text(req.db, req.f_id('link_id'), stored + known)])
+        req.flash(text, kind)
         target = req.back('/documents')
         if target == '/documents' and len(stored + known) == 1:
             target = f'/documents?id={(stored + known)[0]}&year=all'

@@ -48,7 +48,7 @@ Settlements ─┬─< SettlementItems >── CostTypes
 | `Ownerships` | Eigentümer eines Objekts oder einer Einheit mit Bruchteil (`ShareNumerator`/`ShareDenominator`), `FromDate` (Kauf) und `ToDate` (Verkauf) |
 | `Leases` | Mietvertrag über eine Einheit: `StartDate`, `EndDate`, `DepositCents`, `Reference` (Kennung für die Zuordnung), `PaymentDay`, `IsOwnUse` (der Eigentümer nutzt die Einheit selbst) und dazu `OwnUseKind` (`private` oder `business`, seine eigene Firma). Je Einheit überschneiden sich Verträge nicht. Zieht jemand im Haus um, ist das ein zweiter Vertrag; dass er auf den ersten folgt, wird aus Mietern und Daten erkannt und nicht gespeichert (`tenancies.moves`) |
 | `LeaseTenants` | Mieter eines Vertrags, einer ist `IsPrimary` |
-| `LeaseTerms` | Miethöhe ab `ValidFrom`: `ColdRentCents`, `OperatingAdvanceCents`, `HeatingAdvanceCents`, `OtherCents`, `Persons`. Eine Mietanpassung ist eine neue Zeile |
+| `LeaseTerms` | Miethöhe ab `ValidFrom`: `ColdRentCents`, `OperatingAdvanceCents`, `HeatingAdvanceCents`, `OtherCents`, `Persons`. Eine Mietanpassung ist eine neue Zeile, `DocumentID` das Dokument, aus dem sie stammt (leer = von Hand oder aus den Zahlungen) |
 
 ### Konten und Buchungen
 

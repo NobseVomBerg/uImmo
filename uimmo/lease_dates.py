@@ -16,7 +16,7 @@ that the dates are right as they are (:func:`confirm`), and is not asked again u
 import datetime
 from dataclasses import dataclass
 
-from . import files, leases, receipts, tenancies
+from . import leases, receipts, tenancies
 from .errors import ValidationError
 from .util import overlap, to_date
 
@@ -39,18 +39,6 @@ class Question:
 
 
 # ── the contract ─────────────────────────────────────────────────────────────
-
-def signed_on(doc) -> tuple:
-    """``(day, sure)`` of a tenancy agreement; ``(None, False)`` where nobody knows it. Sure is what was read above the
-    signatures or typed by the user. A date in the name of a file may as well be that of the scan, and the day of
-    the upload, which stands in where there is no other, says nothing."""
-    day = doc['DocumentDate']
-    if day and receipts.reading_of(doc).get('fields', {}).get('date', {}).get('value') == day:
-        return day, True
-    if not day or day == doc['UploadedAt'][:10]:
-        return None, False
-    return day, day != files.date_from_name(doc['OriginalName'])
-
 
 def _other_year(iso: str, years: int) -> str:
     day = to_date(iso)
@@ -78,7 +66,7 @@ def _contracts(db) -> dict:
     found = {}
     for doc in db.q("SELECT d.*, l.EntityID AS LeaseID FROM Documents d JOIN DocumentLinks l ON l.DocumentID = d.ID "
                     "WHERE l.EntityType = 'Lease' AND d.DocumentDate IS NOT NULL"):
-        day, sure = signed_on(doc) if receipts.is_contract(doc) else (None, False)
+        day, sure = receipts.day_of(doc) if receipts.is_contract(doc) else (None, False)
         if day:
             found.setdefault(doc['LeaseID'], []).append((day, sure))
     return {lease_id: min(days, key=lambda entry: (not entry[1], entry[0])) for lease_id, days in found.items()}

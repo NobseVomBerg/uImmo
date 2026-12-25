@@ -16,7 +16,8 @@ The steps, each in its own module:
 Reading never assigns anything for good. The document gets the status ``read``; it becomes
 ``confirmed`` when the user saves it. Two kinds of paper have more to read than a bill:
 ``statement`` takes the cost table from the statement of a property manager, and ``lease`` the
-terms from a tenancy agreement, which ``contract`` leads on to the lease itself.
+terms from a tenancy agreement, which ``contract`` leads on to the lease itself. And a paper to a
+tenant may name the rent to come: ``adjustment`` finds it.
 """
 import json
 
@@ -24,13 +25,13 @@ from .. import files
 from ..choices import BILL_TYPES, DOCUMENT_TYPES, PRICED_TYPES
 from ..errors import NotFound
 from ..util import fold, now, tokens
-from . import isolated, lease, model, rules, statement, text
+from . import adjustment, isolated, lease, model, rules, statement, text
 from .contract import (file_only, finish_lease, is_contract, lease_documents, lease_draft, lease_of, leases_of,
                        needs_lease)
 from .payments import (Payee, attach, booked_as, contracts_of, documents_for, matching_transactions, movements_for, pay_in_cash,
                        payment, payments_of, rents_of)
 
-__all__ = ['read_document', 'read_new', 'model_settings', 'reading_of', 'shown_reading', 'statement_of',
+__all__ = ['read_document', 'read_new', 'model_settings', 'reading_of', 'shown_reading', 'day_of', 'statement_of', 'adjustment_of',
            'is_contract', 'lease_of', 'lease_documents', 'lease_draft', 'leases_of', 'needs_lease', 'finish_lease',
            'file_only', 'Payee', 'attach', 'booked_as', 'contracts_of', 'documents_for', 'matching_transactions', 'movements_for', 'pay_in_cash',
            'payment', 'payments_of', 'rents_of']
@@ -78,6 +79,25 @@ def shown_reading(doc) -> dict:
                        if name not in _BILL_ONLY and (name not in of_lease or found.get('source') == 'model')},
             # an early version spoke of a "Beleg" in them
             'notes': [note for note in reading.get('notes', []) if note.replace('Belegs', 'Dokuments') not in rules.AMOUNT_NOTES]}
+
+
+def day_of(doc) -> tuple:
+    """``(day, sure)`` on which a paper was written; ``(None, False)`` where nobody knows it. Sure is what was read in it -
+    of a tenancy agreement what stands above the signatures - or typed by the user. A date in the name of a file may as
+    well be that of the scan, and the day of the upload, which stands in where there is no other, says nothing."""
+    day = doc['DocumentDate']
+    if day and reading_of(doc).get('fields', {}).get('date', {}).get('value') == day:
+        return day, True
+    if not day or day == doc['UploadedAt'][:10]:
+        return None, False
+    return day, day != files.date_from_name(doc['OriginalName'])
+
+
+def adjustment_of(db, doc):
+    """What a paper says about the rent to come (``adjustment.Adjustment``), None as long as it is not read. Like
+    ``statement_of`` it works on the text kept when the document was read."""
+    row = db.one('SELECT Text FROM DocumentTexts WHERE DocumentID = ?', (doc['ID'],))
+    return adjustment.read(row['Text'], doc['PeriodTo'], day_of(doc)[0]) if row else None
 
 
 def statement_of(db, doc):

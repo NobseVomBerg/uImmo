@@ -163,6 +163,28 @@ Dateinamen kann das des Scans sein: Dann fällt nur ein Unterschied von genau ei
 Tag des Uploads sagt nichts. Geändert wird nichts von selbst: Ein Knopf übernimmt das vorgeschlagene Datum, der andere
 sagt „stimmt so“; danach wird erst wieder gefragt, wenn sich eines der Daten ändert.
 
+### Neue Miethöhen (`rent_changes.py`)
+
+Eingetragen ist oft nur die Miete aus dem Vertrag, gezahlt wird längst eine andere. Zwei Dinge verraten eine Miethöhe, die
+fehlt: ein Dokument beim Mietvertrag, das sie nennt (`receipts/adjustment.py`), und die Zahlungen. Jeder Vorschlag ist eine
+ganze Miethöhe; was das Papier nicht nennt, kommt aus der davor.
+
+- **Was gemeint ist**, sagt, was passt: „Miete“ kann die Kaltmiete sein oder alles, „Vorauszahlung“ eine der beiden oder
+  ihre Summe. Verglichen werden die Miete davor, der bisherige Betrag laut Papier, seine Gesamtmiete und was seitdem kommt.
+  Passt mehreres gleich gut, ist nichts sicher. Steht die Miete im Vertrag in einer Summe, wird die alte Vorauszahlung aus
+  ihr herausgerechnet, wenn Papier oder Zahlungen sie verraten.
+- **Sicher** (angekreuzt) ist nur, was ein Papier mit Tag und Betrag nennt. Sicher ist es nicht, wenn seitdem etwas anderes
+  gezahlt wird, das Papier keinen der Mieter nennt oder zu mehreren Verträgen gehört, zwei Papiere sich widersprechen, für
+  den Tag schon etwas anderes eingetragen ist oder die Miete davor selbst fraglich ist.
+- **Zahlungen allein** sind nie sicher. Gefragt wird, wenn in mindestens drei Monaten derselbe höhere Betrag kam; ein oder
+  zwei Monate mit etwas anderem dazwischen stören nicht. Nicht gefragt wird, wenn danach wieder die alte Miete kommt, bei
+  Raten der Kaution im ersten Jahr und wenn mehr als das Anderthalbfache und noch 100 € kommt. Weniger als vereinbart ist
+  nie ein Grund.
+- **Beliebige Reihenfolge:** Wird erst das jüngere Papier übernommen und dann das ältere, steht in der jüngeren Miethöhe noch
+  ein alter Betrag, den ihr Papier nicht nennt. Auch das wird vorgeschlagen.
+- Übernommen wird, was gezeigt wurde: Hat sich etwas geändert, wird nichts eingetragen. Ein „nein“ merkt sich die App je
+  Vertrag (`Settings`, `rent_change_no:ID`).
+
 ### Lernen (`banking._learn`)
 
 Beim Buchen mit „Zuordnung merken“:
@@ -287,6 +309,18 @@ ein Mietvertrag noch auf seinen Vertrag wartet; `finish_lease` und `file_only` b
 (`web/pages_leases.agreed_forms`). Geändert wird nur dort (`leases.put_agreed`), eine zweite Fassung der Werte gibt es
 nicht. Der gespeicherte Text wird bei jedem Aufruf neu ausgewertet: Ein besserer Leser wirkt auch bei alten Dokumenten.
 
+### Die neue Miete in Abrechnung und Schreiben (`receipts/adjustment.py`)
+
+Gesucht werden der Tag, ab dem etwas gilt, der Betrag und wofür er ist: in Sätzen („erhöht sich ab dem 01.07.2024 auf …“),
+in Zeilen unter einer Überschrift („Neue Miete ab …“) und in Tabellen (bisher, neu, Differenz). Ein Betrag zählt nur, wenn das
+Papier ihn neu nennt oder sein Tag nach dem abgerechneten Zeitraum liegt. Was innerhalb des Zeitraums galt, ist Geschichte;
+Jahresbeträge, Nachzahlung, Guthaben, Raten, Kaution und Anteile sind keine Miete. Ein Tag ohne Jahr wird aus dem Datum des
+Papiers abgeleitet und gemeldet, ebenso mehrere Tage oder Beträge. Eine Tabellenzeile, in der bisher und Differenz nicht den
+neuen Betrag ergeben, bleibt weg.
+
+Gelesen werden Nebenkosten- und Heizkostenabrechnung, Schriftverkehr und „Sonstiges“, von den Mietverträgen nur ein
+Nachtrag. Abrechnungen, die die App selbst geschrieben hat, bleiben außen vor.
+
 ### Das Modell
 
 Übernommen aus uEinkommensteuer (`estlib/reading.py`), mit denselben drei Eigenschaften: nie blockierend (keine
@@ -354,6 +388,11 @@ findet es Vorschläge, die sicher aussehen und falsch sind – vor der ersten Bu
 Buchen eines nach dem anderen. `python -m tests.random_tenants 5000 20` prüft zwanzig Bestände und druckt jeden Fehlgriff;
 `tests/test_random_tenants.py` prüft immer dieselben. Was dabei auffiel, steht als eigener Test in
 `tests/test_rent_month.py`.
+
+`tests/random_papers.py` und `tests/random_rents.py` tun dasselbe für neue Miethöhen: Das erste würfelt Abrechnungen und
+Schreiben aus üblichen Sätzen und prüft, was gelesen wird, das zweite Mietverträge über mehrere Jahre mit einem Teil ihrer
+Papiere und Zahlungen. Kein angekreuzter Vorschlag darf falsch sein, und kommen alle Papiere einzeln und in beliebiger
+Reihenfolge, müssen am Ende alle Miethöhen stimmen.
 
 Die Demodaten sind sauberer als echte Auszüge. Die Zahlen zeigen, dass die Mechanik trägt, nicht, wie hoch die
 Quote im eigenen Bestand sein wird.
