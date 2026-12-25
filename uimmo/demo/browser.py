@@ -139,13 +139,17 @@ class Page(HTMLParser):
         self.flash, self.csrf = None, ''
         self._form = self._select = self._option = self._button = self._area = self._link = self._card = None
         self.url = ''
-        self._loose = []
+        self._loose, self._submitters = [], []
         if self.kind.startswith('text/html'):
             self.feed(self.text)
+            named = {form.id: form for form in reversed(self.forms) if form.id}
             for form_id, item in self._loose:
-                target = next((f for f in self.forms if f.id == form_id), None)
-                if target is not None:
-                    target.fields.append(item)
+                if form_id in named:
+                    named[form_id].fields.append(item)
+            for owner, button in self._submitters:      # in the order of the page: the first one of a form is what Enter presses
+                form = named.get(owner) if isinstance(owner, str) else owner
+                if form is not None:
+                    form.buttons.append(button)
 
     # ── parsing ─────────────────────────────────────────────────────────────
 
@@ -217,9 +221,8 @@ class Page(HTMLParser):
             if 'data-post' in attrs:
                 self.posters.append((label.strip(), attrs['data-post'], json.loads(attrs.get('data-fields') or '{}')))
             elif attrs.get('type', 'submit') == 'submit':
-                form = self._form if not attrs.get('form') else next((f for f in self.forms if f.id == attrs['form']), None)
-                if form is not None:
-                    form.buttons.append((label.strip(), attrs.get('name'), attrs.get('value', ''), attrs.get('formaction')))
+                self._submitters.append((attrs.get('form') or self._form, (label.strip(), attrs.get('name'), attrs.get('value', ''),
+                                                                           attrs.get('formaction'))))
 
     # ── looking things up ───────────────────────────────────────────────────
 

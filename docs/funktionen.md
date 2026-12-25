@@ -97,7 +97,8 @@ Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anred
 
 - **Miethöhe im Zeitverlauf:** Kaltmiete, Betriebskosten- und Heizkosten-Vorauszahlung, Sonstiges, Personen,
   jeweils „gültig ab“. Eine Mietanpassung ist ein neuer Eintrag; das Formular beginnt mit den bisherigen Beträgen.
-  ✏️ berichtigt einen vorhandenen, 📎 zeigt das Dokument, aus dem er stammt.
+  ✏️ berichtigt einen vorhandenen, 📎 zeigt das Dokument, aus dem er stammt. Die neue Vorauszahlung aus einer eigenen
+  Abrechnung kommt mit deren Abschluss von selbst dazu.
 - **Wurde die Miete angepasst?** Alte Nebenkostenabrechnungen und Schreiben einfach auf den Mietvertrag ziehen, auch
   mehrere auf einmal und in beliebiger Reihenfolge. Nennt eines davon eine neue Vorauszahlung oder Miete, steht sie hier
   mit Datum, Betrag, Fundstelle und dem, was die Zahlungen dazu sagen. Angekreuzt ist, was ein Dokument eindeutig sagt und
@@ -323,7 +324,15 @@ nimmt mit, was gerade eingetippt ist. Ist ein Betrag nicht lesbar, bleibt alles 
 dem des Objekts ab, steht das dabei, und „Schlüssel des Objekts übernehmen“ gleicht ihn an. „Abschließen und PDFs ablegen“ sperrt die Posten und legt je
 Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Fehlt die neue Anschrift eines ausgezogenen Mieters, steht das
 bei den Hinweisen; sein Name führt zum Kontakt. Dort steht auch ein Mietvertrag, der noch am ganzen Objekt statt an einer
-Einheit hängt. Rechenregeln: `nebenkosten.md`.
+Einheit hängt, und einer ohne Vorauszahlung, bei dem das Anschreiben deshalb alle Kosten verlangt. Rechenregeln:
+`nebenkosten.md`.
+
+**Neue Vorauszahlungen:** Im Entwurf steht unter dem Ergebnis, was die Kosten je Mieter im Monat ausmachen, daneben die
+bisherige und die neue Vorauszahlung. Angekreuzt ist, was sich deutlich unterscheidet und wogegen nichts spricht; Betrag und
+Beginn lassen sich ändern. „In die Anschreiben übernehmen“ setzt sie in die Anschreiben („Vorschau“ zeigt es), mit dem
+Abschließen stehen sie auch als Miethöhe in den Mietverträgen. „Wieder öffnen“ nimmt sie dort zurück, solange sie noch nicht
+gelten. Wie alles auf der Seite nimmt auch jeder andere Knopf mit, was hier geändert wurde. Ein unberührter Vorschlag bleibt
+ein Vorschlag, und nennen die Anschreiben dadurch etwas anderes, fragt das Abschließen noch einmal.
 
 **Aus der Hausgeldabrechnung** (bei einer WEG, oder sobald eine Hausgeldabrechnung zum Objekt abgelegt ist): die
 Abrechnungen der Hausverwaltung, die zu diesem Objekt und Jahr gehören. „Posten übernehmen“ zeigt die
@@ -352,7 +361,7 @@ des Papiers erscheinen im Anschreiben. Ein zweites Übernehmen ersetzt das erste
 
 ## Einstellungen `/settings`
 
-- **Allgemein** (für den Bestand, in dem man gerade arbeitet): Absender, Anschrift, IBAN für Nachzahlungen, Texte und Zahlungsziel der Abrechnung, Endpunkt und
+- **Allgemein** (für den Bestand, in dem man gerade arbeitet): Absender, Anschrift, IBAN für Nachzahlungen, Texte (auch der zur neuen Vorauszahlung) und Zahlungsziel der Abrechnung, Endpunkt und
   Name des Modells; eigenes Passwort ändern.
 - **Daten:** ganze Datenbank als SQL, einzelne Tabelle als CSV oder SQL (auf Wunsch nur für ein Objekt),
   Sicherung als ZIP (Datenbank und Dateien), Übersicht der Tabellen. Für Administratoren die SQL-Konsole: ohne

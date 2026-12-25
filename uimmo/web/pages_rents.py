@@ -205,12 +205,11 @@ def upload_text(db, lease_id: int, document_ids: list) -> list:
 # ── beside the paper ─────────────────────────────────────────────────────────
 
 def document_box(req: Request, doc):
-    """On the page of a paper that belongs to a lease: the rent it names, to be entered with the paper beside it. None for a
-    paper that has nothing to do with a rent."""
+    """On the page of a paper that belongs to a lease: the rent it names, to be entered with the paper beside it. Of a letter
+    the app wrote itself just the rent that came of it. None for a paper that has nothing to do with a rent."""
     db, back, write, parts = req.db, req.url() + '#rent', layout.need_write(req), []
-    if not rent_changes.is_read(db, doc):
-        return None
-    got, is_statement = receipts.adjustment_of(db, doc), rent_changes.is_statement(doc)
+    reads = rent_changes.is_read(db, doc)
+    got, is_statement = receipts.adjustment_of(db, doc) if reads else None, reads and rent_changes.is_statement(doc)
     linked = receipts.leases_of(db, doc['ID'])
     for lease_id in linked:
         lease, terms = leases.get(db, lease_id), leases.terms(db, lease_id)
@@ -219,6 +218,7 @@ def document_box(req: Request, doc):
         if entered:
             parts.append(tag('p', t('Eingetragen im Mietvertrag'), ' ', link, f": {t('ab')} {fmt_date(entered['ValidFrom'])} ",
                              tag('b', money.fmt(leases.total_of(entered)))))
+        if entered or not reads:
             continue
         ledger = suggest.plan(db, lease_id)[1]
         change = next((each for each in rent_changes.proposals(db, lease_id, ledger, with_refused=True) if f"d{doc['ID']}" in each.keys), None)

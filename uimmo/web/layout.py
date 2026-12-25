@@ -260,14 +260,15 @@ def row(cells: list, href: str = None, selected: bool = False, cls: str = '', pi
     return tag('tr', out, cls=classes or None, data_href=href, data_pick=pick)
 
 
-def tick(name: str, value, label: str, checked: bool = False) -> Safe:
-    """The box of a row that can be chosen. ``label``: what is chosen, for whoever does not see the row around it."""
-    return tag('input', type='checkbox', name=name, value=value, checked=checked, aria_label=label)
+def tick(name: str, value, label: str, checked: bool = False, **more) -> Safe:
+    """The box of a row that can be chosen. ``label``: what is chosen, for whoever does not see the row around it. ``more``:
+    further attributes, ``form`` where the list stands outside its form."""
+    return tag('input', type='checkbox', name=name, value=value, checked=checked, aria_label=label, **more)
 
 
-def tick_all() -> Safe:
+def tick_all(form: str = None) -> Safe:
     """The heading of a column of such boxes: ticks all rows of the list or none. It has no name, so it is not sent."""
-    return tag('input', type='checkbox', data_tick_all=True, title=t('Alle auswählen'), aria_label=t('Alle auswählen'))
+    return tag('input', type='checkbox', data_tick_all=True, title=t('Alle auswählen'), aria_label=t('Alle auswählen'), form=form)
 
 
 def icon_link(sign: str, href: str, title: str) -> Safe:

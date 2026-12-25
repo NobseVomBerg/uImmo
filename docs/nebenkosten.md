@@ -1,7 +1,7 @@
 # Nebenkostenabrechnung: Rechenregeln
 
 Code: `uimmo/billing/engine.py` (Rechnen, ohne Datenbank), `settlement.py` (Daten sammeln, Entwurf, Abschluss),
-`letter.py` (PDF). Die Abrechnung ist ein Rechenwerk und keine Rechtsberatung.
+`letter.py` (PDF), `advances.py` (die neue Vorauszahlung). Die Abrechnung ist ein Rechenwerk und keine Rechtsberatung.
 
 ## Begriffe
 
@@ -137,21 +137,66 @@ damit er sich prüfen lässt. Zwei Zähler nebeneinander (Küche und Bad) werden
   neue beginnt, ist die Miete dieses Tages einmal fällig, bei der neuen Wohnung. Bei den Kosten zählt er in beiden: So
   lange laufen die Verträge.
 
+**Keine vereinbart:** Steht für den Zeitraum keine Vorauszahlung im Mietvertrag, etwa weil die Miete dort als eine Summe
+eingetragen ist, verlangt das Anschreiben alle Kosten. Der Entwurf nennt diese Mieter (`settlement.without_advance`) und
+führt zum Mietvertrag. Ist die Miethöhe dort aufgeteilt, zieht er die Vorauszahlung ab, ohne dass neu gebucht werden muss.
+
 Saldo = Kostenanteil − Vorauszahlungen. Positiv ist eine Nachzahlung, negativ ein Guthaben.
+
+## Neue Vorauszahlung
+
+Eine Abrechnung sagt, was eine Wohnung im Monat kostet, und die Vorauszahlung soll dem folgen. Der Kasten „Neue
+Vorauszahlungen“ im Entwurf rechnet sie für jeden Mieter aus, der bleibt (`advances.advise`):
+
+- **Betrag:** der Kostenanteil im Monat, auf volle Euro gerundet, ohne Aufschlag. Wer nur einen Teil des Zeitraums da war,
+  wird hochgerechnet: Kostenanteil × Tage des Zeitraums ÷ eigene Tage ÷ Monate des Zeitraums.
+- **Zwei Vorauszahlungen:** Stehen Betriebs- und Heizkosten getrennt im Mietvertrag, folgt jede ihren eigenen Kosten.
+  Heizkosten sind die Kostenarten mit den Nummern 4, 5 und 6 nach § 2 BetrKV. Zusammen ergeben beide den gerundeten
+  Betrag für alles. Steht nur eine im Vertrag, deckt sie alle Kosten; steht keine darin, wird keine vorgeschlagen.
+- **Beginn:** der erste Monatserste, an dem auch das Zahlungsziel der Abrechnung vorbei ist. Wählbar sind die nächsten
+  zwölf Monate, nie ein vergangener.
+
+**Angekreuzt** ist, was mindestens 3 % und 2 € vom Bisherigen abweicht und wogegen nichts spricht. Sonst steht der Grund
+dabei, und der Nutzer entscheidet:
+
+| Bei einem Mieter | Bei der ganzen Abrechnung |
+|---|---|
+| mehr als das Anderthalbfache plus 20 € oder weniger als zwei Drittel der bisherigen Vorauszahlung | Es gibt schon eine Abrechnung über einen späteren Zeitraum |
+| hochgerechnet aus weniger als 183 Tagen | Der Zeitraum ist seit mehr als einem Jahr vorbei |
+| Das Mietverhältnis endet in den ersten drei Monaten danach | Der Zeitraum ist kürzer als ein Jahr |
+| Im Vertrag steht für später schon eine andere Vorauszahlung | |
+| Zu einer vereinbarten Vorauszahlung gibt es keine Kosten | |
+| „Wurde die Miete angepasst?“ ist im Mietvertrag noch offen | |
+
+Von selbst kommt nichts in ein Anschreiben:
+
+1. **„In die Anschreiben übernehmen“** merkt sich Tag und Auswahl. Ein vorgeschlagener Betrag folgt den Kosten, solange sie
+   sich noch ändern; ein selbst eingetragener bleibt. Wer hier etwas ändert und einen anderen Knopf der Seite drückt, hat
+   damit auch gewählt; ein unberührter Vorschlag bleibt einer.
+2. **Der Abschluss** schreibt die neue Vorauszahlung in das Anschreiben und trägt sie als Miethöhe in den Mietvertrag ein,
+   mit dem Anschreiben als Dokument. Beginnt am selben Tag schon eine Miethöhe, etwa eine Staffel, bekommt diese die neue
+   Vorauszahlung und behält ihr Papier. Spätere Miethöhen, in denen noch die bisherige steht, bekommen sie auch.
+3. **Wiederöffnen** nimmt sie aus dem Mietvertrag zurück, solange der Tag noch bevorsteht. Gilt sie schon, bleibt sie
+   stehen: Die Mieter zahlen sie ja. Was inzwischen von Hand geändert wurde, bleibt ebenfalls.
+
+Gerechnet wird mit den Kosten der Abrechnung. Was sich seitdem geändert hat (ein neuer Tarif, ein neuer Wirtschaftsplan),
+trägt der Nutzer ein. Ob und ab wann die Vorauszahlung angepasst werden darf, prüft die App nicht.
 
 ## Entwurf, Abschluss, Wiederöffnen
 
-- Im **Entwurf** wird bei jedem Aufruf neu gerechnet; nichts ist gespeichert außer den Posten.
+- Im **Entwurf** wird bei jedem Aufruf neu gerechnet; nichts ist gespeichert außer den Posten und der Auswahl der neuen
+  Vorauszahlungen.
 - Der **Abschluss** speichert das Ergebnis je Nutzungszeitraum, erzeugt für jeden Mietvertrag mit Kosten oder
-  Vorauszahlungen ein PDF, legt es als Dokument ab (verknüpft mit Einheit, Mietvertrag und Abrechnung) und
-  sperrt die Posten.
-- **Wiederöffnen** entfernt die PDFs und macht die Abrechnung wieder zum Entwurf.
+  Vorauszahlungen ein PDF, legt es als Dokument ab (verknüpft mit Einheit, Mietvertrag und Abrechnung), trägt die neuen
+  Vorauszahlungen in die Mietverträge ein und sperrt die Posten.
+- **Wiederöffnen** entfernt die PDFs und die neuen Vorauszahlungen und macht die Abrechnung wieder zum Entwurf.
 
 ## Das Anschreiben
 
 Absender, Empfänger, Objekt, Abrechnungs- und Nutzungszeitraum, Tabelle mit Kostenart, Gesamtkosten, Schlüssel,
-Gesamtbasis, eigenem Anteil und Betrag, dann Vorauszahlungen und Ergebnis, Zahlungsziel und Konto, die enthaltenen
-Arbeitskosten nach § 35a EStG. Einleitung, Schlusstext, Zahlungsziel und Konto stehen in den Einstellungen des Bestands.
+Gesamtbasis, eigenem Anteil und Betrag, dann Vorauszahlungen und Ergebnis, Zahlungsziel und Konto, die neue
+Vorauszahlung mit der ganzen Miete bisher und neu, die enthaltenen Arbeitskosten nach § 35a EStG. Einleitung, Schlusstext,
+Satz zur neuen Vorauszahlung, Zahlungsziel und Konto stehen in den Einstellungen des Bestands.
 
 Der Brief geht an die eigene Anschrift des Mieters, sonst an die abgerechnete Einheit, solange er sie mietet, danach an die
 Wohnung, in die er im Bestand gezogen ist (`addresses.for_letter`). Ist nach dem Mietende keine neue Anschrift bekannt,

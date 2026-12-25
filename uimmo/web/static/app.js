@@ -19,6 +19,7 @@
                                     values, or one of the boxes with this name and value is ticked
      data-pick="cents"              on a table row with a box to tick: a click on the row ticks it; the element
                                     with data-picked in the same form says how many are ticked and their sum
+     data-ticks="id"                on a field: typing into it ticks the box with this ID
      data-recent="name"             on a search field: offer the last searches, kept in the browser under this name
      #flash                         message of the last action, shown once
 
@@ -200,12 +201,18 @@
     if (!form) return;
     if (e.target.hasAttribute('data-autosubmit')) { sendForm(form); return; }
     if (e.target.hasAttribute('data-tick-all')) {
-      form.querySelectorAll('tr[data-pick] input[type="checkbox"]').forEach(function (box) { box.checked = e.target.checked; });
+      e.target.closest('table').querySelectorAll('tr[data-pick] input[type="checkbox"]').forEach(function (box) { box.checked = e.target.checked; });
       showPicked(form);
       return;
     }
     if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') showRowsFor(form);
     if (e.target.closest('tr[data-pick]')) showPicked(form);
+  });
+
+  /* Who types an amount for a row that is not ticked wants it: its box is ticked, and can be unticked again. */
+  document.addEventListener('input', function (e) {
+    var box = e.target.hasAttribute('data-ticks') && document.getElementById(e.target.getAttribute('data-ticks'));
+    if (box && !box.checked) { box.checked = true; showPicked(box.form); }
   });
 
   /* ── the last searches ──────────────────────────────────────────────── */

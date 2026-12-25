@@ -18,7 +18,7 @@ import pytest
 
 from tests.test_web_pages import markup_problems
 from tests.web_client import Client
-from uimmo import config, files, receipts, system
+from uimmo import config, files, money, receipts, system
 from uimmo.billing import settlement
 from uimmo.db import open_client
 from uimmo.demo import walk, walk_papers as world
@@ -221,6 +221,29 @@ def test_each_tenant_of_the_house_got_a_letter_with_his_figures(done, db, comput
     assert 'Demir' in content and 'Guthaben' in content
     assert 'Gebäudereinigung' not in content and 'Grundsteuer' in content
     assert stored['BalanceCents'] == flat['cost_cents'] - 12 * world.LEASES['eg']['advance'] < 0
+
+
+def test_the_new_advance_is_a_twelfth_of_what_the_letter_says(done, db):
+    """In whole euros, for everybody who still lives there, and just as it stands in the letter. Who came in August pays what
+    the flat costs in a year, not in five months."""
+    entered = 0
+    results = db.q('SELECT r.*, s.NewAdvanceFrom FROM SettlementResults r JOIN Settlements s ON s.ID = r.SettlementID WHERE r.DocumentID IS NOT NULL')
+    for result in map(dict, results):
+        rents = db.q('SELECT * FROM LeaseTerms WHERE LeaseID = ? ORDER BY ValidFrom', (result['LeaseID'],))
+        if result['OccupiedTo'] < walk.PERIOD[1]:
+            assert len(rents) == 1, 'who has moved out gets no new advance'
+            continue
+        agreed, euros = rents[0], int(Fraction(result['CostCents'] * 365, result['Days'] * 1200) + Fraction(1, 2))
+        advances = [sum(rent[name] for name in ('OperatingAdvanceCents', 'HeatingAdvanceCents')) for rent in rents]
+        if euros * 100 == advances[0]:
+            assert len(rents) == 1
+            continue
+        assert advances[1:] == [euros * 100] and rents[1]['ColdRentCents'] == agreed['ColdRentCents'], (result, advances)
+        assert (rents[1]['ValidFrom'], rents[1]['DocumentID']) == (result['NewAdvanceFrom'], result['DocumentID'])
+        content, _, _ = text.extract(files.path_of(db, 'Documents', db.get('Documents', result['DocumentID'])).read_bytes(), 'application/pdf')
+        assert f'monatlich {money.fmt(agreed["ColdRentCents"] + euros * 100)}' in ' '.join(content.split())
+        entered += 1
+    assert entered == done.walk.stats['advances'] >= 7
 
 
 # ── the flats in the condominiums ────────────────────────────────────────────

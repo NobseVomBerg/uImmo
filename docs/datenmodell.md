@@ -35,6 +35,7 @@ Pictures  ──< PictureLinks  (Property | Contact | Lease)
 BankAccounts ──< BankAccountLinks (Property | Contact)
 
 Settlements ─┬─< SettlementItems >── CostTypes
+             ├─< SettlementAdvances >── Leases
              └─< SettlementResults >── Leases, Documents
 ```
 
@@ -48,7 +49,7 @@ Settlements ─┬─< SettlementItems >── CostTypes
 | `Ownerships` | Eigentümer eines Objekts oder einer Einheit mit Bruchteil (`ShareNumerator`/`ShareDenominator`), `FromDate` (Kauf) und `ToDate` (Verkauf) |
 | `Leases` | Mietvertrag über eine Einheit: `StartDate`, `EndDate`, `DepositCents`, `Reference` (Kennung für die Zuordnung), `PaymentDay`, `IsOwnUse` (der Eigentümer nutzt die Einheit selbst) und dazu `OwnUseKind` (`private` oder `business`, seine eigene Firma). Je Einheit überschneiden sich Verträge nicht. Zieht jemand im Haus um, ist das ein zweiter Vertrag; dass er auf den ersten folgt, wird aus Mietern und Daten erkannt und nicht gespeichert (`tenancies.moves`) |
 | `LeaseTenants` | Mieter eines Vertrags, einer ist `IsPrimary` |
-| `LeaseTerms` | Miethöhe ab `ValidFrom`: `ColdRentCents`, `OperatingAdvanceCents`, `HeatingAdvanceCents`, `OtherCents`, `Persons`. Eine Mietanpassung ist eine neue Zeile, `DocumentID` das Dokument, aus dem sie stammt (leer = von Hand oder aus den Zahlungen) |
+| `LeaseTerms` | Miethöhe ab `ValidFrom`: `ColdRentCents`, `OperatingAdvanceCents`, `HeatingAdvanceCents`, `OtherCents`, `Persons`. Eine Mietanpassung ist eine neue Zeile, `DocumentID` das Dokument, aus dem sie stammt, auch das Anschreiben einer eigenen Abrechnung (leer = von Hand oder aus den Zahlungen) |
 
 ### Konten und Buchungen
 
@@ -81,7 +82,8 @@ Ein Bild oder Dokument am Objekt gilt ohne weitere Verknüpfung auch für dessen
 | Tabelle | Zweck und wichtige Spalten |
 |---|---|
 | `Meters`, `MeterReadings` | Zähler je Einheit mit `MeterType` (Kaltwasser, Warmwasser, Wärme, Strom, Gas) und ihre Stände |
-| `Settlements` | Abrechnung für ein ganzes Objekt und einen Zeitraum: `Status` (`draft`, `final`), `AdvanceMode` (`paid` = gebuchte, `agreed` = vereinbarte Vorauszahlungen), `Snapshot` (Stand beim Abschluss) |
+| `Settlements` | Abrechnung für ein ganzes Objekt und einen Zeitraum: `Status` (`draft`, `final`), `AdvanceMode` (`paid` = gebuchte, `agreed` = vereinbarte Vorauszahlungen), `NewAdvanceFrom` (ab wann die neuen Vorauszahlungen gelten; leer = noch nicht entschieden), `Snapshot` (Stand beim Abschluss, auch welche Miethöhen dabei entstanden sind) |
+| `SettlementAdvances` | Mietverträge, deren Anschreiben eine neue Vorauszahlung nennt: `OperatingAdvanceCents`, `HeatingAdvanceCents`; leer = wie vorgeschlagen, der Betrag folgt den Kosten |
 | `SettlementItems` | Posten: Kostenart, `BookedCents` (aus den Buchungen), `AmountCents` (angesetzt), `IsManual` (von Hand geändert), Schlüssel, `UnitID` bei Direktzuordnung, `LaborCents`, `IsIncluded`. Aus einer Hausgeldabrechnung übernommen: `DocumentID` (das Papier), `SourceTotalCents` (Kosten des Hauses), `SourceKey` (Schlüssel, wie ihn das Papier nennt) |
 | `PropertyCostExclusions` | Einheit und Kostenart: Die Einheit nimmt an dieser Kostenart nicht teil |
 | `SettlementResults` | Ergebnis je Nutzungszeitraum nach dem Abschluss: Einheit, Mietvertrag (leer = Leerstand), Tage, Kosten, Vorauszahlungen, Saldo, das abgelegte PDF |

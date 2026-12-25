@@ -238,7 +238,7 @@ def tenant(browser, stock) -> int:
     """Entered with the lease of the flat, as "neuer Kontakt …"."""
     form = browser.get(browser.get(f'/properties?id={stock.flat}').link('Neuer Mietvertrag')).form('/leases/save')
     page = browser.submit(form, {'Tenant1': 'new', 'Tenant1Salutation': 'Frau', 'Tenant1FirstName': 'Thea', 'Tenant1LastName': 'Probst',
-                                 'StartDate': '2024-02-01', 'ColdRentCents': '500,00'})
+                                 'StartDate': '2024-02-01', 'ColdRentCents': '500,00', 'OperatingAdvanceCents': '90,00'})
     assert page.status == 200
     return value(stock.client, 'SELECT ID FROM Contacts')
 

@@ -1,18 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 unsix IT Engineering
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
-"""Page *Abrechnungen*: operating cost statements from draft to the PDF per tenant."""
+"""Page *Abrechnungen*: operating cost statements from draft to the PDF per tenant. What they make of the advances has a box of
+its own (``pages_advances``)."""
 import datetime
 
 from .. import contacts, leases, money, properties, receipts
-from ..billing import letter, settlement
+from ..billing import advances, letter, settlement
 from ..choices import ADVANCE_MODES, SETTLEMENT_STATUS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
 from ..util import add_months, fmt_date, to_date
-from . import blocks, forms, layout
+from . import blocks, forms, layout, pages_advances
 from .html import Safe, join, tag
 from .http import Request, download, redirect, route
+
+
+def _today() -> str:
+    return datetime.date.today().isoformat()
 
 
 def _new_fields(db) -> list:
@@ -71,9 +76,9 @@ def _results(req: Request, computed: dict, stored: dict) -> Safe:
                 pdf = tag('a', '📄 PDF', href=f'/file/document?id={document_id}', target='_blank')
             else:
                 pdf = tag('a', t('Vorschau'), href=f"/settlements/pdf?id={current['ID']}&slot={slot.key}", target='_blank')
-            balance = tag('span', money.fmt(abs(row['balance_cents'])) + ' '
-                          + (t('Nachzahlung') if row['balance_cents'] > 0 else t('Guthaben') if row['balance_cents'] < 0 else ''),
-                          cls='errorColor' if row['balance_cents'] > 0 else 'successColor')
+            meant = t('Nachzahlung') if row['balance_cents'] > 0 else t('Guthaben') if row['balance_cents'] < 0 else None
+            balance = [tag('span', money.fmt(abs(row['balance_cents'])), cls='errorColor' if row['balance_cents'] > 0 else 'successColor'), ' ',
+                       tag('span', meant, cls='quote') if meant else None]
         else:
             pdf, balance = '', tag('span', t('trägt der Eigentümer'), cls='muted')
         lines.append(layout.row([row['unit']['Abbreviation'], row['tenants'],
@@ -89,8 +94,7 @@ def _results(req: Request, computed: dict, stored: dict) -> Safe:
             (letter.basis_text(line['share'].key, line['share'].total_basis), 'num'),
             (letter.basis_text(line['share'].key, line['share'].own_basis), 'num'),
             (money.fmt(line['share'].cents), 'num')]) for line in row['lines']]
-        months = max(1, round(slot.days / 30.4))
-        note = layout.hint(f"{t('Rechnerisch je Monat')}: {money.fmt(round(row['cost_cents'] / months))}") \
+        note = layout.hint(f"{t('Rechnerisch je Monat')}: {money.fmt(advances.per_month(computed, row))}") \
             if row['lease'] and not row['own_use'] else None
         details.append(tag('details', tag('summary', f"{row['unit']['Abbreviation']} · {row['tenants']} · "
                                                        f"{money.fmt(row['cost_cents'])}"),
@@ -103,7 +107,7 @@ def _results(req: Request, computed: dict, stored: dict) -> Safe:
                              if computed['own_use_cents'] else '')
                           + f"{t('Leerstand (Eigentümer)')}: {money.fmt(computed['vacancy_cents'])}")
     return layout.box(layout.table(['Einheit', 'Nutzer', 'Zeitraum', ('Tage', 'num'), ('Kostenanteil', 'num'),
-                                    ('Vorauszahlung', 'num'), ('Ergebnis', 'num'), ''], lines), summary, details,
+                                    ('Vorauszahlung', 'num'), ('Ergebnis', 'num'), ''], lines, cls='listTable splitTable'), summary, details,
                       title='Ergebnis je Nutzer')
 
 
@@ -343,30 +347,45 @@ def _unit_note(lease: dict) -> Safe:
                tag('a', t('Einheit zuordnen'), href=f"/properties?id={lease['PropertyID']}#without-unit"), cls='warnColor')
 
 
-def _head_box(req: Request, computed: dict, typed: bool = False) -> Safe:
+def _advance_note(rows: list):
+    """Letters that ask for all of the costs, and how to put that right (``settlement.without_advance``). The names lead to the
+    leases."""
+    if not rows:
+        return None
+    names = [tag('a', f"{row['unit']['Abbreviation']} · {row['tenants']}", href=f"/leases?id={row['lease']['ID']}#terms") for row in rows]
+    said = t('Im Mietvertrag steht für diesen Zeitraum keine Vorauszahlung, das Anschreiben verlangt alle Kosten.') if len(rows) == 1 else \
+        t('In den Mietverträgen steht für diesen Zeitraum keine Vorauszahlung, die Anschreiben verlangen alle Kosten.')
+    return tag('p', join(names, ', '), f": {said} {t('Steckt sie in der Miete, bitte dort die Miethöhe aufteilen.')}", cls='warnColor')
+
+
+def _head_box(req: Request, computed: dict, advice, typed: bool = False) -> Safe:
+    """``advice``: of ``advances.advise`` for a draft."""
     current = computed['settlement']
     back = f"/settlements?id={current['ID']}"
     writable = layout.need_write(req)
-    buttons = []
+    buttons, stands = [], pages_advances.state(computed, advice, _today()) if advice else ('', '')
     if writable and current['Status'] == 'draft':
+        question = t('Die Abrechnung abschließen? Für jeden Mietvertrag wird ein PDF erzeugt und als Dokument abgelegt. Die Posten sind '
+                     'danach gesperrt.')
         buttons = [layout.button('Speichern'),
                    layout.button('Abschließen und PDFs ablegen', formaction='/settlements/finalize',
-                                 data_confirm=t('Die Abrechnung abschließen? Für jeden Mietvertrag wird ein PDF erzeugt '
-                                                'und als Dokument abgelegt. Die Posten sind danach gesperrt.')),
+                                 data_confirm='\n\n'.join(filter(None, (question, stands[0])))),
                    layout.post_button('Löschen', '/settlements/delete', {'id': current['ID']}, 'red',
                                       t('Diese Abrechnung löschen?'), small=False)]
     elif writable:
+        question = t('Die Abrechnung wieder öffnen? Die abgelegten PDFs werden entfernt und beim nächsten Abschließen neu erzeugt.')
         buttons = [layout.post_button('Wieder öffnen', '/settlements/reopen', {'id': current['ID'], 'back': back}, 'orange',
-                                      t('Die Abrechnung wieder öffnen? Die abgelegten PDFs werden entfernt und beim '
-                                        'nächsten Abschließen neu erzeugt.'), small=False)]
+                                      '\n\n'.join(filter(None, (question, pages_advances.before_opening(current, _today())))), small=False)]
     deadline = to_date(add_months(current['PeriodTo'], 13)) - datetime.timedelta(days=1)
-    late = datetime.date.today() > deadline and current['Status'] == 'draft'
+    late = to_date(_today()) > deadline and current['Status'] == 'draft'
     rule = t('Hinweis: Eine Betriebskostenabrechnung muss dem Mieter in der Regel innerhalb von zwölf Monaten '
              'nach Ende des Abrechnungszeitraums zugehen, hier bis zum')
     notes = [tag('p', f"{rule} {deadline.strftime('%d.%m.%Y')}.", cls='warnColor' if late else 'hint')]
     notes += map(_unit_note, computed['without_unit'])
     notes += [tag('p', warning, cls='warnColor') for warning in computed['warnings']]
     notes += [_address_note(row, recipient) for row, recipient in settlement.undeliverable(req.db, computed)]
+    notes += [_advance_note(settlement.without_advance(req.db, computed))] if current['Status'] == 'draft' else []
+    notes += [pages_advances.pointer(*stands)] if buttons else []
     if current['Status'] == 'draft':
         head = {field.name: _shown(req, typed, field.name, current[field.name]) for field in HEAD_FIELDS}
         form = tag('form', forms.hidden(id=current['ID']), tag('div', buttons, cls='rowWithObjects'),
@@ -381,7 +400,7 @@ def _head_box(req: Request, computed: dict, typed: bool = False) -> Safe:
 
 
 def _new_box(req: Request, values=None, errors=None) -> Safe:
-    year = datetime.date.today().year - 1
+    year = to_date(_today()).year - 1
     period = req.period()
     if period:
         year = int(period[0][:4])
@@ -398,7 +417,7 @@ def _new_box(req: Request, values=None, errors=None) -> Safe:
 
 def _page(req: Request, selected=None, values=None, errors=None, status: int = 200, typed: bool = False):
     """``typed``: the form of a draft was refused; its fields show what was typed."""
-    db = req.db
+    db, today = req.db, _today()
     menu2 = join([layout.property_select(req), tag('span', cls='spacer'),
                   layout.link_button('Neue Abrechnung', '/settlements?new=1', small=True)])
     left = [_list(req, selected)]
@@ -408,8 +427,10 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
         for result in settlement.results(db, selected):
             if result['LeaseID'] and result['DocumentID']:
                 stored[f"L{result['LeaseID']}"] = result['DocumentID']
-        left.append(_results(req, computed, stored))
-        right = [_head_box(req, computed, typed), _statements_box(req, computed), _crossing_box(req, computed),
+        advice = advances.advise(db, computed, today) if computed['settlement']['Status'] == 'draft' else None
+        left += [_results(req, computed, stored), pages_advances.draft_box(req, computed, advice, today, STATEMENT, typed) if advice else
+                 pages_advances.final_box(req, computed['settlement'])]
+        right = [_head_box(req, computed, advice, typed), _statements_box(req, computed), _crossing_box(req, computed),
                  _items_box(req, computed, typed)]
     else:
         right = [_new_box(req, values, errors)]
@@ -481,12 +502,19 @@ def _store(req: Request, settlement_id: int) -> None:
             raise ValidationError(f'{called}: {error.message}') from None
 
 
+def _store_advances(req: Request, settlement_id: int) -> str:
+    """Store what the letters are to say about the advance, once everything the costs depend on is. Returns it as a sentence."""
+    db = req.db
+    day, wanted = pages_advances.read_form(req)
+    return pages_advances.stored(advances.choose(db, settlement.compute(db, settlement_id), day, wanted, _today()), day)
+
+
 @route('POST', '/settlements/update')
 def update(req: Request):
     """Everything on the page of a draft is saved at once, whichever of its buttons was pressed. ``do`` and ``remove`` say
     what the button is for besides."""
     db, settlement_id, wish, remove = req.db, req.f_id(), req.f('do'), req.f_id('remove')
-    said = 'Gespeichert.'
+    said, letters = 'Gespeichert.', ''
     try:
         with db.tx():
             _store(req, settlement_id)
@@ -499,39 +527,50 @@ def update(req: Request):
             elif wish == 'keys':
                 settlement.take_keys(db, settlement_id)
                 said = 'Gespeichert. Verteilt wird jetzt, wie es am Objekt eingestellt ist.'
+            if wish == 'advances' or pages_advances.is_changed(req):
+                letters = _store_advances(req, settlement_id)
     except ValidationError as error:
         req.flash(error.message, 'error')
         return _page(req, settlement_id, status=400, typed=True)
-    req.flash(t(said))
-    return redirect(f'/settlements?id={settlement_id}' + ('#items' if remove or wish or req.f('newAmountCents') else ''))
+    req.flash(f'{t(said)} {letters}'.strip())
+    return redirect(f'/settlements?id={settlement_id}' + (
+        '#advances' if wish == 'advances' else '#items' if remove or wish or req.f('newAmountCents') else ''))
 
 
 @route('POST', '/settlements/finalize')
 def finalize(req: Request):
-    """Finish the statement as it stands on the page, with what was typed and not saved."""
-    settlement_id = req.f_id()
+    """Finish the statement as it stands on the page, with what was typed and not saved. The question before it says what the letters
+    name as a new advance: if that is not true any more with what was typed, it has to be asked once more."""
+    db, settlement_id = req.db, req.f_id()
     try:
-        with req.db.tx():
+        with db.tx():
+            asked = advances.letters(settlement.compute(db, settlement_id)) if pages_advances.is_changed(req) else None
             _store(req, settlement_id)
-            computed = settlement.finalize(req.db, settlement_id)
+            letters = _store_advances(req, settlement_id) if asked else ''
+            if asked and advances.letters(settlement.compute(db, settlement_id)) != asked:
+                req.flash(f"{t('Gespeichert, aber noch nicht abgeschlossen.')} {letters} {t('Bitte ansehen und noch einmal abschließen.')}", 'warn')
+                return redirect(f'/settlements?id={settlement_id}#advances')
+            computed = settlement.finalize(db, settlement_id, _today())
     except ValidationError as error:
         req.flash(error.message, 'error')
         return _page(req, settlement_id, status=400, typed=True)
-    count = sum(map(settlement.has_letter, computed['rows']))
-    req.flash(f"{t('Abgeschlossen')}: {count} {t('Abrechnungen als PDF abgelegt')}.")
+    count, new = sum(map(settlement.has_letter, computed['rows'])), advances.letters(computed)[0]
+    req.flash(f"{t('Abgeschlossen')}: {count} {t('Abrechnungen als PDF abgelegt')}."
+              + ('' if not new else ' ' + t('Eine neue Vorauszahlung ist im Mietvertrag eingetragen.') if new == 1 else
+                 ' ' + t('{count} neue Vorauszahlungen sind in den Mietverträgen eingetragen.').format(count=new)))
     return redirect(f'/settlements?id={settlement_id}')
 
 
 @route('POST', '/settlements/reopen')
 def reopen(req: Request):
-    settlement.reopen(req.db, req.f_id())
-    req.flash(t('Die Abrechnung ist wieder ein Entwurf.'))
+    done = settlement.reopen(req.db, req.f_id(), _today())
+    req.flash(' '.join(filter(None, (t('Die Abrechnung ist wieder ein Entwurf.'), pages_advances.taken_back(done)))))
     return redirect(req.back('/settlements'))
 
 
 @route('POST', '/settlements/delete')
 def delete(req: Request):
-    settlement.delete(req.db, req.f_id())
+    settlement.delete(req.db, req.f_id(), _today())
     req.flash(t('Gelöscht.'))
     return redirect('/settlements')
 
@@ -543,5 +582,5 @@ def pdf(req: Request):
     row = next((r for r in computed['rows'] if r['slot'].key == req.q('slot') and r['lease']), None)
     if row is None:
         raise NotFound('slot')
-    data = letter.build(req.db, computed, row, datetime.date.today().isoformat())
+    data = letter.build(req.db, computed, row, _today())
     return download(data, 'application/pdf', f"Vorschau {row['unit']['Abbreviation']}.pdf", inline=True)

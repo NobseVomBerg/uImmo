@@ -605,6 +605,11 @@ def _may_name_a_rent(doc, text: str) -> bool:
     return bool(_types(doc) & PAPERS) or 'lease' in _types(doc) and bool(_AMENDS.search(fold((text or '')[:1000])))
 
 
+def is_our_letter(db, document_id) -> bool:
+    """Whether a document is a statement the app wrote itself."""
+    return db.one("SELECT 1 FROM DocumentLinks WHERE DocumentID = ? AND EntityType = 'Settlement'", (document_id,)) is not None
+
+
 def is_read(db, doc) -> bool:
     """Whether a document is a paper that may name a new rent."""
     row = db.one(f'SELECT x.Text FROM Documents d LEFT JOIN DocumentTexts x ON x.DocumentID = d.ID WHERE d.ID = ? AND {_NOT_OUR_OWN}', (doc['ID'],))
@@ -682,6 +687,12 @@ def _worked_out(lease, levels: list, ledger, papers: list, refused, entered: dic
     return sorted(rents.found, key=lambda each: each.day or '9999')
 
 
+def _says(db, rent: dict):
+    """What the paper of a rent of the lease says. A letter of our own names the whole of it."""
+    return Adjustment(total=total_of(rent)) if is_our_letter(db, rent['DocumentID']) else \
+        receipts.adjustment_of(db, db.get('Documents', rent['DocumentID']))
+
+
 def proposals(db, lease_id, ledger, with_refused: bool = False) -> list:
     """The rents of a lease that are to be entered, by their day. ``ledger``: the accounts as :func:`uimmo.suggest.plan` leaves
     them, so payments count that nobody has booked yet. ``with_refused``: those as well the user has said no to."""
@@ -689,7 +700,7 @@ def proposals(db, lease_id, ledger, with_refused: bool = False) -> list:
     if lease['IsOwnUse'] or not levels:
         return []
     refused = set() if with_refused else _refused(db, lease_id)
-    entered = {row['ID']: receipts.adjustment_of(db, db.get('Documents', row['DocumentID'])) for row in levels if row['DocumentID']}
+    entered = {row['ID']: _says(db, row) for row in levels if row['DocumentID']}
     return _worked_out(lease, levels, ledger, [paper for paper in _papers(db, lease_id) if paper.key not in refused], refused, entered)
 
 

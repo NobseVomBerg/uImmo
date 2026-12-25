@@ -42,7 +42,7 @@ class Walk(Steps):
         self.stats = {'forms': 0, 'fields_right': 0, 'fields_empty': 0, 'fields_wrong': 0, 'papers': 0,
                       'booked_safe': 0, 'booked_offer': 0, 'booked_by_hand': 0, 'safe_wrong': 0, 'movements': 0,
                       'split_by_hand': 0, 'contracts': 0, 'contract_right': 0, 'contract_empty': 0, 'contract_wrong': 0,
-                      'statement_lines': 0, 'letters': 0}
+                      'statement_lines': 0, 'letters': 0, 'advances': 0}
 
     # ── the steps ───────────────────────────────────────────────────────────
 
@@ -391,7 +391,11 @@ class Walk(Steps):
         self.ids['settlement'][key] = self.id_in(page)
         return self.ids['settlement'][key]
 
-    def _finish(self, settlement: int) -> None:
+    def _finish(self, key: str) -> None:
+        """Take the new advances into the letters as they are proposed and finish the statement."""
+        said = re.search(r'(\d+) Anschreiben', self.new_advances(key).flash[0])
+        self.stats['advances'] += int(said.group(1)) if said else 0
+        settlement = self.ids['settlement'][key]
         page = self.open(f'/settlements?id={settlement}')
         done = self.b.submit(page.form('/settlements/update'), button='Abschließen und PDFs ablegen')
         self.stats['forms'] += 1
@@ -400,7 +404,8 @@ class Walk(Steps):
         self.stats['letters'] += int(re.search(r'(\d+)', done.flash[0]).group(1))
 
     def settle_house(self) -> None:
-        self._finish(self._new_settlement('Ahorn7'))
+        self._new_settlement('Ahorn7')
+        self._finish('Ahorn7')
         self.log('Abrechnung des Hauses abgeschlossen')
 
     def settle_condominiums(self) -> None:
@@ -417,7 +422,7 @@ class Walk(Steps):
                     raise WalkError(f'Beim Übernehmen ist {unit} nicht vorgewählt.')
                 taken = self.send(form)                     # exactly what the page offers
                 self.stats['statement_lines'] += int(re.search(r'(\d+)', taken.flash[0]).group(1))
-            self._finish(settlement)
+            self._finish(weg_key)
         self.log(f"WEG-Abrechnungen: {self.stats['statement_lines']} Posten aus Hausgeldabrechnungen übernommen")
 
 
@@ -435,7 +440,8 @@ def report(walk: Walk) -> str:
         f"Buchungen: {s['movements']} Bewegungen, {s['booked_safe']} mit sicherem Vorschlag, {s['booked_offer']} nach "
         f"Vorschlag bestätigt, {s['booked_by_hand']} von Hand (davon {s['split_by_hand']} ein sicherer Vorschlag, "
         f"nur feiner aufgeteilt); {s['safe_wrong']} sichere Vorschläge waren falsch.",
-        f"Abrechnungen: {s['statement_lines']} Posten aus Hausgeldabrechnungen übernommen, {s['letters']} Anschreiben.",
+        f"Abrechnungen: {s['statement_lines']} Posten aus Hausgeldabrechnungen übernommen, {s['letters']} Anschreiben, "
+        f"{s['advances']} mit neuer Vorauszahlung.",
     ]
     return '\n'.join(lines + [f'  - {finding}' for finding in walk.findings])
 

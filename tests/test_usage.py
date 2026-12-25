@@ -14,14 +14,13 @@ import sqlite3
 
 import pytest
 
-from tests.test_document_groups import without_uses
+from tests.test_document_groups import schema_without_new_advances, without_uses
 from tests.web_client import clean_state, flash, reader, rows, site, value, writer  # noqa: F401
 from uimmo import banking, contacts, leases, money, properties, receipts, usage
 from uimmo.billing import settlement
-from uimmo.db import Database, open_client, schema
+from uimmo.db import Database, open_client
 from uimmo.errors import ValidationError
 from uimmo.receipts import rules
-from uimmo.version import SCHEMA_VERSION
 
 YEAR = ('2025-01-01', '2025-12-31')
 HOUSE = {'OwnershipType': 'Sole', 'ObjectType': 'Building', 'Abbreviation': 'Erle8', 'LandArea': 500.0, 'LivingArea': 320.0,
@@ -270,10 +269,10 @@ def test_the_tax_of_a_bill_goes_into_its_booking(db, house):
 
 def test_who_lived_in_his_own_flat_still_does(tmp_path):
     con = sqlite3.connect(tmp_path / 'old.db')
-    con.executescript(without_uses(schema.SCHEMA))
+    con.executescript(without_uses(schema_without_new_advances()))
     con.execute("INSERT INTO Properties (ID, OwnershipType, Abbreviation, CreatedAt) VALUES (1, 'Sole', 'Alt', '2025-01-01')")
     con.execute("INSERT INTO Leases (ID, PropertyID, StartDate, CreatedAt, IsOwnUse) VALUES (1, 1, '2020-01-01', '2025-01-01', 1)")
-    con.execute(f'PRAGMA user_version = {SCHEMA_VERSION - 1}')
+    con.execute('PRAGMA user_version = 6')
     con.commit()
     con.close()
     with contextlib.closing(Database(tmp_path / 'old.db')) as database:

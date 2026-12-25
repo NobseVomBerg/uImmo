@@ -19,6 +19,8 @@ A statement (``Settlements``) belongs to one whole object and one period of at m
   property manager. ``add_statement_items`` takes its positions as direct costs of the flat.
 * ``finalize`` freezes the statement: the results are stored, a PDF per lease is written and
   filed as a document, and the items can no longer be edited until the statement is reopened.
+* The advance that follows from the result - proposed, in the letter, in the lease - is worked
+  out in :mod:`uimmo.billing.advances`.
 """
 import datetime
 import json
@@ -27,8 +29,8 @@ from decimal import Decimal
 from .. import files, leases, meters, money, properties
 from ..choices import ALLOCATION_KEYS, METER_TYPES
 from ..errors import NotFound, ValidationError
-from ..util import days_inclusive, now, overlap, to_date
-from . import engine
+from ..util import days_inclusive, fmt_date, now, overlap, to_date
+from . import advances, engine
 
 MAX_DAYS = 366
 
@@ -89,9 +91,10 @@ def update(db, settlement_id, title: str, advance_mode: str, notes: str) -> None
                                                  'AdvanceMode': advance_mode, 'Notes': notes[:2000]})
 
 
-def delete(db, settlement_id) -> None:
+def delete(db, settlement_id, today: str = None) -> None:
     settlement = get(db, settlement_id)
     with db.tx():
+        advances.take_back(db, settlement, today)
         _drop_documents(db, settlement_id)
         db.execute("DELETE FROM DocumentLinks WHERE EntityType = 'Settlement' AND EntityID = ?", (settlement_id,))
         db.delete('Settlements', settlement_id)
@@ -520,7 +523,7 @@ def compute(db, settlement_id) -> dict:
             'tenants': slot.label if lease else 'Leerstand (Eigentümer)',
             'lines': [{'item': item_by_id[s.item_id], 'share': s} for s in shares],
             'cost_cents': cost, 'labor_cents': sum(s.labor_cents for s in shares),
-            'advance_cents': advance, 'balance_cents': cost - advance})
+            'advance_cents': advance, 'balance_cents': cost - advance, 'new_advance': None})
     hints = []
     tax = db.val("SELECT ID FROM CostTypes WHERE Code = 'GRUNDSTEUER'")
     for unit in unit_rows:
@@ -532,13 +535,17 @@ def compute(db, settlement_id) -> dict:
     allocated = sum(r['cost_cents'] for r in rows)
     if allocated != total:
         warnings.append(f'Von {money.fmt(total)} wurden {money.fmt(allocated)} verteilt.')
-    return {'settlement': settlement, 'property': top, 'first': first, 'last': last,
-            'period_days': (last - first).days + 1, 'units': units, 'slots': slots, 'items': all_items,
-            'rows': rows, 'warnings': warnings, 'hints': hints, 'total_cents': total,
-            'without_unit': leases.without_unit(db, top['ID'], (first, last)),
-            'tenant_cents': sum(r['cost_cents'] for r in rows if r['lease'] and not r['own_use']),
-            'own_use_cents': sum(r['cost_cents'] for r in rows if r['own_use']),
-            'vacancy_cents': sum(r['cost_cents'] for r in rows if not r['lease'])}
+    computed = {'settlement': settlement, 'property': top, 'first': first, 'last': last,
+                'period_days': (last - first).days + 1, 'units': units, 'slots': slots, 'items': all_items,
+                'rows': rows, 'warnings': warnings, 'hints': hints, 'total_cents': total,
+                'without_unit': leases.without_unit(db, top['ID'], (first, last)),
+                'tenant_cents': sum(r['cost_cents'] for r in rows if r['lease'] and not r['own_use']),
+                'own_use_cents': sum(r['cost_cents'] for r in rows if r['own_use']),
+                'vacancy_cents': sum(r['cost_cents'] for r in rows if not r['lease'])}
+    if settlement['Status'] == 'draft':                     # a finished one remembers what it said (``advances.entered``)
+        for row in rows:
+            row['new_advance'] = advances.in_letter(db, computed, row)
+    return computed
 
 
 # ── letters ──────────────────────────────────────────────────────────────────
@@ -546,6 +553,13 @@ def compute(db, settlement_id) -> dict:
 def has_letter(row: dict) -> bool:
     """A lease that carries no cost and paid no advance (a garage) gets no letter, and the owner does not write to himself."""
     return bool(row['lease'] and not row['own_use'] and (row['cost_cents'] or row['advance_cents']))
+
+
+def without_advance(db, computed: dict) -> list:
+    """The rows of tenants whose lease names no advance for the time they were there and who have paid none. Their letters ask for
+    all of the costs, which is wrong wherever the advance is a part of a rent that was entered as one sum."""
+    return [row for row in computed['rows'] if row['lease'] and not row['own_use'] and row['cost_cents'] > 0 and not row['advance_cents']
+            and not leases.agreed_advances(db, row['lease'], row['slot'].first.isoformat(), row['slot'].last.isoformat())]
 
 
 def undeliverable(db, computed: dict, today: str = None) -> list:
@@ -576,7 +590,8 @@ def _drop_documents(db, settlement_id) -> None:
 
 
 def finalize(db, settlement_id, today: str = None) -> dict:
-    """Freeze a statement: store the results and file one PDF per lease. Returns the computation."""
+    """Freeze a statement: store the results, file one PDF per lease and enter the new advances the letters name. Returns the
+    computation."""
     from . import letter
     settlement = _draft(db, settlement_id)
     computed = compute(db, settlement_id)
@@ -585,6 +600,10 @@ def finalize(db, settlement_id, today: str = None) -> dict:
     if not any(r['lease'] and not r['own_use'] for r in computed['rows']):
         raise ValidationError('Im Abrechnungszeitraum gibt es für dieses Objekt keinen Mietvertrag.')
     today = today or datetime.date.today().isoformat()
+    if any(r['new_advance'] for r in computed['rows']) and settlement['NewAdvanceFrom'] <= today:
+        raise ValidationError(f"Die neue Vorauszahlung soll ab {fmt_date(settlement['NewAdvanceFrom'])} gelten. Das geht erst ab einem "
+                              'Monat nach dem Anschreiben: Bitte unter „Neue Vorauszahlungen“ einen späteren übernehmen.')
+    entered = []
     with db.tx():
         _drop_documents(db, settlement_id)
         for row in computed['rows']:
@@ -598,6 +617,8 @@ def finalize(db, settlement_id, today: str = None) -> dict:
                     values={'DocumentTypes': 'operating_statement', 'DocumentDate': today,
                             'Description': f"{settlement['Title']} – {row['tenants']}"[:200], 'Status': 'confirmed',
                             'AmountCents': abs(row['balance_cents'])})
+            if row['new_advance']:
+                entered.append(advances.enter(db, row['new_advance'], document_id))
             db.insert('SettlementResults', {
                 'SettlementID': settlement_id, 'UnitID': slot.unit_id, 'LeaseID': slot.lease_id,
                 'DocumentID': document_id, 'OccupiedFrom': slot.first.isoformat(), 'OccupiedTo': slot.last.isoformat(),
@@ -611,6 +632,7 @@ def finalize(db, settlement_id, today: str = None) -> dict:
                       'cost': r['cost_cents'], 'advance': r['advance_cents'], 'balance': r['balance_cents']}
                      for r in computed['rows']],
             'warnings': computed['warnings'],
+            'new_advances': entered,
             'undeliverable': [row['slot'].lease_id for row in filter(has_letter, computed['rows'])
                               if not letter.recipient(db, row, today).is_known]}
         db.update('Settlements', settlement_id, {'Status': 'final', 'FinalizedAt': now(),
@@ -619,15 +641,17 @@ def finalize(db, settlement_id, today: str = None) -> dict:
     return computed
 
 
-def reopen(db, settlement_id) -> None:
-    """Make a final statement a draft again. Its PDFs are removed; they are written anew on finalising."""
+def reopen(db, settlement_id, today: str = None) -> dict:
+    """Make a final statement a draft again. Its PDFs are removed; they are written anew on finalising. Returns what became of
+    the rents that came with them (``advances.take_back``)."""
     settlement = get(db, settlement_id)
-    if settlement['Status'] != 'final':
-        return
     with db.tx():
-        _drop_documents(db, settlement_id)
-        db.update('Settlements', settlement_id, {'Status': 'draft', 'FinalizedAt': None, 'Snapshot': ''})
-        db.log('reopen', 'Settlements', settlement_id, settlement['Title'])
+        done = advances.take_back(db, settlement, today)
+        if settlement['Status'] == 'final':
+            _drop_documents(db, settlement_id)
+            db.update('Settlements', settlement_id, {'Status': 'draft', 'FinalizedAt': None, 'Snapshot': ''})
+            db.log('reopen', 'Settlements', settlement_id, settlement['Title'])
+    return done
 
 
 def results(db, settlement_id) -> list:

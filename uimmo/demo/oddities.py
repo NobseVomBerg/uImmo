@@ -487,6 +487,46 @@ class Oddities(Steps):
         self.expect('Zeitraum über die Abrechnung hinaus' in plain and '2.064,60 € 1.040,78 € 942,65 €' in plain,
                     'Die Abrechnung vergleicht nicht, was nach Tagen in ihr Jahr gehört und was dort gebucht ist.')
 
+    @case('Die Abrechnung passt die Vorauszahlungen an, auch in einer Staffelmiete, und wird noch einmal geöffnet')
+    def advances_from_the_statement(self) -> None:
+        """Three flats in an old granary cost the same. One tenant pays too little and has a graduated rent, one pays far too much, one
+        has moved out. The letters name the new advance, and a cost that was typed in wrong comes to light afterwards."""
+        self.whole('Kornhaus', Name='Kornspeicher', Street='Am Mühlrad 23', **PLACE, LandArea='800', LivingArea='180')
+        for number, first, last in ((1, 'Fenja', 'Olbrich'), (2, 'Aris', 'Kallweit'), (3, 'Levke', 'Torum')):
+            self.unit(f'Kornhaus-{number}', 'Kornhaus', Name=f'Wohnung {number}', LivingArea='60')
+            self.person(first.lower(), first, last, IsTenant='1')
+        self.lease('korn1', 'Kornhaus-1', ['fenja'], f'{YEAR - 2}-01-01', rent=48000, advance=9000, heating=6000)
+        self.lease('korn2', 'Kornhaus-2', ['aris'], f'{YEAR - 3}-05-01', rent=50000, advance=26000)
+        self.lease('korn3', 'Kornhaus-3', ['levke'], f'{YEAR - 4}-01-01', f'{YEAR}-10-31', rent=47000, advance=15000)
+        step = f'{datetime.date.today().year + 3}-01-01'
+        self.rent_from('korn1', step, 51000, 9000, 6000)                    # the next step, agreed when they moved in
+        for cents, code in ((-410400, 'VERSICHERUNG'), (-208800, 'HEIZUNG')):       # 114 and 58 a month for each flat
+            self.cash(f'{YEAR}-12-30', cents, code, 'Kornhaus', text='Jahreskosten', PeriodFrom=f'{YEAR}-01-01', PeriodTo=f'{YEAR}-12-31')
+        self.settle('Kornhaus', f'{YEAR}-01-01', f'{YEAR}-12-31')
+        address, theirs = f"/settlements?id={self.ids['settlement']['Kornhaus']}", self.ids['lease']
+        form = self.open(address).form('/settlements/update')
+        self.expect([int(box.value) for box in form.named('lease')] == [theirs['korn1'], theirs['korn2']],
+                    'Wer ausgezogen ist, braucht keine neue Vorauszahlung.')
+        shown = [form.value(name) for name in (f"operating{theirs['korn1']}", f"heating{theirs['korn1']}", f"operating{theirs['korn2']}")]
+        self.expect(shown == ['114,00', '58,00', '172,00'], f'Vorgeschlagen wird {shown}.')
+        done = self.new_advances('Kornhaus')
+        self.expect('2 Anschreiben nennen eine neue Vorauszahlung ab ' in done.flash[0], f'Nach dem Übernehmen: {done.flash[0]}')
+        self.expect(len(self.rents('korn1')) == 2, 'Ein Entwurf darf am Mietvertrag nichts ändern.')
+        self.expect(self.finish('Kornhaus') == 3, 'Es müssten drei Anschreiben sein.')
+        rents = self.rents('korn1')
+        self.expect([row[1:5] for row in rents[1:]] == [['480,00 €', '114,00 €', '58,00 €', '652,00 €'], ['510,00 €', '114,00 €', '58,00 €', '682,00 €']],
+                    f'Auch die nächste Staffel müsste die neue Vorauszahlung haben: {rents}')
+        # one bill was typed in wrong: 78 a month for the heating
+        page = self.press(self.open(address), 'Wieder öffnen')
+        self.expect('Die 2 neuen Vorauszahlungen sind aus den Mietverträgen wieder entfernt.' in page.flash[0] and len(self.rents('korn1')) == 2,
+                    f'Nach dem Wiederöffnen: {page.flash[0]}')
+        form = page.form('/settlements/update')
+        heating = next(field.name for field in form.fields if field.name.startswith('Label') and field.value == 'Heizung').replace('Label', '')
+        page = self.send(form, {f'AmountCents{heating}': '2808'})
+        self.expect(page.form('/settlements/update').value(f"heating{theirs['korn1']}") == '78,00', 'Der Vorschlag folgt den Kosten nicht.')
+        self.finish('Kornhaus')
+        self.expect([row[3] for row in self.rents('korn1')] == ['60,00 €', '78,00 €', '78,00 €'], f"Am Ende steht im Mietvertrag: {self.rents('korn1')}")
+
     @case('Angebot, Rechnung und Abnahme zu einer Zahlung')
     def three_papers_for_one_payment(self) -> None:
         self.company('zimmerei', 'Zimmerei Balken & Sohn', Iban=iban(351))

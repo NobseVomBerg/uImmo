@@ -252,6 +252,13 @@ class Steps:
                 return self.send(form, {f'term_{name}': value for name, value in changes.items()}, button='Miethöhe speichern')
         raise WalkError(f'Die Miethöhe ab {day} lässt sich beim Mietvertrag „{key}“ nicht öffnen.')
 
+    def rents(self, key: str) -> list:
+        """The rents of a lease over time as its page shows them: ``[[first day, amounts ..., the whole, persons], ...]``."""
+        page = self.open(f"/leases?id={self.ids['lease'][key]}")
+        table = re.search(r'Miethöhe im Zeitverlauf</h2><table.*?<tbody>(.*?)</tbody>', page.text, re.S)
+        return [[html.unescape(re.sub(r'<[^>]+>', '', cell)).strip() for cell in re.findall(r'<td[^>]*>(.*?)</td>', row, re.S)][:-1]
+                for row in re.findall(r'<tr[^>]*>(.*?)</tr>', table.group(1) if table else '', re.S)]
+
     def tenant_account(self, key: str, year: int) -> dict:
         """``{'03/2025': (due, paid, difference)}`` in cents, as the page of the lease shows it."""
         page = self.open(f"/leases?id={self.ids['lease'][key]}&year={year}")
@@ -446,6 +453,12 @@ class Steps:
         form = self.open(house.link('Nebenkostenabrechnung erstellen')).form('/settlements/create')
         self.ids['settlement'][key] = self.id_in(self.send(form, {'PeriodFrom': first, 'PeriodTo': last}))
         return self.ids['settlement'][key]
+
+    def new_advances(self, key: str, **changes) -> Page:
+        """Take the new advances of a statement into its letters, for every tenant it offers, whether they are ticked or not: that
+        depends on how long ago the year was. ``changes``: what the user types instead of an amount."""
+        form = self.open(f"/settlements?id={self.ids['settlement'][key]}").form('/settlements/update')
+        return self.send(form, {'lease': [box.value for box in form.named('lease')], **changes}, button='In die Anschreiben übernehmen')
 
     def finish(self, key: str) -> int:
         """Finish a statement. Returns how many letters were filed."""

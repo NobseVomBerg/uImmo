@@ -75,7 +75,7 @@ _LABELS = [(kind, monthly, re.compile(pattern)) for kind, monthly, pattern in (
      + '|' + _NO + r'miete\s*[(,]?\s*(?:netto|kalt)' + _END),
     ('rent', True, _NO + r'(?:monats|wohnungs|wohnraum)?miet(?:e|zins)' + _END),
     ('other', True, _NO + r'(?:miete\s+)?(?:(?:tief)?garage|(?:pkw\s?-?\s?)?stellpl(?:atz|aetz)|carport)\w*|'
-     r'zuschl(?:ag|aeg)\w*|(?:einbau)?kueche\w*'),
+     r'zuschl(?:ag|aeg)\w*|(?:einbau)?kueche\w*|' + _NO + 'sonstiges' + _END),
     ('total', True, r'(?:gesamt|brutto|warm)\s?-?miet(?:e|zins)\w*|miete\s*\(?(?:gesamt|brutto|warm|insgesamt)' + _END
      + r'|miete\s+(?:inkl|einschl|incl)\w*\.?(?:\s+(?:der|aller|die))?\s+[a-z]*(?:kosten|vorauszahlung)\w*|'
      r'gesamt\s?-?(?:zahlung|rate|betrag)\w*|zahlbetrag|'

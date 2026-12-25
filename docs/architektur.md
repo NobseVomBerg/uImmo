@@ -44,7 +44,7 @@ uimmo/
                          Miete in einer Abrechnung oder einem Schreiben), payments.py (Dokumente und ihre Zahlungen);
                          isolated.py und worker.py lesen im Kindprozess
   childproc.py           Kindprozesse mit Zeit-, Speicher- und Ausgabegrenze
-  billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py
+  billing/               Nebenkostenabrechnung: engine.py, settlement.py, letter.py, advances.py (neue Vorauszahlung)
   usage.py               Jahresübersicht: Einnahmen und Kosten nach Nutzung (vermietet, privat, Firma)
   pdfgen.py              PDF-Schreiber
   web/                   http.py (Türsteher), layout.py, forms.py, html.py, blocks.py, pages_*.py, api.py, static/
@@ -213,9 +213,9 @@ gefunden hat, steht einzeln in `tests/test_form_findings.py`; `tests/test_walk.p
 
 **Die Sonderfälle** (`oddities.py`) sind einzelne Abläufe, jeder eine Methode mit `@case`: zimmerweise
 Vermietung, Mieter gleichen Namens, Rücklastschrift, Kaution in Raten, ein Umzug im Haus, Zählertausch, eine Rechnung
-für zwei Häuser, eine Gasrechnung über zwei Jahre mit ihren Abschlägen, Mieter, die nur im hochgeladenen Vertrag stehen,
-Listen umschalten und sortieren … Jeder gibt ein, was er braucht, und sagt mit `expect`, was ein Nutzer am Ende
-sieht. Er lässt sich deshalb allein und beliebig oft durchspielen:
+für zwei Häuser, eine Gasrechnung über zwei Jahre mit ihren Abschlägen, neue Vorauszahlungen in einer Staffelmiete,
+Mieter, die nur im hochgeladenen Vertrag stehen, Listen umschalten und sortieren … Jeder gibt ein, was er braucht, und
+sagt mit `expect`, was ein Nutzer am Ende sieht. Er lässt sich deshalb allein und beliebig oft durchspielen:
 
 ```
 python -m uimmo.demo.oddities --list              die Fälle mit ihren Namen
@@ -243,6 +243,10 @@ Formular selbst ab, dann über `sendForm` und nie über `form.submit()`: Das lö
 das Formular ginge ohne Token hinaus.
 
 ### Seiten, die eine Aktion zeichnet
+
+Der Entwurf einer Abrechnung ist ein einziges Formular, damit kein Knopf etwas Eingetipptes verliert. Felder in anderen
+Kästen nennen es mit `form="statement"`. Die Eingabetaste drückt dabei den ersten Knopf des Formulars in der Reihenfolge der
+Seite. Stünde das nicht „Speichern“, bekommt der Kasten davor ein verstecktes „Speichern“ (`pages_advances.draft_box`).
 
 Lehnt eine Aktion ihr Formular ab, zeichnet sie die Seite selbst neu (Status 400). Die Adresse der Anfrage ist
 dann die der Aktion. Links, Filter und Zeitraumknöpfe der Seite bauen deshalb auf `req.view` und nie auf

@@ -5,8 +5,9 @@
 
 One letter per lease: address, the object and the period, a table with every cost, the key it
 was allocated by, the total basis, the tenant's basis and the tenant's amount; then the
-advance payments and the balance. Labour costs that count for section 35a of the German
-income tax act are listed separately when there are any.
+advance payments and the balance. If the user wants it, the letter goes on to the new advance, with
+the whole rent before and after it (``advances``). Labour costs that count for section 35a of the
+German income tax act are listed separately when there are any.
 
 The wording around the table comes from the client's settings and can be changed there. The
 defaults are neutral; they are no legal advice.
@@ -22,11 +23,17 @@ DEFAULTS = {
     'settlement_intro': 'nachfolgend erhalten Sie die Abrechnung der Betriebskosten für den oben genannten Zeitraum.',
     'settlement_closing': 'Die Belege zu dieser Abrechnung können Sie nach Terminabsprache einsehen.',
     'settlement_due_days': '30',
+    'settlement_advance': 'Ihre monatliche Vorauszahlung wird an das Ergebnis dieser Abrechnung angepasst.',
 }
 
 
 def _setting(db, key: str) -> str:
     return db.setting(key) or DEFAULTS.get(key, '')
+
+
+def due_days(db) -> int:
+    """How many days a tenant has to pay what is left."""
+    return int(_setting(db, 'settlement_due_days'))
 
 
 def _number(value: Decimal, digits: int = 2) -> str:
@@ -72,6 +79,22 @@ def _salutation(db, row) -> str:
         return ('Sehr geehrter Herr ' if tenants[0]['Salutation'] == 'Herr' else 'Sehr geehrte Frau ') \
             + tenants[0]['LastName'] + ','
     return 'Sehr geehrte Damen und Herren,'
+
+
+def _new_advance(doc, db, change) -> None:
+    """The advance from now on (``advances.Outlook``), with the whole rent around it: what the tenant has to change is the sum."""
+    day, rows = fmt_date(change.day), [[name, money.fmt(before), money.fmt(after)] for name, before, after in change.lines]
+    total = [sum(cents) for cents in zip(*(amounts for _, *amounts in change.lines))]
+    doc.ensure(110 + 14 * len(rows))                 # it stays on one page
+    doc.text(f'Neue Vorauszahlung ab {day}', size=10, bold=True)
+    doc.space(3)
+    doc.text(f"{_setting(db, 'settlement_advance')} Ihr Anteil an den Betriebskosten entspricht {money.fmt(change.per_month)} im Monat.", size=10)
+    doc.space(5)
+    rows.append({'cells': ['Gesamtmiete', *map(money.fmt, total)], 'bold': True, 'rule': True})
+    doc.table([('Miete im Monat', 230, 'left'), ('bisher', 90, 'right'), (f'neu ab {day}', 90, 'right')], rows, size=8.5)
+    doc.space(5)
+    doc.text(f'Ab dem {day} sind damit monatlich {money.fmt(total[1])} zu zahlen. Bitte passen Sie einen Dauerauftrag entsprechend an.', size=10)
+    doc.space(8)
 
 
 def build(db, computed: dict, row: dict, today: str) -> bytes:
@@ -140,8 +163,7 @@ def build(db, computed: dict, row: dict, today: str) -> bytes:
         doc.space(4)
     iban = _setting(db, 'sender_iban')
     if balance > 0:
-        days = int(_setting(db, 'settlement_due_days') or 30)
-        due = datetime.date.fromisoformat(today) + datetime.timedelta(days=days)
+        due = datetime.date.fromisoformat(today) + datetime.timedelta(days=due_days(db))
         text = f'Bitte überweisen Sie die Nachzahlung von {money.fmt(balance)} bis zum {due.strftime("%d.%m.%Y")}'
         text += f' auf das Konto {fmt_iban(iban)}.' if iban else '.'
         doc.text(text, size=10)
@@ -149,6 +171,8 @@ def build(db, computed: dict, row: dict, today: str) -> bytes:
         doc.text(f'Das Guthaben von {money.fmt(-balance)} wird Ihnen erstattet.', size=10)
     doc.space(6)
 
+    if row['new_advance']:
+        _new_advance(doc, db, row['new_advance'])
     if row['labor_cents'] > 0:
         doc.ensure(80)
         doc.text('In Ihrem Anteil enthaltene Arbeitskosten (haushaltsnahe Dienstleistungen und '

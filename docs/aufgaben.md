@@ -30,8 +30,10 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
   nennt (Verbrauch bis 31. Dezember, Verbrauch ab 1. Januar), liest niemand, und nach Gradtagen wird nicht gerechnet.
 - Mahnwesen: Mahnstufen und Schreiben aus dem Mieterkonto.
 - Mieterhöhung: Staffel und Index, Schreiben, Fristen.
-- Die eigene Nebenkostenabrechnung schlägt keine neue Vorauszahlung vor. Gelesen wird sie nur aus Papieren, die jemand anders
-  geschrieben hat; aus der eigenen ist die Miethöhe von Hand einzutragen.
+- Wer eine Pauschale oder eine Inklusivmiete zahlt, bekommt trotzdem ein Anschreiben über seinen Anteil. Ausnehmen lässt er sich
+  nicht; der Entwurf weist nur darauf hin, dass keine Vorauszahlung vereinbart ist.
+- Die neue Vorauszahlung aus der eigenen Abrechnung steht nur in deren Anschreiben. Ein eigenes Schreiben zwischendurch, etwa
+  nach einem neuen Tarif, gibt es nicht.
 - Kautionsabrechnung beim Auszug; Kautionskonto je Mieter mit Zinsen.
 - Dass ein Vertrag auf einen anderen folgt (Umzug im Haus), erkennt die App an Mietern und Daten. Von Hand verbinden
   oder trennen lassen sich zwei Verträge nicht.
@@ -127,6 +129,8 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Zahlt ein Mieter unter einem früheren Namen, der nicht unter „Suchbegriffe“ steht, sind die Vorschläge nicht sicher,
   bis eine seiner Zahlungen gebucht ist; danach kennt die App das Konto.
 - Bei den Daten eines Mietvertrags fällt nur ein falsches Jahr auf, kein falscher Monat.
+- Nennt ein Schreiben nur die neue Gesamtmiete, ist angenommen, dass die Kaltmiete steigt; angekreuzt ist das nicht. Nennt ein
+  späteres Schreiben zufällig genau diese Kaltmiete, gilt sie als bekannt, bis die frühere Miethöhe berichtigt ist.
 - Ist ein Mietvertrag älter als die ersten Kontobewegungen, weiß niemand, was davor bezahlt war. Eine Miete in den
   letzten Tagen eines Monats gilt dann als die des nächsten und ist sicher; wer immer am Monatsende für den laufenden
   zahlt, muss die erste Buchung selbst berichtigen. Danach stimmt es.

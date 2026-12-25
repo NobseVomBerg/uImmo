@@ -325,7 +325,8 @@ gehalten. Eine falsch erkannte Ziffer sieht dem Text niemand an. Ein Scan ist de
 Tag und denselben Betrag sagen.
 
 Gelesen werden Nebenkosten- und Heizkostenabrechnung, Schriftverkehr und „Sonstiges“, von den Mietverträgen nur ein
-Nachtrag. Abrechnungen, die die App selbst geschrieben hat, bleiben außen vor.
+Nachtrag. Abrechnungen, die die App selbst geschrieben hat, bleiben außen vor: Ihre neue Vorauszahlung steht schon im
+Mietvertrag (`nebenkosten.md`, „Neue Vorauszahlung“).
 
 ### Das Modell
 

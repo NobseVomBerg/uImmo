@@ -39,6 +39,8 @@ CLIENT_FIELDS = [
                 help='Leer lassen für den Standardtext: ' + letter.DEFAULTS['settlement_intro']),
     forms.Field('settlement_closing', 'Abrechnung: Schlusstext', 'textarea', max_length=1000,
                 help='Leer lassen für den Standardtext: ' + letter.DEFAULTS['settlement_closing']),
+    forms.Field('settlement_advance', 'Abrechnung: neue Vorauszahlung', 'textarea', max_length=1000,
+                help='Steht im Anschreiben über der neuen Miete. Leer lassen für den Standardtext: ' + letter.DEFAULTS['settlement_advance']),
     forms.Field('settlement_due_days', 'Abrechnung: Zahlungsziel in Tagen', 'int'),
     forms.Field('model_endpoint', 'Belegerkennung: Modell-Endpunkt', max_length=200,
                 help='Ollama-Adresse, zum Beispiel http://localhost:11434/api/chat. Leer: nur feste Regeln.'),

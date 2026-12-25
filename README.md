@@ -72,10 +72,10 @@ ist ein gewöhnlicher Bestand:
   fehlt in allen dreien und kommt als eigener Bescheid.
 
 Dort ist alles gebucht und 2025 abgerechnet: 290 Bewegungen von Januar 2025 bis November 2026, 19 Papiere,
-neun Anschreiben an Mieter. Drei der Mietverträge sind aus ihrem hochgeladenen Vertrag entstanden: Das Formular
-war mit dem vorbelegt, was sich aus dem Dokument lesen ließ. Unter *Abrechnungen* steht bei den WEG-Häusern,
-welche Posten aus welcher Hausgeldabrechnung stammen; „Wieder öffnen“ macht eine Abrechnung zum Ausprobieren
-wieder zum Entwurf.
+neun Anschreiben an Mieter, acht davon mit einer neuen Vorauszahlung. Drei der Mietverträge sind aus ihrem
+hochgeladenen Vertrag entstanden: Das Formular war mit dem vorbelegt, was sich aus dem Dokument lesen ließ. Unter
+*Abrechnungen* steht bei den WEG-Häusern, welche Posten aus welcher Hausgeldabrechnung stammen; „Wieder öffnen“ macht
+eine Abrechnung zum Ausprobieren wieder zum Entwurf.
 
 **„Demo Erbengemeinschaft Vogelsang“** (`uimmo/demo/oddities.py`) sammelt die Sonderfälle: eine alte Mühle,
 zimmerweise vermietet, zwei Mieter gleichen Namens, eine Mutter, die für ihren Sohn zahlt, eine bare Miete, die die
@@ -83,7 +83,8 @@ Eigentümerin einzahlt, Wohnung und Garage in einer Überweisung, eine geplatzte
 im Haus mit Mietschulden, ein vermietetes Haus, das erst später Wohnungen bekommt, ein Haus mit eigener Wohnung, eigener
 Firma und Mietern, ein verpachteter Acker, ein Zählertausch, eine Rechnung für zwei Häuser, eine Gasrechnung
 von Juli bis Juni mit ihren Abschlägen, drei Papiere zu einer Zahlung, Mieter, die nur im hochgeladenen Vertrag stehen, ein
-alter Mietvertrag, dessen Vorauszahlung längst zweimal angepasst wurde.
+alter Mietvertrag, dessen Vorauszahlung längst zweimal angepasst wurde, eine Abrechnung mit neuen Vorauszahlungen, auch in
+einer Staffelmiete.
 Jeder Fall lässt sich einzeln durchspielen:
 `python -m uimmo.demo.oddities --list`.
 
@@ -100,7 +101,7 @@ Jeder Fall lässt sich einzeln durchspielen:
 | Buchungen | Kontobewegungen mit Vorschlägen, Aufteilung, Journal, Jahresübersicht nach Nutzung (vermietet, privat, Firma), Import (CAMT, CSV), Regeln |
 | Dokumente | Rechnungen, Verträge und Unterlagen mit Erkennung und Fundstellen; beliebig viele Zahlungen je Dokument und Dokumente je Zahlung |
 | Bilder | Bilder mit Vorschau und Vollansicht |
-| Abrechnungen | Nebenkostenabrechnung: Posten, Schlüssel, Ergebnis je Nutzer, PDF je Mietvertrag |
+| Abrechnungen | Nebenkostenabrechnung: Posten, Schlüssel, Ergebnis je Nutzer, passende neue Vorauszahlung, PDF je Mietvertrag |
 | Stammdaten | Kostenarten, Bankkonten mit Saldo und Verknüpfungen, Umlageschlüssel je Objekt, Zähler und Zählerstände |
 | Einstellungen | Absender und Texte, Export, Sicherung, SQL-Konsole, Benutzer, Bestände |
 

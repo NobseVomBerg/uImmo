@@ -352,7 +352,8 @@ CREATE TABLE Settlements (
     Notes TEXT NOT NULL DEFAULT '',
     Snapshot TEXT NOT NULL DEFAULT '',
     CreatedAt TEXT NOT NULL,
-    FinalizedAt TEXT
+    FinalizedAt TEXT,
+    NewAdvanceFrom TEXT
 );
 
 CREATE TABLE SettlementItems (
@@ -374,6 +375,14 @@ CREATE TABLE SettlementItems (
     SourceKey TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX SettlementItemsSettlement ON SettlementItems(SettlementID);
+
+CREATE TABLE SettlementAdvances (
+    SettlementID INTEGER NOT NULL REFERENCES Settlements(ID) ON DELETE CASCADE,
+    LeaseID INTEGER NOT NULL REFERENCES Leases(ID) ON DELETE CASCADE,
+    OperatingAdvanceCents INTEGER,
+    HeatingAdvanceCents INTEGER,
+    PRIMARY KEY (SettlementID, LeaseID)
+);
 
 CREATE TABLE SettlementResults (
     ID INTEGER PRIMARY KEY,
@@ -450,5 +459,17 @@ ALTER TABLE LeaseTerms ADD COLUMN DocumentID INTEGER REFERENCES Documents(ID) ON
 ALTER TABLE Leases ADD COLUMN OwnUseKind TEXT NOT NULL DEFAULT 'private';
 ALTER TABLE Bookings ADD COLUMN VatCents INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE Documents ADD COLUMN VatCents INTEGER NOT NULL DEFAULT 0;
+""",
+    # 0.8: the letters of a statement name a new advance: from which day on, and for which leases. No amount means the one
+    # that follows from the costs. No statement and no rent there is so far is touched.
+    8: """
+ALTER TABLE Settlements ADD COLUMN NewAdvanceFrom TEXT;
+CREATE TABLE SettlementAdvances (
+    SettlementID INTEGER NOT NULL REFERENCES Settlements(ID) ON DELETE CASCADE,
+    LeaseID INTEGER NOT NULL REFERENCES Leases(ID) ON DELETE CASCADE,
+    OperatingAdvanceCents INTEGER,
+    HeatingAdvanceCents INTEGER,
+    PRIMARY KEY (SettlementID, LeaseID)
+);
 """,
 }
