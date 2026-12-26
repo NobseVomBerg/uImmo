@@ -280,7 +280,12 @@ class Payee:
         complete = len(owners) == len(known) and all(len(owner) == 1 for owner in owners) and set().union(*owners) == known
         alone = not Payee._is_crowded([paid for paid in rows if paid.amount == tx.amount], tx.month) \
             and not Payee._is_crowded(rows, tx.month, len(known))
-        return place, complete and alone, 'gleicher Betrag wie bisher'
+        # more different amounts in one month than properties known: one is missing yet, and its amount may have been this one once
+        amounts = {}
+        for paid in rows:
+            amounts.setdefault(paid.month, set()).add(paid.amount)
+        all_known = all(len(different) <= len(known) for different in amounts.values())
+        return place, complete and alone and all_known, 'gleicher Betrag wie bisher'
 
     # ── a payment for something not known yet ───────────────────────────────
 

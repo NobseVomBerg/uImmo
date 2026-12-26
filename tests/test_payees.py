@@ -488,7 +488,7 @@ def test_the_page_says_where_the_property_is_missing(writer, site):  # noqa: F81
 
 # ── made-up managers ─────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('seed', [5030, 5043, 5234, 20002, 20186, 20199, 60073, 90098, 300027, 350064, 420483, 500253])
+@pytest.mark.parametrize('seed', [5030, 5043, 5234, 20002, 20186, 20199, 60073, 90098, 300027, 350064, 420483, 500253, 730177])
 def test_no_payment_goes_to_the_wrong_flat_unseen(seed):
     """Those of ``tests/random_payees.py`` that once found a mistake. After a change run more of them, with new numbers."""
     count, wrong = random_payees.run(seed)

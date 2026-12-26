@@ -233,6 +233,7 @@ Tage, Monate und das, was jedes Mal anders ist (Rechnungsnummern). Eine Wohnung 
 2. an ihrer **Reihe**, wenn die regelmäßig kommt und bisher nur für sie gebucht wurde („Hausgeld Garage“),
 3. am **Betrag**, wenn sich sonst nichts unterscheidet. Das gilt nur in einem Monat, in dem genau die bekannten Beträge
    abgebucht wurden, für jede Wohnung einer: Nach einer Erhöhung kann der Betrag der einen der alte der anderen sein.
+   Kamen in irgendeinem Monat mehr verschiedene Beträge als bekannte Wohnungen, fehlt noch eine, und nichts davon ist sicher.
 
 Es genügt, je Wohnung eine Zahlung zu buchen (beim Betrag je Wohnung und Erhöhung eine). Gelernt wird dabei nichts Eigenes,
 verglichen wird mit den Buchungen, wie sie jetzt stehen: Eine Berichtigung wirkt sofort.
