@@ -5,7 +5,7 @@
 its own (``pages_advances``)."""
 import datetime
 
-from .. import contacts, leases, money, properties, receipts
+from .. import banking, contacts, leases, money, properties, receipts
 from ..billing import advances, letter, settlement
 from ..choices import ADVANCE_MODES, SETTLEMENT_STATUS
 from ..errors import NotFound, ValidationError
@@ -158,8 +158,7 @@ def _items_box(req: Request, computed: dict, typed: bool = False) -> Safe:
     parts = [layout.table(['', 'Kostenart', ('gebucht', 'num'), ('angesetzt', 'num'), 'Umlageschlüssel',
                            ('Lohnanteil', 'num'), ''], lines, cls='splitTable', empty='Keine umlagefähigen Kosten gebucht.')]
     if editable:
-        cost_types = [(r['ID'], r['Name']) for r in req.db.q(
-            'SELECT ID, Name FROM CostTypes WHERE IsAllocatable = 1 AND IsActive = 1 ORDER BY SortOrder')]
+        cost_types = [(row['ID'], row['Name']) for row in banking.cost_types(req.db, allocatable=True)]
         others = settlement.other_keys(req.db, current['ID'])
         if others:
             parts.append(tag('p', t('Hier anders verteilt als am Objekt eingestellt:'), ' ', ', '.join(
@@ -246,9 +245,8 @@ def _statement_page(req: Request, settlement_id, document_id, status: int = 200)
     linked = {doc['PropertyID']} | {r['EntityID'] for r in db.q(
         "SELECT EntityID FROM DocumentLinks WHERE DocumentID = ? AND EntityType = 'Property'", (doc['ID'],))}
     chosen = req.q_id('unit') or next((u['ID'] for u in units if u['ID'] in linked), units[0]['ID'] if len(units) == 1 else None)
-    cost_types = [dict(r) for r in db.q('SELECT ID, Name, IsAllocatable FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
-    passes = {r['ID'] for r in cost_types if r['IsAllocatable']}
-    options = [(r['ID'], r['Name']) for r in cost_types if r['IsAllocatable']]
+    options = [(row['ID'], row['Name']) for row in banking.cost_types(db, allocatable=True)]
+    passes = dict(options)
     lines = []
     for index, position in enumerate(found.positions):
         can = position.cost_type_id in passes

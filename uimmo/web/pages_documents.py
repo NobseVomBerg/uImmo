@@ -51,7 +51,7 @@ BILL_FIELDS = ('LaborCents', 'VatCents')
 
 
 def _fields(db) -> list:
-    cost_types = [(r['ID'], r['Name']) for r in db.q('SELECT ID, Name FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
+    cost_types = [(row['ID'], row['Name']) for row in banking.cost_types(db)]
     fields = [
         forms.Field('DocumentTypes', 'Dokumenttyp', 'checks', choices=list(DOCUMENT_TYPES.items()),
                     groups=[(heading, meaning, list(types.items())) for heading, meaning, types in DOCUMENT_GROUPS.values()]),

@@ -1,7 +1,8 @@
 # Funktionen je Seite
 
 Alle Seiten haben denselben Kopf: Hauptmenü, darunter Untermenü und Filter der Seite, darunter der Zeitraum
-(aktuelles Jahr und die drei davor, „Alle“, Von–Bis) und ganz rechts der Name der App mit ihrer Version.
+(alle Jahre mit Kontobewegungen, mindestens das aktuelle und die drei davor, „Alle“, Von–Bis) und ganz rechts der Name der
+App mit ihrer Version.
 Zeitraum, Objektfilter und Listenansicht gelten für die ganze Sitzung. Ein gewähltes Objekt ist an der blau
 umrandeten Auswahl zu erkennen; gesetzt wird der Filter nur durch diese Auswahl oder einen Filter-Link, nicht
 durch den Weg zu einem leeren Formular („Neuer Mietvertrag“ an einer Wohnung). Die Liste der Dokumente sagt, wie
@@ -154,13 +155,30 @@ Alles, was die Mieter eines Vertrags gezahlt haben und noch nicht gebucht ist, a
 
 ### Kontobewegungen `/transactions`
 
-Filter: Konto, Status (offen, gebucht, ignoriert), Objekt, Suche, Zeitraum. Offene Zeilen zeigen ihren besten
-Vorschlag mit Bewertung; grün heißt sicher. „Sichere Vorschläge buchen“ bucht alle offenen Bewegungen der
-Liste, deren bester Vorschlag sicher ist, die ältesten zuerst.
+Filter: Konto, Status (offen, gebucht, ignoriert), Objekt, Suche, Zeitraum. Die Suche findet auch die Kostenart, auf die
+etwas gebucht ist. Offene Zeilen zeigen ihren besten Vorschlag mit Bewertung; grün heißt sicher. „Sichere Vorschläge buchen“
+bucht alle offenen Bewegungen der Liste, deren bester Vorschlag sicher ist, die ältesten zuerst. Die Rückfrage davor sagt,
+was das zurzeit ist („24 × Miete, 12 × Hausgeld (WEG)“), die Meldung danach, was es war.
+
+**Mehrere auf einmal** (`bulk.py`): Zeilen links ankreuzen, alle über das Kästchen im Kopf. Mit gedrückter Umschalttaste
+kreuzt ein Klick alle Zeilen dazwischen an. Wer dazwischen eine Zeile öffnet, findet die Kreuze danach wieder vor. Über der
+Liste die Kostenart wählen und, wenn es für alle dasselbe ist, das Objekt; dann
+
+- **„Auswahl buchen“** bucht die offenen, jede in einer Zeile. Ohne gewähltes Objekt gilt je Zahlung, was die App erkennt.
+  Zahlungen von Mietern bucht es nicht als Miete, Vorauszahlung oder Kaution: Dazu gehören Mietvertrag und Monat, und die
+  bekommen sie beim Mietvertrag unter „Zahlungen der Mieter“. Miete von jemandem ohne Mietvertrag in der App geht.
+- **„Auswahl ändern“** gibt dem, was gebucht ist, eine andere Kostenart, ein anderes Objekt oder beides. Text, Zeitraum,
+  Lohnanteil und MwSt bleiben. Hausgeld ohne Objekt oder nur am Haus bekommt die Wohnung, die zu erkennen ist. Aufgeteilte
+  Zahlungen und Buchungen zu einem Mietvertrag bleiben, wie sie sind.
+- **„Buchungen aufheben“** macht alles Angekreuzte wieder offen, nach einer Rückfrage.
+
+Jeder Knopf tut nur das: Was schon gebucht ist, wird nicht überbucht, nur weil es mit angekreuzt war. Die Meldung sagt, was
+nicht dabei war und warum, und diese Zeilen bleiben angekreuzt. Ist eine Kontobewegung inzwischen weg, geschieht nichts.
 
 Rechts zur gewählten Bewegung:
 
-- Angaben der Bank; „Ignorieren“ (nicht relevant) oder „Buchung aufheben“.
+- Angaben der Bank; „Ignorieren“ (nicht relevant) oder „Buchung aufheben“. „Dieselbe Gegenseite“ sagt, wie die anderen
+  Zahlungen von und an sie gebucht sind; „alle zeigen“ führt zu ihnen, etwa um sie gemeinsam zu buchen.
 - **Vorschläge** mit Gründen und Zeilen; „Übernehmen“ bucht, „Im Editor ändern“ lädt die Zeilen in den Editor. Haben
   dieselben Mieter noch mehr offene Zahlungen, führt „Ansehen und buchen“ zu allen auf einmal.
 - **Editor:** eine oder mehrere Zeilen mit Betrag, Kostenart, Objekt, Mietvertrag, Zeitraum, Text, Lohnanteil, MwSt.
@@ -178,7 +196,8 @@ Rechts zur gewählten Bewegung:
 - **Kontoauszüge hochladen:** die Ablagefläche des Imports, immer da, auch ohne gewählte Bewegung.
 
 Nach dem Buchen springt die Seite zur nächsten offenen Bewegung der Liste, in ihrer Sortierung und mit ihrer
-Suche. Auch „Sichere Vorschläge buchen“ bucht genau das, was die Liste zeigt.
+Suche; nach dem Ändern einer Buchung bleibt sie bei ihr. Auch „Sichere Vorschläge buchen“ bucht genau das, was die Liste
+umfasst. Eine Seite zeigt höchstens 2000 Zeilen und sagt, wenn es mehr sind.
 
 ### Journal `/transactions/journal`
 
@@ -220,7 +239,8 @@ schreibt. Ein Import lässt sich als Ganzes zurücknehmen.
 ### Regeln `/transactions/rules`
 
 Gelernte und von Hand angelegte Regeln: Merkmale (IBAN, Name enthält, Verwendungszweck enthält, Richtung) und
-Ziel (Kostenart, Objekt, Kontakt). Alle angegebenen Merkmale müssen zutreffen.
+Ziel (Kostenart, Objekt, Kontakt). Alle angegebenen Merkmale müssen zutreffen. Eine gelernte Regel verschwindet von selbst,
+wenn nichts mehr so gebucht ist. Wer sie hier ändert, macht sie zu einer von Hand; die bleibt.
 
 ## Dokumente `/documents`
 
@@ -345,7 +365,8 @@ des Papiers erscheinen im Anschreiben. Ein zweites Übernehmen ersetzt das erste
 ## Stammdaten `/masterdata`
 
 - **Kostenarten:** Bezeichnung, Art, Gruppe, umlagefähig, Standard-Schlüssel, Zählerart, Nummer nach § 2
-  BetrKV, Stichwörter, Reihenfolge.
+  BetrKV, Stichwörter, Reihenfolge. Die Liste und alle Auswahlfelder sind alphabetisch; die Reihenfolge gilt in Abrechnungen
+  und Übersichten.
 - **Konten** `/accounts`: Liste mit Saldo (Anfangsbestand plus Bewegungen) und Zahl offener Bewegungen. Formular: Name,
   Kontoart, IBAN, BIC, Bank, Inhaber, Anfangsbestand. Block Verknüpfungen: mit Objekten und Kontakten. Ein Konto, das
   zu genau einem Objekt gehört, schlägt dieses Objekt bei jeder Buchung vor.

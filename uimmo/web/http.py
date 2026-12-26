@@ -327,7 +327,7 @@ def _parse_body(req: Request) -> None:
             req.form = {str(k): [str(v)] for k, v in data.items() if isinstance(v, (str, int, float))}
     else:
         try:
-            req.form = parse_qs(req.body.decode('utf-8'), keep_blank_values=True, max_num_fields=2000)
+            req.form = parse_qs(req.body.decode('utf-8'), keep_blank_values=True, max_num_fields=5000)      # a list with all its rows ticked
         except (UnicodeDecodeError, ValueError):
             req.form = {}
 

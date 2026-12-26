@@ -11,7 +11,7 @@ Diese Datei beschreibt, wie uImmo gebaut ist und welche Regeln für jede Änderu
    hochgeladene Dateien gebraucht; fehlen sie, startet die App trotzdem.
 2. **Nichts still falsch.** Was sich nicht sicher lesen oder zuordnen lässt, bleibt leer und wird gemeldet.
    Ein Vorschlag bucht nie von selbst; gebucht wird, was ein Mensch bestätigt hat oder was er ausdrücklich
-   gesammelt freigibt („Sichere Vorschläge buchen“).
+   gesammelt freigibt („Sichere Vorschläge buchen“, „Auswahl buchen“).
 3. **Geld in ganzen Cent.** Beträge sind Integer, Spalten enden auf `Cents`. Nur `uimmo/money.py` macht aus Text
    Cent und aus Cent Text. Verteilt wird mit dem Verfahren der größten Reste, die Teile ergeben immer die Summe.
 4. **Jeder Bestand für sich.** Ein Bestand (im Code `client`; bei einer Hausverwaltung einer je Kunde) hat seine
@@ -33,6 +33,7 @@ uimmo/
   db/                    Datenbank eines Bestands: Verbindung, Schema, vorbelegte Kostenarten
   properties.py contacts.py leases.py banking.py meters.py files.py    Fachlogik
   suggest.py             Buchungsvorschläge; suggestion.py: was ein Vorschlag ist
+  bulk.py                mehrere Kontobewegungen auf einmal buchen, ändern, wieder öffnen
   addresses.py           Anschrift eines Kontakts: die eigene, sonst die der gemieteten Wohnung
   tenancies.py           Mieter über die Zeit: Verträge, die aufeinander folgen, Rückstände, Kaution
   tenant_payments.py     wessen Zahlung es ist und wofür (Miete, Rate, Rückstand)

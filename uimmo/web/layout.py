@@ -28,7 +28,7 @@ MENU = [
     ('masterdata', '/masterdata', 'Stammdaten'),
     ('settings', '/settings', 'Einstellungen'),
 ]
-YEARS_SHOWN = 4
+YEARS_SHOWN, YEARS_AT_MOST = 4, 12
 
 
 def _head(title: str, csrf: str) -> Safe:
@@ -70,12 +70,18 @@ def submenu(entries: list, active: str) -> Safe:
                  for key, href, label in entries], Safe(' | '))
 
 
+def _years(req: Request) -> range:
+    """The years to choose from, this one first: as far back as the bank movements go, and at least ``YEARS_SHOWN``."""
+    this_year, first = datetime.date.today().year, req.db.val('SELECT MIN(BookingDate) FROM BankTransactions') if req.db else None
+    count = max(YEARS_SHOWN, this_year - int(first[:4]) + 1 if first else 0)
+    return range(this_year, this_year - min(count, YEARS_AT_MOST), -1)
+
+
 def period_row(req: Request) -> Safe:
     """Row 3: year buttons, "all" and a from-to form. The choice holds for all pages of the session."""
     current = req.period()
-    this_year = datetime.date.today().year
     parts = [tag('span', t('Zeitraum:'))]
-    for year in range(this_year, this_year - YEARS_SHOWN, -1):
+    for year in _years(req):
         on = current == (f'{year}-01-01', f'{year}-12-31')
         parts.append(tag('a', str(year), href=req.url(year=year, **{'from': None, 'to': None}),
                          cls='pill active' if on else 'pill'))
@@ -269,6 +275,14 @@ def tick(name: str, value, label: str, checked: bool = False, **more) -> Safe:
 def tick_all(form: str = None) -> Safe:
     """The heading of a column of such boxes: ticks all rows of the list or none. It has no name, so it is not sent."""
     return tag('input', type='checkbox', data_tick_all=True, title=t('Alle auswählen'), aria_label=t('Alle auswählen'), form=form)
+
+
+def cut_note(shown: list, count: int):
+    """Says that a list is not complete. A page with thousands of boxes helps nobody."""
+    if count <= len(shown):
+        return None
+    return tag('p', t('Gezeigt sind {shown} von {count}. Bitte mit Suche oder Zeitraum eingrenzen.').format(
+        shown=len(shown), count=count), cls='warnColor')
 
 
 def icon_link(sign: str, href: str, title: str) -> Safe:

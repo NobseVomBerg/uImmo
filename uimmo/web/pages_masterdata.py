@@ -30,7 +30,7 @@ COST_FIELDS = [
     forms.Field('BetrKVNo', 'Nr. in § 2 BetrKV', 'int'),
     forms.Field('Keywords', 'Stichwörter', 'textarea', max_length=600,
                 help='Mit Komma getrennt. Wörter aus Verwendungszweck oder Dokument, die auf diese Kostenart zeigen.'),
-    forms.Field('SortOrder', 'Reihenfolge', 'int'),
+    forms.Field('SortOrder', 'Reihenfolge', 'int', help='In Abrechnungen und Übersichten. Auswahllisten sind alphabetisch.'),
     forms.Field('IsActive', 'Aktiv', 'bool'),
 ]
 
@@ -47,7 +47,7 @@ def _costs_page(req: Request, selected=None, values=None, errors=None, status: i
         'Kostenart': lambda c: c['Name'], 'Art': lambda c: COST_KINDS[c['Kind']],
         'Gruppe': lambda c: COST_GROUPS.get(c['CostGroup'], ''), 'umlagef.': (lambda c: c['IsAllocatable'], True),
         'Schlüssel': lambda c: letter.key_label(c['AllocationKey'], c['MeterType']) if c['IsAllocatable'] else '',
-        'BetrKV': lambda c: c['BetrKVNo']})
+        'BetrKV': lambda c: c['BetrKVNo']}, 'Kostenart')
     lines = []
     for row in order.apply(db.q('SELECT * FROM CostTypes ORDER BY SortOrder, ID')):
         lines.append(layout.row([row['Name'], COST_KINDS[row['Kind']], COST_GROUPS.get(row['CostGroup'], ''),

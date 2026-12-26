@@ -277,12 +277,7 @@ def attach(db, document_id, tx_ids: list, book: dict = None) -> dict:
     doc = db.get('Documents', document_id)
     if doc is None:
         raise NotFound('document')
-    rows = {tx_id: db.get('BankTransactions', tx_id) for tx_id in dict.fromkeys(tx_ids)}
-    if not rows:
-        raise ValidationError('Bitte mindestens eine Kontobewegung ankreuzen.')
-    if None in rows.values():
-        raise ValidationError('Eine der Kontobewegungen gibt es nicht mehr. Bitte die Liste neu laden.')
-    paid = [dict(row) for row in rows.values()]
+    paid = banking.ticked(db, tx_ids)
     waiting = [tx for tx in paid if tx['Status'] == 'open'] if book else []
     if waiting and is_contract(doc):
         raise ValidationError('Mieten werden unter „Zahlungen der Mieter“ oder an der Kontobewegung gebucht, nicht am Vertrag. '
@@ -298,7 +293,7 @@ def attach(db, document_id, tx_ids: list, book: dict = None) -> dict:
             banking.book(db, tx['ID'], [{'AmountCents': tx['AmountCents'], 'Text': text[:300], **common, **shares[tx['ID']]}],
                          source='document')
     crossing = sum(len(banking.split_by_year({'AmountCents': tx['AmountCents'], **shares[tx['ID']]})) > 1 for tx in waiting)
-    return {'Linked': len(set(rows) - known), 'Booked': len(waiting), 'Crossing': crossing}
+    return {'Linked': len({tx['ID'] for tx in paid} - known), 'Booked': len(waiting), 'Crossing': crossing}
 
 
 def pay_in_cash(db, document_id) -> int:

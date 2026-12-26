@@ -584,6 +584,53 @@ class Oddities(Steps):
         row = self.rows(self.search(self.open('/transactions?status=booked&year=all'), 'nach Sturm'))
         self.expect(len(row) == 1 and row[0][4] == 'Instandhaltung / Reparatur', f'Am Ende gebucht: {row}')
 
+    @case('Hausgeld, das niemand so nennt: ein Jahr falsch gebucht und auf einmal berichtigt')
+    def house_money_without_its_name(self) -> None:
+        self.whole('Pappel8', 'WEG (Gemeinschaft)', Name='WEG Pappelweg 8', Street='Pappelweg 8', **PLACE, LandArea='800', LivingArea='500',
+                   ShareTotal='1000')
+        self.unit('Pappel8-WE4', 'Pappel8', Name='Wohnung 4', LivingArea='62', Share='95')
+        cents = -24500
+
+        def paid(*months) -> list:
+            return [movement(f'{YEAR}-{month:02d}-02', cents, 'Hausverwaltung Erlengrund', iban(323), f'Pappelweg 8 Whg 4 Nr. {month:02d}')
+                    for month in months]
+        self.bank(*paid(*range(1, 9)))
+        _, (title, safe, lines, _) = self.best('Whg 4 Nr. 01')
+        right = [self.ref('HAUSGELD', 'Pappel8-WE4', '', cents)]
+        self.expect(lines == right and not safe, f'Angeboten wird {title}, {lines}')
+        # somebody takes the name of the payee for what it is about
+        waiting = self.search(self.open('/transactions?status=open&year=all'), 'Erlengrund')
+        done = self.together(waiting, 'Auswahl buchen', 'VERWALTUNG', 'Pappel8')
+        self.expect(done.flash[0] == '8 Kontobewegungen gebucht auf „Verwaltungskosten“, Objekt Pappel8.', f'Gebucht: {done.flash[0]}')
+        self.bank(*paid(9))
+        page, (title, safe, _, _) = self.best('Whg 4 Nr. 09')
+        self.expect(title.endswith('Verwaltungskosten') and not safe, f'{title}: Was an eine WEG geht, sind nie sicher Verwaltungskosten.')
+        self.expect('Dieselbe Gegenseite 8 × Verwaltungskosten' in page.plain(), 'Die Zahlung sagt nicht, wie die anderen gebucht sind.')
+        done = self.together(self.open(page.link('alle zeigen')), 'Auswahl ändern', 'HAUSGELD', expect='warn')
+        self.expect(done.flash[0].startswith('8 Buchungen geändert auf „Hausgeld (WEG)“ (vorher 8 × Verwaltungskosten). Objekt ergänzt: '
+                                             '8 × Pappel8-WE4.\nNicht dabei: 1 × noch offen.'), f'Geändert: {done.flash[0]}')
+        done = self.send(done.form('/transactions/selection'), button='Auswahl buchen')            # it is still ticked, and the kind chosen
+        self.expect(done.flash[0] == '1 Kontobewegung gebucht auf „Hausgeld (WEG)“ (1 × Pappel8-WE4).', f'Der letzte: {done.flash[0]}')
+        self.bank(*paid(10))
+        _, (title, safe, lines, form) = self.best('Whg 4 Nr. 10')
+        self.expect(safe and lines == right, f'Im Oktober wird {title} angeboten, {lines}')
+        self.book(form)
+
+    @case('Einkäufe vom Mietkonto: alle auf einmal privat, einer war doch für das Haus')
+    def shopping_from_the_rent_account(self) -> None:
+        self.bank(*(movement(f'{YEAR}-10-{day:02d}', -1000 - 7 * day, shop, account, f'Kartenzahlung Kasse {day}')
+                    for day in range(1, 13) for shop, account in [(('Feinkost Olive', iban(312)), ('Buchhandlung Eselsohr', iban(313)))[day % 2]]))
+        page = self.search(self.open('/transactions?status=open&year=all'), 'Kartenzahlung Kasse')
+        done = self.together(page, 'Auswahl buchen', 'PRIVAT')
+        self.expect(done.flash[0].startswith('12 Kontobewegungen gebucht auf „Privat (Entnahme / Einlage)“'), f'Gebucht: {done.flash[0]}')
+        page = self.search(self.open('/transactions?status=&year=all'), 'Kartenzahlung Kasse')
+        self.together(page, 'Buchungen aufheben', '', '', 'Kasse 7')
+        page = self.search(self.open('/transactions?status=&year=all'), 'Kartenzahlung Kasse')
+        done = self.together(page, 'Auswahl buchen', 'SONSTIGE_AUSGABE', 'Mühle', expect='warn')               # "all" once more, by mistake
+        self.expect('Nicht dabei: 11 × schon gebucht' in done.flash[0], f'Was schon gebucht war, muss bleiben: {done.flash[0]}')
+        kinds = [row[4] for row in self.rows(done)]
+        self.expect(kinds.count('Privat (Entnahme / Einlage)') == 11 and kinds.count('Sonstige Ausgabe') == 1, f'Am Ende steht da: {kinds}')
+
     @case('Kontoauszüge überschneiden sich, ein Import wird zurückgenommen')
     def overlapping_statements(self) -> None:
         rows = [movement(f'{YEAR}-09-{day:02d}', -1000 - day, 'Bäckerei Krume', iban(311), f'Brötchen Nr. {day}')

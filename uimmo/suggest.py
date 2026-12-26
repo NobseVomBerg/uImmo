@@ -16,10 +16,14 @@ Where a suggestion comes from, in the order they are tried:
               the bank account or the name of the sender.
 ``transfer``  the other side is one of the client's own accounts.
 ``rule``      a rule, written by hand or learned from an earlier booking.
-``keyword``   a word in the purpose that belongs to a cost type, or a known supplier.
+``keyword``   a word in the purpose that belongs to a cost type, or a known supplier. What an association of flat owners or
+              its manager gets is house money, whether the purpose says so or not.
 
 :func:`plan` does the same for everything the tenants of a lease have paid and nobody has booked yet.
 """
+import re
+from collections import Counter
+
 from . import contacts, files, leases, properties, tenancies, tenant_payments
 from .errors import ValidationError
 from .suggestion import SAFE_SCORE, Suggestion
@@ -30,6 +34,12 @@ from .util import add_months, clean_iban, fold, keyword_count, month_start, sque
 PAID_BACK = ('gutschrift', 'guthaben', 'erstattung', 'rueckzahlung', 'ueberzahlung', 'storno')
 #: what is booked for a tenancy; a keyword that finds one of these says less than a lease that does
 TENANCY = frozenset({*leases.RENT_CODES, 'KAUTION', 'BK_ABRECHNUNG'})
+# an association of flat owners: "WEG" as a word of its own with the one after it, or what else it is called
+_WEG, _OWNERS = re.compile(r'(?<![\w.-])(weg|w\.\s?e\.\s?g\.)(?!\w)\W*(\w*)', re.I), ('eigentuemergem', 'eigentgem', 'wohnungseig')
+_STREET = re.compile(r'(?:weg|str|stra(?:ss|ß)e|allee|platz|gasse|ring|damm|ufer|hof)$|^(?:geld|beitrag|konto|umlage)', re.I)
+# who manages houses, by their name; an authority does not
+_MANAGER = re.compile(''.join(f'(?<!{of})' for of in ('stadt', 'gemeinde', 'kreis', 'amts', 'bezirks', 'landes', 'finanz', 'kirchen')) + 'verwaltung')
+_BILLED = frozenset({'rechnung', 'rechnungsnr', 'rechnungsnummer', 'rg', 'rgnr'})
 
 
 class Context:
@@ -48,8 +58,10 @@ class Context:
         self.cost_by_id = {c['ID']: c for c in self.cost_types}
         self.props = properties.tree(db)
         self.prop_by_id = {p['ID']: p for p in self.props}
+        self.shared = [p for p in self.props if p['OwnershipType'] == 'Condominium']        # the houses of several owners
         self._mentioned = {}
         self.rules = [dict(r) for r in db.q('SELECT * FROM BookingRules WHERE IsActive = 1 ORDER BY HitCount DESC, ID')]
+        self._times = {}
         self.own_ibans = {r['IBAN'] for r in db.q("SELECT IBAN FROM BankAccounts WHERE IBAN <> ''")}
         self.owners = contacts.Owners(db)
         self.contact_by_iban = {}
@@ -163,29 +175,82 @@ class Context:
                     return True
         return False
 
-    def mentioned(self, purpose: str):
-        """The property a purpose names, or None (:func:`uimmo.properties.find_mentioned`)."""
+    def times(self, rule) -> int:
+        """How many payments are booked the way a learned rule says (:func:`uimmo.banking.times_booked`)."""
+        from . import banking
+        if rule['ID'] not in self._times:
+            self._times[rule['ID']] = banking.times_booked(self.db, rule)
+        return self._times[rule['ID']]
+
+    def mentioned(self, purpose: str, cost_type=None):
+        """The property a purpose names, or None (:func:`uimmo.properties.find_mentioned`). For house money "Whg 2" is enough if
+        there is only one house of several owners."""
         if purpose not in self._mentioned:
             self._mentioned[purpose] = properties.find_mentioned(self.props, purpose)[0]
-        return self._mentioned[purpose]
+        named = self._mentioned[purpose]
+        if named is None and cost_type and cost_type['CostGroup'] == 'weg' and len(self.shared) == 1:
+            return properties.unit_mentioned(self.props, self.shared[0], purpose)[0]
+        return named
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
-def guess_property(ctx: Context, tx):
-    """``(PropertyID, reason)`` for a transaction without a lease, or ``(None, '')``."""
-    named = ctx.mentioned(tx['Purpose'])
+def guess_property(ctx: Context, tx, cost_type=None):
+    """``(PropertyID, reason)`` for a transaction without a lease, or ``(None, '')``. Private money and what goes from one own
+    account to another is for no property."""
+    group = cost_type['CostGroup'] if cost_type else ''
+    if group == 'transfer':
+        return None, ''
+    named, linked = ctx.mentioned(tx['Purpose']), ctx.account_property.get(tx['BankAccountID'])
     if named:
-        return named['ID'], f"Verwendungszweck nennt {named['Abbreviation']}"
-    linked = ctx.account_property.get(tx['BankAccountID'])
-    if linked:
-        return linked, 'Konto gehört zu diesem Objekt'
-    if ctx.only_property:
-        return ctx.only_property, 'einziges Objekt'
-    return None, ''
+        found, why = named['ID'], f"Verwendungszweck nennt {named['Abbreviation']}"
+    elif linked:
+        found, why = linked, 'Konto gehört zu diesem Objekt'
+    else:
+        found, why = ctx.only_property, 'einziges Objekt' if ctx.only_property else ''
+    return _flat_of_association(ctx, tx, found, why) if group == 'weg' else (found, why)
+
+
+def _flat_of_association(ctx: Context, tx, found, why: str):
+    """What an association of flat owners gets is paid for a flat. If the purpose names no house, the only one there is with
+    several owners is meant; and in that house the flat it names ("Whg 2"), or the only one."""
+    only = ctx.shared[0]['ID'] if len(ctx.shared) == 1 else None
+    if only and not ctx.mentioned(tx['Purpose']) and only not in (found, ctx.prop_by_id.get(found, {}).get('ParentID')):
+        found, why = only, 'einzige WEG im Bestand'
+    house = next((prop for prop in ctx.shared if prop['ID'] == found), None)
+    if house is None:
+        return found, why
+    flats = [prop for prop in ctx.props if prop['ParentID'] == found]
+    flat = properties.unit_mentioned(ctx.props, house, tx['Purpose'])[0] or (flats[0] if len(flats) == 1 else None)
+    return (flat['ID'], f"{why}, darin {flat['Abbreviation']}") if flat else (found, why)
+
+
+def names_association(text: str) -> bool:
+    """Does a text name an association of flat owners? "WEG" is one at the beginning ("WEG Birkenweg 12"), after a house number
+    ("Birkenweg 12 WEG"), before the name of a street and in capitals after a word that is not. "Neuer Weg 7" and "AM WEG" are
+    streets."""
+    if any(mark in squeeze(text) for mark in _OWNERS):
+        return True
+    for found in _WEG.finditer(text):
+        before = text[:found.start()].split()
+        if not before or re.search(r'\d\s?[a-z]?$', ' '.join(before[-2:]), re.I) or _STREET.search(found.group(2)) \
+                or found.group(1).isupper() and not before[-1].isupper():
+            return True
+    return False
+
+
+def as_kind(ctx: Context, tx, cost_type, property_id=None) -> dict:
+    """The one line of a booking for a kind of cost: its property, if none is given, and its contact are those the app recognises."""
+    supplier, _ = _supplier(ctx, tx)
+    return _line(tx['AmountCents'], cost_type, property_id or guess_property(ctx, tx, cost_type)[0], None,
+                 supplier['ID'] if supplier else None, tx['Purpose'][:120])
 
 
 # ── sources ──────────────────────────────────────────────────────────────────
+
+def _is_paid_back(tx) -> bool:
+    return tx['AmountCents'] > 0 and any(word in squeeze(tx['Purpose']) for word in PAID_BACK)
+
 
 def _direction_ok(cost_type, incoming: bool, paid_back: bool) -> bool:
     """Does the money flow the way this kind of cost does? A supplier who pays something back turns it round."""
@@ -201,11 +266,12 @@ def _keyword_guess(ctx: Context, tx, purpose_only: bool = False):
 
     Keywords in the purpose come first, those in the name of the other party only break ties:
     the purpose says what a payment is for, the name only who got it ("Hausgeld" paid to a
-    "Hausverwaltung" is Hausgeld, not administration)."""
+    "Hausverwaltung" is Hausgeld, not administration). And who writes "Hausgeld" pays it, whatever else
+    stands beside it: the manager it goes to, or what it covers ("Hausgeld mit Heizkosten")."""
     purpose, name = tx['Purpose'], '' if purpose_only else tx['CounterpartyName']
     purpose_flat, purpose_words, name_flat, name_words = squeeze(purpose), set(fold(purpose).split()), squeeze(name), set(fold(name).split())
-    paid_back = tx['AmountCents'] > 0 and any(word in purpose_flat for word in PAID_BACK)
-    best, best_hits, best_weight = None, [], (False, 0, 0)
+    paid_back = _is_paid_back(tx)
+    best, best_hits, best_weight = None, [], (False, False, 0, 0)
     for cost_type in ctx.cost_types:
         if not _direction_ok(cost_type, tx['AmountCents'] > 0, paid_back):
             continue
@@ -218,7 +284,7 @@ def _keyword_guess(ctx: Context, tx, purpose_only: bool = False):
                 hits.append(keyword)
                 in_name += len(mark)
         # the purpose decides, the name breaks ties; money paid back lowers the cost it was paid for
-        weight = (paid_back and cost_type['Kind'] == 'expense', in_purpose, in_name)
+        weight = (paid_back and cost_type['Kind'] == 'expense', cost_type['Code'] == 'HAUSGELD' and in_purpose > 0, in_purpose, in_name)
         if hits and weight > best_weight:
             best, best_hits, best_weight = cost_type, hits, weight
     return best, best_hits
@@ -251,10 +317,12 @@ def _supplier(ctx: Context, tx):
 def _rule_suggestions(ctx: Context, tx) -> list:
     """Suggestions from rules. All criteria of a rule must hold. On top of the base score:
 
-    * up to ten points for how often the rule was confirmed, ten for a rule written by hand;
+    * up to ten points for how many payments are booked the way the rule says, ten for a rule written by hand;
     * five when the purpose carries a keyword of the rule's cost type, and fifteen off when
       it carries the keyword of another one - a supplier that bills water and electricity
       from one account is told apart by what the purpose says;
+    * fifteen off for "administration" learned from a payment that looks like house money: it was the only proposal
+      once. Who means it writes that rule by hand;
     * five when the purpose names the rule's property, fifteen off when it names another;
       a house and its flats do not contradict each other, but only the only flat of a house
       is confirmed by the house being named.
@@ -265,13 +333,13 @@ def _rule_suggestions(ctx: Context, tx) -> list:
     purpose = fold(tx['Purpose'])
     direction = 'in' if tx['AmountCents'] > 0 else 'out'
     by_keyword, _ = _keyword_guess(ctx, tx, purpose_only=True) if ctx.rules else (None, [])
-    named = ctx.mentioned(tx['Purpose'])
     for rule in ctx.rules:
         if rule['LeaseID'] or rule['Direction'] not in ('any', direction):
             continue
         cost_type = ctx.cost_by_id.get(rule['CostTypeID'])
         if cost_type is None:
             continue
+        named = ctx.mentioned(tx['Purpose'], cost_type)
         checks = []
         if rule['MatchIBAN']:
             checks.append((rule['MatchIBAN'] == iban, 85, 'Bankverbindung'))
@@ -281,16 +349,22 @@ def _rule_suggestions(ctx: Context, tx) -> list:
             checks.append((fold(rule['MatchPurpose']) in purpose, 70, 'Verwendungszweck'))
         if not checks or not all(hit for hit, _, _ in checks):
             continue
-        score = max(base for _, base, _ in checks) + min(10, rule['HitCount']) + (0 if rule['IsLearned'] else 10)
+        times = ctx.times(rule) if rule['IsLearned'] else 0
+        score = max(base for _, base, _ in checks) + (min(10, times) if rule['IsLearned'] else 10)
         property_id = rule['PropertyID']
         reasons = [('gelernte Regel: ' if rule['IsLearned'] else 'Regel: ') + ' und '.join(why for _, _, why in checks)]
-        if rule['HitCount'] > 1:
-            reasons.append(f"{rule['HitCount']}-mal so gebucht")
-        if _purpose_has_keyword(cost_type, tx):
+        if times > 1:
+            reasons.append(f'{times}-mal so gebucht')
+        said = _purpose_has_keyword(cost_type, tx) and not (
+            cost_type['Code'] == 'VERWALTUNG' and by_keyword is not None and by_keyword['Code'] == 'HAUSGELD')      # "Hausgeld Hausverwaltung …"
+        if said:
             score += 5
         elif by_keyword is not None:
             score -= 15
             reasons.append(f"Verwendungszweck deutet auf {by_keyword['Name']}")
+        elif cost_type['Code'] == 'VERWALTUNG' and rule['IsLearned'] and _for_association(ctx, tx):
+            score -= 15
+            reasons.append('an eine WEG geht meist Hausgeld')
         if named is not None and property_id:
             if property_id == named['ID']:
                 score += 5
@@ -305,31 +379,54 @@ def _rule_suggestions(ctx: Context, tx) -> list:
                 score -= 15
                 reasons.append(f"Verwendungszweck nennt {named['Abbreviation']}")
         if not property_id:
-            property_id, why = guess_property(ctx, tx)
+            property_id, why = guess_property(ctx, tx, cost_type)
             if why:
                 reasons.append(why)
         out.append(Suggestion(max(1, min(99, score)), 'rule', cost_type['Name'], reasons,
                               [_line(tx['AmountCents'], cost_type, property_id, None, rule['ContactID'],
-                                     tx['Purpose'][:120])], key=f"rule{rule['ID']}"))
+                                     tx['Purpose'][:120])], key=f"rule{rule['ID']}",
+                              # corrected since, and nobody has confirmed it again; what the purpose says outweighs that
+                              details={'Refuted': bool(rule['IsLearned']) and not rule['HitCount'] and not said, 'raw': score}))
     return out
+
+
+def _for_association(ctx: Context, tx) -> str:
+    """Why a payment is house money though its purpose names no kind of cost, or ''.
+
+    It goes to an association of flat owners, or to a manager while the house it is for - or, if nothing says which, any house
+    of this stock - belongs to several owners."""
+    house_money = ctx.cost_by_code.get('HAUSGELD')
+    if house_money is None or not _direction_ok(house_money, tx['AmountCents'] > 0, _is_paid_back(tx)):
+        return ''
+    if names_association(tx['CounterpartyName']):
+        why = 'Gegenseite ist eine WEG'
+    elif names_association(tx['Purpose']) and _BILLED.isdisjoint(fold(tx['Purpose']).split()):
+        why = 'Verwendungszweck nennt eine WEG'
+    elif _MANAGER.search(squeeze(tx['CounterpartyName'])) and _has_several_owners(ctx, tx):
+        why = 'Hausverwaltung einer WEG'
+    else:
+        return ''
+    said, _ = _keyword_guess(ctx, tx, purpose_only=True)
+    return why if said is None or said['Kind'] == 'income' else ''
+
+
+def _has_several_owners(ctx: Context, tx) -> bool:
+    """Does the house a payment is for belong to an association? Without knowing which house: does any?"""
+    prop = ctx.prop_by_id.get(guess_property(ctx, tx)[0])
+    return bool(ctx.shared) if prop is None else ctx.prop_by_id.get(prop['ParentID'], prop) in ctx.shared
 
 
 def _keyword_suggestions(ctx: Context, tx) -> list:
     cost_type, hits = _keyword_guess(ctx, tx)
+    guesses = [(cost_type, 40 + min(20, 10 * (len(hits) - 1)), 'Stichwort ' + ', '.join(f'„{h}“' for h in hits[:3]))] if hits else []
+    for_association = _for_association(ctx, tx)
+    if for_association:
+        # "Hausverwaltung" says who gets the money and not what for: their own work is the second guess
+        guesses = [(ctx.cost_by_code['HAUSGELD'], 40, for_association)] + [(other, 35, why) for other, _, why in guesses]
     supplier, how = _supplier(ctx, tx)
-    if cost_type is None:
-        return []
-    score = 40 + min(20, 10 * (len(hits) - 1))
-    reasons = ['Stichwort ' + ', '.join(f'„{h}“' for h in hits[:3])]
-    if supplier:
-        score += 10
-        reasons.append(f'Kontakt {contacts.display_name(supplier)} ({how})')
-    property_id, why = guess_property(ctx, tx)
-    if why:
-        reasons.append(why)
-    return [Suggestion(score, 'keyword', cost_type['Name'], reasons,
-                       [_line(tx['AmountCents'], cost_type, property_id, None, supplier['ID'] if supplier else None,
-                              tx['Purpose'][:120])], key=f"kw{cost_type['ID']}")]
+    known, points = ([f'Kontakt {contacts.display_name(supplier)} ({how})'], 10) if supplier else ([], 0)
+    return [Suggestion(score + points, 'keyword', kind['Name'], [why, *known, *filter(None, [guess_property(ctx, tx, kind)[1]])],
+                       [as_kind(ctx, tx, kind)], key=f"kw{kind['ID']}") for kind, score, why in guesses]
 
 
 def _transfer_suggestions(ctx: Context, tx) -> list:
@@ -396,7 +493,7 @@ def _document_suggestions(ctx: Context, tx, fallback) -> list:
         if not property_id:
             property_id = fallback.lines[0]['PropertyID'] if fallback else None
             if not property_id:
-                property_id, why = guess_property(ctx, tx)
+                property_id, why = guess_property(ctx, tx, cost_type)
                 if why:
                     reasons.append(why)
         period = (doc['PeriodFrom'], doc['PeriodTo']) if doc['PeriodFrom'] else None
@@ -415,19 +512,24 @@ def suggest(db, tx, ctx: Context = None) -> list:
     by_lease = _tenant_ways(ctx, tx)
     found = by_lease + _transfer_suggestions(ctx, tx)
     by_rule = sorted(_rule_suggestions(ctx, tx), key=lambda s: -s.score)
-    if len(by_rule) > 1 and by_rule[0].score - by_rule[1].score < 5 and (
-            by_rule[0].lines[0]['CostTypeID'], by_rule[0].lines[0]['PropertyID']) != (
-            by_rule[1].lines[0]['CostTypeID'], by_rule[1].lines[0]['PropertyID']):
+    rivals = len(by_rule) > 1 and by_rule[0].score - by_rule[1].score < 5 and (
+        by_rule[0].lines[0]['CostTypeID'], by_rule[0].lines[0]['PropertyID']) != (
+        by_rule[1].lines[0]['CostTypeID'], by_rule[1].lines[0]['PropertyID'])
+    # what most payments of this payee are booked as was corrected on one of them: a mistake, or that one an exception?
+    disputed = bool(by_rule) and by_rule[0].details['Refuted']
+    for candidate in by_rule:
+        if candidate.details['Refuted']:
+            candidate.doubt('zuletzt anders gebucht', 10)
+    for candidate in by_rule if disputed else by_rule[:2] if rivals else ():
         # one supplier, two kinds of cost, and nothing in the purpose that tells them apart
-        for candidate in by_rule[:2]:
-            candidate.doubt('mehrere Regeln passen gleich gut')
-    named = ctx.mentioned(tx['Purpose'])
+        candidate.doubt('mehrere Regeln passen gleich gut')
     for candidate in by_rule:
         # one payee, one kind of cost, several objects (a town that sends the land tax for each
         # flat): a rule is only as good as the purpose naming exactly its object
         line = candidate.lines[0]
+        named = ctx.mentioned(tx['Purpose'], ctx.cost_by_id[line['CostTypeID']])
         others = any(other.lines[0]['CostTypeID'] == line['CostTypeID'] and other.lines[0]['PropertyID'] != line['PropertyID']
-                     for other in by_rule)
+                     and not other.details['Refuted'] for other in by_rule)
         if others and (named is None or named['ID'] != line['PropertyID']):
             candidate.doubt('für diesen Empfänger gibt es Regeln zu mehreren Objekten')
     by_word = _keyword_suggestions(ctx, tx)
@@ -444,8 +546,9 @@ def suggest(db, tx, ctx: Context = None) -> list:
     plain = by_rule + by_word
     plain.sort(key=lambda s: -s.score)
     found += _document_suggestions(ctx, tx, plain[0] if plain else None) + plain
-    # equal scores: the lease that fits better before the cap at 99, then receipts, then by name
-    found.sort(key=lambda s: (-s.score, s.kind != 'lease', -s.details.get('raw', 0), s.kind != 'document', s.title))
+    # equal scores: the lease that fits better before the cap at 99, then receipts, then the rule more payments speak for, then by name
+    found.sort(key=lambda s: (-s.score, s.kind != 'lease', -s.details['raw'] if s.kind == 'lease' else 0, s.kind != 'document',
+                              -s.details.get('raw', 0), s.title))
     unique, seen = [], set()
     for item in found:
         # a rule and a keyword that say the same are one suggestion, not two
@@ -459,14 +562,14 @@ def suggest(db, tx, ctx: Context = None) -> list:
 
 
 def book_safe(db, tx_ids: list) -> dict:
-    """Book every listed open transaction whose best suggestion is safe. Returns the counts.
+    """Book every listed open transaction whose best suggestion is safe. Returns the counts, ``Kinds`` how many as what.
 
     In the order of their days: what tenants still owe shows only when all they paid before is booked.
     The context is rebuilt after every booking: a receipt must not be used twice, and a rule
     learned from one booking may make the next one safe.
     """
     from . import banking
-    booked, skipped, ctx = 0, 0, Context(db)
+    booked, skipped, kinds, ctx = 0, 0, Counter(), Context(db)
     for tx in sorted((banking.get_transaction(db, tx_id) for tx_id in tx_ids), key=lambda tx: (tx['BookingDate'], tx['ID'])):
         if tx['Status'] != 'open':
             continue
@@ -475,11 +578,12 @@ def book_safe(db, tx_ids: list) -> dict:
         if found and found[0].safe:
             banking.book(db, tx['ID'], found[0].lines, source='suggestion', document_id=found[0].document_id)
             booked += 1
+            kinds[found[0].kinds] += 1
             ctx.booked.add(tx['ID'])
             ctx = Context(db, ctx)
         else:
             skipped += 1
-    return {'Booked': booked, 'Skipped': skipped}
+    return {'Booked': booked, 'Skipped': skipped, 'Kinds': dict(kinds)}
 
 
 # ── the payments of a tenant one after the other ─────────────────────────────

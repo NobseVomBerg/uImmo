@@ -98,7 +98,7 @@ Jeder Fall lässt sich einzeln durchspielen:
 | Objekte | Ganze Objekte (Alleineigentum, WEG) und ihre Einheiten, Eigentümer, Konten, Bilder, Dokumente |
 | Kontakte | Eigentümer, Mieter, Dienstleister mit Bankverbindungen |
 | Mietverträge | Mieter, Miethöhe im Zeitverlauf mit Vorschlägen aus alten Abrechnungen und Zahlungen, Mieterkonto (Soll gegen Ist), Kaution; alle offenen Zahlungen eines Mieters auf einer Seite, auch nach einem Umzug im Haus; ein hochgeladener Mietvertrag führt zum vorbelegten Formular |
-| Buchungen | Kontobewegungen mit Vorschlägen, Aufteilung, Journal, Jahresübersicht nach Nutzung (vermietet, privat, Firma), Import (CAMT, CSV), Regeln |
+| Buchungen | Kontobewegungen mit Vorschlägen, einzeln oder viele auf einmal gebucht, geändert, aufgehoben; Aufteilung, Journal, Jahresübersicht nach Nutzung (vermietet, privat, Firma), Import (CAMT, CSV), Regeln |
 | Dokumente | Rechnungen, Verträge und Unterlagen mit Erkennung und Fundstellen; beliebig viele Zahlungen je Dokument und Dokumente je Zahlung |
 | Bilder | Bilder mit Vorschau und Vollansicht |
 | Abrechnungen | Nebenkostenabrechnung: Posten, Schlüssel, Ergebnis je Nutzer, passende neue Vorauszahlung, PDF je Mietvertrag |

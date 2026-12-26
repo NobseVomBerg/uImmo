@@ -184,6 +184,11 @@ def _marked_unit(units: list, top: dict, folded: str):
     return None, ''
 
 
+def unit_mentioned(props: list, house: dict, text: str):
+    """The unit of a house a text talks about without naming the house ("Whg 2"): ``(unit, mark)`` or ``(None, '')``."""
+    return _marked_unit([prop for prop in props if prop['ParentID'] == house['ID']], house, fold(text))
+
+
 def find_mentioned(props: list, text: str):
     """The property a text (purpose of a transfer, text of a receipt) talks about.
 

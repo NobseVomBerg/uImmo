@@ -17,8 +17,11 @@
      data-toggle="#id"              show or hide another element
      data-only-for="Name=a,b"       on a row of a form: shown only while the select "Name" has one of these
                                     values, or one of the boxes with this name and value is ticked
-     data-pick="cents"              on a table row with a box to tick: a click on the row ticks it; the element
-                                    with data-picked in the same form says how many are ticked and their sum
+     data-pick="cents"              on a table row with a box to tick: a click on the row ticks it, one with the shift key
+                                    all rows from the last one on; the element with data-picked in the same form
+                                    says how many are ticked and their sum
+     data-keep-ticks="list"         on such a form whose rows also open something: the ticks of the list with this name
+                                    are still there afterwards
      data-ticks="id"                on a field: typing into it ticks the box with this ID
      data-recent="name"             on a search field: offer the last searches, kept in the browser under this name
      #flash                         message of the last action, shown once
@@ -128,9 +131,10 @@
         }
         var target = submitter && submitter.getAttribute('formaction');
         if (target) form.action = target;
+        keepTicks(form, true);
         form.submit();
       });
-    }
+    } else keepTicks(form, true);
   }, true);
 
   document.addEventListener('click', function (e) {
@@ -149,17 +153,33 @@
       if (target) target.classList.toggle('hidden');
       return;
     }
+    var pick = e.target.closest('tr[data-pick]');
+    var box = pick && pick.querySelector('input[type="checkbox"]');
+    if (box && e.target === box) { tickRows(box, e.shiftKey); return; }
     var row = e.target.closest('tr[data-href]');
-    if (row && !e.target.closest('a, button, input, select, label, img[data-lightbox]')) {
+    var cell = box && e.target.closest('.tickCell');        // the room around a box belongs to it, also where the row opens something
+    if (row && !cell && !e.target.closest('a, button, input, select, label, img[data-lightbox]')) {
       window.location.href = row.getAttribute('data-href');
       return;
     }
-    var pick = e.target.closest('tr[data-pick]');
-    var box = pick && pick.querySelector('input[type="checkbox"]');
-    if (box && !e.target.closest('a, button, input, select, label')) {
+    if (box && (cell || !row) && !e.target.closest('a, button, input, select, label')) {
       box.checked = !box.checked;
-      showPicked(box.form);
+      tickRows(box, e.shiftKey);
     }
+  });
+
+  /* A box of a list was ticked or unticked; with the shift key all rows between it and the last one before it follow. */
+  var lastTicked = null;
+  function tickRows(box, all) {
+    var boxes = Array.prototype.slice.call(box.closest('table').querySelectorAll('tr[data-pick] input[type="checkbox"]'));
+    var from = all ? boxes.indexOf(lastTicked) : -1, to = boxes.indexOf(box);
+    if (from >= 0) boxes.slice(Math.min(from, to), Math.max(from, to)).forEach(function (other) { other.checked = box.checked; });
+    lastTicked = box;
+    showPicked(box.form);
+  }
+  /* such a click must not mark the text between the two rows as well */
+  document.addEventListener('mousedown', function (e) {
+    if (e.shiftKey && e.target.closest('tr[data-pick]') && !e.target.closest('input:not([type="checkbox"]), select')) e.preventDefault();
   });
 
   /* Rows of a form that belong to a choice of the same form ("Betrag" only while one of the types
@@ -181,6 +201,7 @@
   function showPicked(form) {
     var out = form && form.querySelector('[data-picked]');
     if (!out) return;
+    keepTicks(form);
     var count = 0, cents = 0;
     form.querySelectorAll('tr[data-pick]').forEach(function (row) {
       var box = row.querySelector('input[type="checkbox"]');
@@ -193,6 +214,25 @@
       all.indeterminate = count > 0 && !all.checked;
     }
   }
+
+  /* Who looks at one of the rows of a list finds the others still ticked when it is back. The browser keeps the ticks for
+     this tab and the last list only - with another filter it is another list - and until the form is sent. */
+  var TICKS = 'uimmo.ticks';
+  function keepTicks(form, sent) {
+    var list = form.getAttribute('data-keep-ticks'), ids = [];
+    if (!list) return;
+    form.querySelectorAll('tr[data-pick] input[type="checkbox"]').forEach(function (box) { if (box.checked) ids.push(box.value); });
+    try {
+      if (ids.length && !sent) sessionStorage.setItem(TICKS, JSON.stringify({list: list, ids: ids})); else sessionStorage.removeItem(TICKS);
+    } catch (e) { /* a browser that keeps nothing: then the ticks are gone */ }
+  }
+  document.querySelectorAll('form[data-keep-ticks]').forEach(function (form) {
+    var kept = {};
+    try { kept = JSON.parse(sessionStorage.getItem(TICKS)) || {}; } catch (e) { /* nothing kept */ }
+    if (kept.list === form.getAttribute('data-keep-ticks') && Array.isArray(kept.ids)) {
+      form.querySelectorAll('tr[data-pick] input[type="checkbox"]').forEach(function (box) { if (kept.ids.indexOf(box.value) >= 0) box.checked = true; });
+    }
+  });
 
   document.querySelectorAll('[data-picked]').forEach(function (out) { showPicked(out.closest('form')); });
 

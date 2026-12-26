@@ -106,13 +106,13 @@ class Steps:
 
     @staticmethod
     def rows(page: Page) -> list:
-        """The rows of the list on the left as lists of texts, without the lines of sums."""
+        """The rows of the list on the left as lists of texts, without the lines of sums and the boxes to tick."""
         table = re.search(r'<table class="listTable[^"]*">.*?<tbody>(.*?)</tbody>', page.text, re.S)
         out = []
         for attributes, cells in re.findall(r'<tr([^>]*)>(.*?)</tr>', table.group(1) if table else '', re.S):
             if 'data-href' in attributes:
                 out.append([' '.join(html.unescape(re.sub(r'<[^>]+>', ' ', cell)).split())
-                            for cell in re.findall(r'<td[^>]*>(.*?)</td>', cells, re.S)])
+                            for cell in re.findall(r'<td(?! class="tickCell")[^>]*>(.*?)</td>', cells, re.S)])
         return out
 
     @staticmethod
@@ -370,6 +370,13 @@ class Steps:
             return self.send(form, changes, expect='error')
         self.book(form, changes)
         return None
+
+    def together(self, page: Page, button: str, code: str = '', place: str = '', *words, expect: str = 'success') -> Page:
+        """Tick rows of the list of movements - those that say one of ``words``, or all -, choose what they are and press a
+        button above the list. ``code``: a kind of cost, ``place``: the key of a property."""
+        changes = {'tx': self.boxes(page, 'tx', *words), **({'cost_type': self.cost_type(code)} if code else {}),
+                   **({'property': self.ids['property'][place]} if place else {})}
+        return self.send(page.form('/transactions/selection'), changes, button=button, expect=expect)
 
     # ── documents, statements ───────────────────────────────────────────────
 

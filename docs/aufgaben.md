@@ -51,6 +51,8 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Die Liste der Kontobewegungen rechnet für jede offene Zeile einen Vorschlag. Mit 60 Wohnungen dauert das auf dem
   Entwicklungsrechner eine gute halbe Sekunde je Seite, wenn zwei Jahre nicht gebucht sind, und eine gute Sekunde bei
   fünf Jahren; ein Blättern fehlt.
+- Die Sonderumlage einer WEG hat keine eigene Kostenart; vorgeschlagen wird sie als Hausgeld.
+- Mehrere auf einmal lassen sich nicht ignorieren, und Buchungen ohne Kontobewegung (Journal) nur einzeln ändern.
 
 - Online-Banking über FinTS. Voraussetzung ist eine Registrierung des Produkts bei der Deutschen
   Kreditwirtschaft; die Zugangsdaten dürfen nicht im Klartext gespeichert werden.

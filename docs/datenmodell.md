@@ -61,7 +61,7 @@ Settlements ─┬─< SettlementItems >── CostTypes
 | `Bookings` | Wofür ein (Teil-)Betrag war: `CostTypeID`, `PropertyID`, `LeaseID`, `ContactID`, `PeriodFrom`/`PeriodTo` (Leistungszeitraum; leer = Buchungsdatum), `LaborCents` (Arbeitskosten nach § 35a EStG), `VatCents` (enthaltene MwSt, immer positiv), `Source`. Ohne `TransactionID` ist es eine Handbuchung (Kasse) |
 | `CostTypes` | Kostenarten: `Kind` (Einnahme, Ausgabe, neutral), `CostGroup`, `IsAllocatable` (umlagefähig), `AllocationKey` und `MeterType` (Standard-Umlageschlüssel), `BetrKVNo`, `Keywords` (Stichwörter für Vorschläge). Eine Mietzahlung wird als Ganzes auf `MIETE` gebucht (seit Schema 3); `KALTMIETE`, `BK_VORAUSZAHLUNG`, `HK_VORAUSZAHLUNG` und `MIETE_SONSTIGE` bleiben für ältere Buchungen und einzeln überwiesene Teile |
 | `PropertyCostKeys` | Abweichender Umlageschlüssel einer Kostenart für ein Objekt; bei Kosten, die kein Mieter trägt, der Schlüssel der Jahresübersicht |
-| `BookingRules` | Regeln für Vorschläge: Merkmale (`MatchIBAN`, `MatchName`, `MatchPurpose`, `Direction`) und Ziel (Kostenart, Objekt, Mietvertrag, Kontakt), `HitCount`, `IsLearned` |
+| `BookingRules` | Regeln für Vorschläge: Merkmale (`MatchIBAN`, `MatchName`, `MatchPurpose`, `Direction`) und Ziel (Kostenart, Objekt, Mietvertrag, Kontakt), `HitCount` (Bestätigungen seit der letzten Berichtigung; 0: gelernt und widerlegt), `IsLearned` |
 
 Eine Kontobewegung ist `booked`, wenn ihre Buchungen ihren Betrag ergeben. Das prüft `banking.book`.
 

@@ -26,6 +26,11 @@ class Suggestion:
         return self.score >= SAFE_SCORE
 
     @property
+    def kinds(self) -> str:
+        """What it is booked as, by the names of the cost types: "Miete + Kaution"."""
+        return ' + '.join(dict.fromkeys(line['CostTypeName'] for line in self.lines))
+
+    @property
     def mark(self) -> str:
         """A short sign of what would be booked. A form carries it, so that nothing else is booked than was shown."""
         said = [[line[name] for name in _BOOKED] for line in self.lines]

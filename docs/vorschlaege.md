@@ -18,8 +18,9 @@ gesammelt gebucht werden.
 | **Mietvertrag** | Geld von oder an einen Mieter | *Wessen Zahlung:* mit einem Dokument des Vertrags verknüpft 60, Bankverbindung eines Mieters 55, Konto, von dem schon für ihn gezahlt wurde 50, nur das Konto anderer offener Zahlungen, die ihn nennen, 45 (nie sicher), Name eines der Mieter als Gegenseite 40 (im Verwendungszweck 20, mit Vorname 30; dazu 10, wenn der Zahler so mit Vornamen heißt), Vertragskennung im Zweck 20, Kürzel der Einheit 10. *Wofür:* Betrag gleich Sollmiete 40, Sollmiete und eine bekannte Rate 40 bis 44, Wort „Miete“ 5 |
 | **Beleg** | Eine Rechnung (Gruppe „Rechnungen und Zahlungsbelege“) mit gleichem Betrag, die noch keine Zahlung hat und nicht „nur abgelegt“ ist | Betrag 40, Belegnummer im Verwendungszweck 35, IBAN des Belegs 25, Name des Ausstellers 15, Zahlung bis 60 Tage nach dem Beleg 10. Der Betrag allein reicht nie |
 | **Umbuchung** | Gegenkonto ist ein eigenes Konto | 92 |
-| **Regel** | Von Hand angelegte oder gelernte Regel | IBAN 85, Name 70, Verwendungszweck 70; dazu bis 10 für die Zahl der Bestätigungen, 10 für eine Regel von Hand |
+| **Regel** | Von Hand angelegte oder gelernte Regel | IBAN 85, Name 70, Verwendungszweck 70; dazu bis 10 für die Zahl der Zahlungen, die gerade so gebucht sind, 10 für eine Regel von Hand |
 | **Stichwort** | Wort einer Kostenart im Verwendungszweck | 40, je weiteres Stichwort 10 (höchstens 60), bekannter Dienstleister 10 |
+| **WEG** | Geld an eine Eigentümergemeinschaft oder ihre Hausverwaltung, ohne Stichwort im Verwendungszweck | Hausgeld 40, Verwaltungskosten 35, bekannter Dienstleister 10 |
 
 ### Schutz vor falscher Sicherheit
 
@@ -53,6 +54,14 @@ gesammelt gebucht werden.
   Verwendungszweck ein Stichwort der Kostenart der Regel, gibt es 5 Punkte; nennt er nur Stichwörter anderer
   Kostenarten, 15 Punkte Abzug. So trennen sich Wasser und Strom vom selben Versorger. Passen zwei Regeln mit
   verschiedenem Ziel gleich gut, ist keine sicher.
+- **Hausgeld ohne das Wort Hausgeld:** Auf dem Kontoauszug steht oft nur „WEG Birkenweg 12“ oder der Name der Hausverwaltung.
+  Geht das Geld an eine WEG, ist es Hausgeld; an eine Hausverwaltung auch, wenn das genannte Haus eine WEG ist oder, ohne
+  genanntes Haus, eine im Bestand steht. „WEG“ zählt am Anfang, nach einer Hausnummer, vor einer Straße und in
+  Großbuchstaben; „Neuer Weg 7“ ist eine Straße (`names_association`). Ihre eigene Arbeit („Verwaltergebühr“) bleibt
+  Verwaltungskosten, und was der Verwendungszweck nennt, geht immer vor. Steht „Hausgeld“ darin, ist es das, auch wenn daneben
+  „Hausverwaltung“ oder „Heizkosten“ steht. Gezahlt wird für eine Wohnung, nicht für das Haus: Vorgeschlagen wird die genannte
+  („Whg 2“ genügt, wenn nur eine WEG im Bestand ist) oder die einzige. Eine gelernte Regel, die daraus Verwaltungskosten macht,
+  ist nie sicher, wenn der Verwendungszweck das nicht selbst sagt; eine von Hand geschriebene schon.
 - **Objekt im Verwendungszweck:** Nennt er das Objekt der Regel, 5 Punkte; nennt er ein anderes, 15 Abzug. Haus
   und Wohnung widersprechen sich nicht, bestätigen sich aber nur, wenn das Haus keine zweite Wohnung hat.
 - **Ein Empfänger, mehrere Objekte:** Schickt eine Stadt die Grundsteuer für jede Wohnung einzeln, gibt es zu
@@ -198,6 +207,13 @@ Beim Buchen mit „Zuordnung merken“:
   `HitCount`.
 
 Eine einmal bestätigte Zuordnung über die IBAN ist beim nächsten Mal mit 86 Punkten sicher.
+
+Eine **Berichtigung** nimmt das zurück (`banking._unlearn`). Wird eine Buchung mit „Zuordnung merken“ geändert, aufgehoben oder
+ignoriert, ist ihrer Regel nicht mehr zu trauen, bis sie jemand bestätigt (`HitCount` 0) – egal, wie oft „Sichere Vorschläge
+buchen“ sie vorher angewendet hat. Sie schlägt noch vor, aber nichts ist sicher, solange die meisten Zahlungen dieses Empfängers
+so gebucht sind: Es kann der Irrtum sein oder die Ausnahme. Sind die anderen berichtigt, gilt das Neue; ist die Regel einmal
+bestätigt, gilt sie wieder. Ist nichts mehr so gebucht, wird sie vergessen. Wer eine gelernte Regel von Hand ändert, macht sie
+zu seiner eigenen; die bleibt.
 
 ### Welches Objekt ist gemeint? (`properties.find_mentioned`)
 

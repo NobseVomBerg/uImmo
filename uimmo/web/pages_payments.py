@@ -42,14 +42,6 @@ def _facts(rows: list) -> Safe:
     return tag('table', [tag('tr', tag('td', t(label)), tag('td', value)) for label, value in rows if value], cls='plainTable')
 
 
-def _cut(shown: list, count: int):
-    """Says that a list is not complete. A page with thousands of boxes helps nobody."""
-    if count <= len(shown):
-        return None
-    return tag('p', t('Gezeigt sind {shown} von {count}. Bitte mit Suche oder Zeitraum eingrenzen.').format(
-        shown=len(shown), count=count), cls='warnColor')
-
-
 def _pills(req: Request, name: str, chosen: str, entries: list) -> list:
     return [tag('a', label, href=req.url(**{name: key}), cls='pill active' if key == chosen else 'pill') for key, label in entries]
 
@@ -74,7 +66,7 @@ def _movement_row(tx: dict, reasons: list, is_linked: bool, can_pick: bool, tick
 
 def _booking_controls(db, doc: dict, book: dict) -> list:
     """The kind of cost and the property the open ones are booked as, with the button for it."""
-    cost_types = [(r['ID'], r['Name']) for r in db.q('SELECT ID, Name FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
+    cost_types = [(row['ID'], row['Name']) for row in banking.cost_types(db)]
 
     def select(name, label, options):
         return tag('label', t(label), ' ', tag('select', [tag('option', '–', value='')] + [
@@ -88,7 +80,7 @@ def _movements_page(req: Request, doc: dict, ticked=(), book: dict = None, statu
     accounts = banking.account_options(db)
     account = next((key for key, _ in accounts if str(key) == req.q('account')), None)
     state = 'open' if req.q('state') == 'open' else ''
-    rows = banking.transactions(db, account, state, req.period(), None, req.q('search'), limit=100000)
+    rows = banking.transactions(db, account, state, req.period(), None, req.q('search'))
     linked = {p['EntityID'] for p in receipts.payments_of(db, doc['ID']) if p['EntityType'] == 'Transaction'}
     fitting, payee = receipts.movements_for(db, doc), receipts.Payee(db, doc)
     counts = {'fit': sum(1 for tx in rows if tx['ID'] in fitting), 'linked': sum(1 for tx in rows if tx['ID'] in linked)}
@@ -115,7 +107,7 @@ def _movements_page(req: Request, doc: dict, ticked=(), book: dict = None, statu
             controls += _booking_controls(db, doc, book or receipts.booked_as(db, doc))
         form = tag('form', forms.hidden(document=doc['ID'], back=req.url()), tag('div', controls, cls='rowWithObjects pickBar'),
                    table, method='post', action='/documents/movements/link')
-    left, stories = [_cut(shown, len(listed)), form], pages_tenancies.stories_of(db, doc)
+    left, stories = [layout.cut_note(shown, len(listed)), form], pages_tenancies.stories_of(db, doc)
     right = [layout.box(_facts([
         ('Dokument', _name(doc)), ('Typ', blocks.document_types_text(doc['DocumentTypes'])), ('Datum', fmt_date(doc['DocumentDate'])),
         ('Betrag', money.fmt(doc['AmountCents'])), ('Nummer', doc['InvoiceNumber']), ('Aussteller', doc['CounterpartyName']),
@@ -231,5 +223,5 @@ def choose(req: Request):
         layout.link_button('Zur Kontobewegung' if entity_type == 'Transaction' else 'Zur Buchung', back, 'gray', small=True),
         title='Dokumente zuordnen'), blocks.documents(req, entity_type, entity_id, back)]
     menu2 = join([type_filter(req), status_pills(req, ('', 'unbooked')), layout.search_box(req)])
-    return layout.page(req, 'transactions', layout.two_columns([_cut(shown, len(listed)), form], right), 'Dokumente zuordnen', menu2,
+    return layout.page(req, 'transactions', layout.two_columns([layout.cut_note(shown, len(listed)), form], right), 'Dokumente zuordnen', menu2,
                        period=True)

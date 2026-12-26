@@ -197,14 +197,23 @@ def turn_every_heading(user, page: Page, address: str) -> None:
 
 
 def test_a_third_click_returns_to_the_usual_order_where_that_is_no_column(user):
-    page = user.open('/masterdata')
+    """Documents to choose for a payment: what fits stands first, and that is no column."""
+    payment = user.targets(user.search(user.open('/transactions?status=&year=all&account=&property='), 'Neues Tor Muehle'))[0]
+    page = user.open(f"/documents/choose?transaction={re.search(r'[?&]id=([0-9]+)', payment).group(1)}&year=all&status=&type=")
     while user.sorted_by(page)[0]:
         page = user.sort(page, user.sorted_by(page)[0])
     usual = cells_of(page)[1]
-    page = user.sort(user.sort(page, 'Kostenart'), 'Kostenart')
-    assert user.sorted_by(page) == ('Kostenart', 'descending')
-    page = user.sort(page, 'Kostenart')
+    page = user.sort(user.sort(page, 'Dokument'), 'Dokument')
+    assert user.sorted_by(page) == ('Dokument', 'descending')
+    page = user.sort(page, 'Dokument')
     assert user.sorted_by(page) == ('', '') and cells_of(page)[1] == usual
+
+
+def test_the_kinds_of_cost_are_listed_by_name():
+    browser = Browser()
+    browser.sign_in('walker', PASSWORD)                     # a new session: no order has been chosen in it yet
+    somebody = oddities.Oddities(browser)
+    assert somebody.sorted_by(somebody.open('/masterdata')) == ('Kostenart', 'ascending')
 
 
 @pytest.mark.parametrize('kind, only_units', [('tops', False), ('units', True)])

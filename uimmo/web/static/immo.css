@@ -127,7 +127,9 @@ a.pill					{ display: inline-block; padding: 1px 7px; border: 1px solid var(--bo
 	.grid2Even			{ --list: calc(50vw - 36px); }
 }
 .movementList			{ --fixed: 222px; --texts: 3.2; }
-.movementList td:nth-child(5)	{ --texts: 2.6; }		/* the score stands before the text */
+.movementList.withTicks	{ --fixed: 250px; }
+.movementList td:nth-last-child(2)	{ --texts: 2.6; }	/* the score stands before the text */
+.listTable .tickCell	{ width: 1%; padding: 1px 4px 0 6px; cursor: pointer; }	/* all of it ticks the box: a near miss must not open the row */
 .journalList			{ --fixed: 526px; --texts: 2; }
 .documentList			{ --fixed: 352px; --texts: 1.8; }
 .documentList td:nth-child(3)	{ --texts: 2.25; }		/* what it is says more than its type */

@@ -21,7 +21,7 @@ import sqlite3
 from . import contacts, files, money
 from .choices import ACCOUNT_TYPES, LINK_TARGETS
 from .errors import NotFound, ValidationError
-from .util import clean_iban, days_inclusive, fold, keyword_count, matching, squeeze, to_date, tokens, valid_iban
+from .util import clean_iban, days_inclusive, fold, keyword_count, matching, natural, squeeze, to_date, tokens, valid_iban
 
 TX_FIELDS = ('BookingDate', 'ValueDate', 'AmountCents', 'CounterpartyName', 'CounterpartyIBAN', 'Purpose',
              'EndToEndID', 'MandateRef', 'CreditorID', 'BankRef')
@@ -215,8 +215,18 @@ def get_transaction(db, tx_id) -> dict:
     return dict(row)
 
 
+def ticked(db, tx_ids) -> list:
+    """The bank transactions a user has ticked in a list, each once, the oldest first."""
+    rows = [db.get('BankTransactions', tx_id) for tx_id in dict.fromkeys(tx_ids)]
+    if not rows:
+        raise ValidationError('Bitte mindestens eine Kontobewegung ankreuzen.')
+    if None in rows:
+        raise ValidationError('Eine der Kontobewegungen gibt es nicht mehr. Bitte die Liste neu laden.')
+    return sorted(map(dict, rows), key=lambda tx: (tx['BookingDate'], tx['ID']))
+
+
 def transactions(db, account_id=None, status: str = '', period=None, property_ids=None, search: str = '',
-                 limit: int = 2000) -> list:
+                 limit: int = None) -> list:
     """Bank transactions, newest first. A property filter keeps the transactions booked to one
     of the properties and every open one (an open transaction belongs to no property yet)."""
     where, params = [], []
@@ -246,6 +256,27 @@ def transactions(db, account_id=None, status: str = '', period=None, property_id
                                                 f"{money.fmt(r['AmountCents'], False)} {money.form_value(r['AmountCents'])} "
                                                 f"{r['CostTypes'] or ''}")
     return rows[:limit]
+
+
+def cost_types(db, allocatable: bool = False) -> list:
+    """The kinds of cost there are to choose from, by their names. (Statements and overviews have an order of their own.)"""
+    rows = db.q('SELECT * FROM CostTypes WHERE IsActive = 1' + (' AND IsAllocatable = 1' if allocatable else ''))
+    return sorted(map(dict, rows), key=lambda row: natural(row['Name']))
+
+
+def same_payee(db, tx) -> dict:
+    """How the other payments from and to the other side of a bank transaction stand: ``{names of the kinds of cost, or the
+    status: count}``. The other side is its account or, without one, its name."""
+    column = 'CounterpartyIBAN' if tx['CounterpartyIBAN'] else 'CounterpartyName'
+    if not tx[column]:
+        return {}
+    out = {}
+    for row in db.q("SELECT Status, (SELECT group_concat(Name, ' + ') FROM (SELECT DISTINCT c.Name FROM Bookings b JOIN CostTypes c "
+                    f'ON c.ID = b.CostTypeID WHERE b.TransactionID = t.ID ORDER BY b.ID)) AS Kinds FROM BankTransactions t WHERE {column} = ? '
+                    "AND ID <> ?" + ("" if column == 'CounterpartyIBAN' else " AND CounterpartyIBAN = ''"), (tx[column], tx['ID'])):
+        said = row['Kinds'] or row['Status']
+        out[said] = out.get(said, 0) + 1
+    return out
 
 
 def bookings_of(db, tx_id) -> list:
@@ -300,15 +331,15 @@ def _checked_lines(db, lines: list, default_date: str) -> list:
 
 def book(db, tx_id, lines: list, source: str = 'manual', learn: bool = True, document_id=None) -> None:
     """Replace the bookings of a transaction by ``lines``. Their amounts must add up to the
-    transaction. ``learn`` remembers the counterparty for the next suggestion; ``document_id``
-    attaches a document to the transaction, beside those it has."""
+    transaction. ``learn`` remembers the counterparty for the next suggestion, and that what stood
+    there before was wrong; ``document_id`` attaches a document to the transaction, beside those it has."""
     tx = get_transaction(db, tx_id)
     rows = _checked_lines(db, lines, tx['BookingDate'])
     total = sum(r['AmountCents'] for r in rows)
     if total != tx['AmountCents']:
         raise ValidationError(f"Die Zeilen ergeben {money.fmt(total)}, die Kontobewegung beträgt "
                               f"{money.fmt(tx['AmountCents'])}.")
-    payer = contacts.by_iban(db, tx['CounterpartyIBAN'])
+    payer, before = contacts.by_iban(db, tx['CounterpartyIBAN']), bookings_of(db, tx_id)
     with db.tx():
         db.execute('DELETE FROM Bookings WHERE TransactionID = ?', (tx_id,))
         for row in rows:
@@ -319,7 +350,8 @@ def book(db, tx_id, lines: list, source: str = 'manual', learn: bool = True, doc
         if document_id:
             files.add_link(db, 'Documents', document_id, 'Transaction', tx_id, rename=False)
         if learn:
-            _learn(db, tx, rows)
+            _learn(db, tx, rows, by_hand=source != 'suggestion')
+            _unlearn(db, tx, before, rows)
         db.log('book', 'BankTransactions', tx_id, source)
 
 
@@ -344,18 +376,20 @@ def split_by_year(line: dict) -> list:
 
 def unbook(db, tx_id) -> None:
     """Remove the bookings of a transaction; it is open again."""
-    get_transaction(db, tx_id)
+    tx, before = get_transaction(db, tx_id), bookings_of(db, tx_id)
     with db.tx():
         db.execute('DELETE FROM Bookings WHERE TransactionID = ?', (tx_id,))
         db.update('BankTransactions', tx_id, {'Status': 'open'})
+        _unlearn(db, tx, before)
         db.log('unbook', 'BankTransactions', tx_id)
 
 
 def ignore(db, tx_id, note: str = '') -> None:
-    get_transaction(db, tx_id)
+    tx, before = get_transaction(db, tx_id), bookings_of(db, tx_id)
     with db.tx():
         db.execute('DELETE FROM Bookings WHERE TransactionID = ?', (tx_id,))
         db.update('BankTransactions', tx_id, {'Status': 'ignored', 'Notes': note[:300]})
+        _unlearn(db, tx, before)
         db.log('ignore', 'BankTransactions', tx_id)
 
 
@@ -371,7 +405,7 @@ def delete_import(db, import_id) -> int:
     return count
 
 
-def _learn(db, tx: dict, rows: list) -> None:
+def _learn(db, tx: dict, rows: list, by_hand: bool = True) -> None:
     """Remember who a payment came from or went to, so the next one is suggested.
 
     * A bank account that paid rent for a lease is stored with the tenant whose name - or whose
@@ -385,7 +419,6 @@ def _learn(db, tx: dict, rows: list) -> None:
     iban = clean_iban(tx['CounterpartyIBAN'])
     if not valid_iban(iban):
         iban = ''
-    direction = 'in' if tx['AmountCents'] > 0 else 'out'
     lease_ids = {r['LeaseID'] for r in rows if r['LeaseID']}
     tenants = _tenants_of_all(db, lease_ids)
     if tenants and iban:
@@ -398,34 +431,63 @@ def _learn(db, tx: dict, rows: list) -> None:
         elif known is None or known['ID'] not in {tenant['ID'] for tenant in tenants}:
             for lease_id in sorted(lease_ids):
                 row = next(row for row in rows if row['LeaseID'] == lease_id)
-                _upsert_rule(db, {'MatchIBAN': iban, 'Direction': direction, 'LeaseID': lease_id}, {
+                _upsert_rule(db, {'MatchIBAN': iban, 'Direction': 'in' if tx['AmountCents'] > 0 else 'out', 'LeaseID': lease_id}, {
                     'Name': tx['CounterpartyName'][:80], 'CostTypeID': row['CostTypeID'],
                     'PropertyID': row['PropertyID'], 'ContactID': None})
         return
     contact_ids = {r['ContactID'] for r in rows if r['ContactID']}
     if len(contact_ids) == 1 and iban and contacts.by_iban(db, iban) is None:
         contacts.add_iban(db, contact_ids.pop(), iban, tx['CounterpartyName'])
-    if len(rows) != 1 or lease_ids:
-        return
-    row = rows[0]
-    name = fold(tx['CounterpartyName'])
-    # One supplier may bill several kinds of cost from one account (water and electricity), and
-    # one authority several properties. A learned rule is therefore kept per account, cost type
-    # AND property; which of several rules fits a payment is decided when suggesting, by the
-    # keywords and the property its purpose names (suggest._rule_suggestions).
-    target = {'CostTypeID': row['CostTypeID'], 'PropertyID': row['PropertyID']}
-    if iban:
-        match = {'MatchIBAN': iban, 'Direction': direction, **target}
-    elif len(name) >= 4:
-        match = {'MatchName': name, 'Direction': direction, **target}
-    else:
-        # no account and no name (the bank's own fees): the keyword in the purpose is all there is
-        keyword = _keyword_in(db, row['CostTypeID'], tx['Purpose'])
-        if not keyword:
-            return
-        match = {'MatchPurpose': keyword, 'MatchIBAN': '', 'MatchName': '', 'Direction': direction, **target}
-    _upsert_rule(db, match, {'Name': (tx['CounterpartyName'] or tx['Purpose'])[:80], 'LeaseID': None,
-                             'ContactID': row['ContactID']})
+    match = _rule_of(db, tx, rows)
+    if match:
+        _upsert_rule(db, match, {'Name': (tx['CounterpartyName'] or tx['Purpose'])[:80], 'ContactID': rows[0]['ContactID']}, by_hand)
+
+
+_RULE = ('MatchIBAN', 'MatchName', 'MatchPurpose', 'Direction', 'CostTypeID', 'PropertyID', 'LeaseID')
+
+
+def _rule_of(db, tx, rows: list) -> dict:
+    """The columns that make the learned rule of a payment booked this way, or {}: one that is split or for a lease has none.
+
+    One supplier may bill several kinds of cost from one account (water and electricity), and one authority several
+    properties. A learned rule is therefore kept per account, cost type AND property; which of several rules fits a payment
+    is decided when suggesting, by the keywords and the property its purpose names (suggest._rule_suggestions)."""
+    if len(rows) != 1 or rows[0]['LeaseID']:
+        return {}
+    iban, name = clean_iban(tx['CounterpartyIBAN']), fold(tx['CounterpartyName'])
+    marks = (iban, '', '') if valid_iban(iban) else ('', name, '') if len(name) >= 4 else \
+        ('', '', _keyword_in(db, rows[0]['CostTypeID'], tx['Purpose']))      # the bank's own fees: the keyword is all there is
+    said = (*marks, 'in' if tx['AmountCents'] > 0 else 'out', rows[0]['CostTypeID'], rows[0]['PropertyID'], None)
+    return dict(zip(_RULE, said)) if any(marks) else {}
+
+
+def _unlearn(db, tx: dict, before: list, now: list = ()) -> None:
+    """What stood on a payment ``before`` was wrong: it is booked otherwise ``now`` or not at all any more.
+
+    The rule learned from it is not to be trusted until somebody confirms it once more: ``HitCount`` 0. It still proposes, but
+    is not sure (:func:`uimmo.suggest.suggest`) - however often one click has booked it before, the correction was made by
+    hand. When no payment is booked that way any more, it was the mistake and is forgotten."""
+    wrong = _rule_of(db, tx, before)
+    if not wrong or {(row['CostTypeID'], row['PropertyID']) for row in now} == {(wrong['CostTypeID'], wrong['PropertyID'])}:
+        return                          # the same as before, if in two lines now: for two years, say
+    still = times_booked(db, wrong)
+    for rule in _learned(db, wrong):
+        if not rule['IsActive']:
+            continue                    # switched off by hand: gone, the next booking would learn it anew
+        if still:
+            db.update('BookingRules', rule['ID'], {'HitCount': 0})
+        else:
+            db.delete('BookingRules', rule['ID'])
+
+
+def times_booked(db, rule) -> int:
+    """How many payments of its payee are booked the way a learned rule says, as things stand now."""
+    wanted = {name: rule[name] for name in _RULE}
+    rows = db.q('SELECT t.*, b.CostTypeID, b.PropertyID, b.LeaseID FROM Bookings b JOIN BankTransactions t ON t.ID = b.TransactionID '
+                'WHERE b.CostTypeID = ? AND b.PropertyID IS ?' + (' AND t.CounterpartyIBAN = ?' if rule['MatchIBAN'] else '')
+                + ' AND NOT EXISTS (SELECT 1 FROM Bookings o WHERE o.TransactionID = t.ID AND o.ID <> b.ID)',
+                (rule['CostTypeID'], rule['PropertyID'], *filter(None, [rule['MatchIBAN']])))
+    return sum(1 for row in rows if _rule_of(db, row, [row]) == wanted)
 
 
 def _tenants_of_all(db, lease_ids: set) -> list:
@@ -446,11 +508,17 @@ def _keyword_in(db, cost_type_id, purpose: str) -> str:
     return max(hits, key=len) if hits else ''
 
 
-def _upsert_rule(db, match: dict, target: dict) -> None:
-    where = ' AND '.join(f'{name} IS ?' for name in match)
-    found = db.one(f'SELECT ID, HitCount FROM BookingRules WHERE IsLearned = 1 AND {where}', tuple(match.values()))
+def _learned(db, match: dict) -> list:
+    """The learned rules with these values."""
+    return db.q('SELECT * FROM BookingRules WHERE IsLearned = 1 AND ' + ' AND '.join(f'{name} IS ?' for name in match), tuple(match.values()))
+
+
+def _upsert_rule(db, match: dict, target: dict, by_hand: bool = True) -> None:
+    found = _learned(db, match)
     if found:
-        db.update('BookingRules', found['ID'], {**target, 'HitCount': found['HitCount'] + 1})
+        # a rule that was corrected (0) is confirmed by a person, not by what the app books itself
+        hits = found[0]['HitCount']
+        db.update('BookingRules', found[0]['ID'], {**target, 'HitCount': hits + 1 if hits or by_hand else 0})
     else:
         db.insert('BookingRules', {**match, **target, 'IsLearned': 1, 'HitCount': 1})
 

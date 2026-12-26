@@ -3,7 +3,8 @@
 # Kommerzielle Lizenz ohne AGPL-Pflichten verfügbar – Kontakt: office@unsix.com
 """Pages under *Buchungen*: bank transactions with suggestions, the journal, the statement import, the rules.
 
-``/transactions``          bank transactions; the selected one shows its suggestions and the booking editor
+``/transactions``          bank transactions; the selected one shows its suggestions and the booking editor, and those that
+                           are ticked are booked, changed or opened again in one go (:mod:`uimmo.bulk`)
 ``/transactions/journal``  bookings (what the money was for), with manual entries and sums per cost type
 ``/transactions/import``   upload a statement, look at the preview, confirm
 ``/transactions/rules``    rules that drive the suggestions, written by hand or learned
@@ -11,13 +12,14 @@
 import json
 import secrets
 import time
+from collections import Counter
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from .. import banking, contacts, files, importers, leases, money, properties, suggest
+from .. import banking, bulk, contacts, files, importers, leases, money, properties, suggest
 from ..choices import COST_KINDS, TRANSACTION_STATUS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
-from ..util import clean_iban, fmt_date, fmt_iban, to_date, valid_iban
+from ..util import clean_iban, fmt_date, fmt_iban, natural, to_date, valid_iban
 from . import blocks, forms, layout, pages_tenancies
 from .html import Safe, join, tag
 from .http import MAX_UPLOAD_BYTES, Request, redirect, route
@@ -29,13 +31,12 @@ SUBMENU = [('list', '/transactions', 'Kontobewegungen'), ('journal', '/transacti
            ('year', '/transactions/year', 'Jahresübersicht'),
            ('import', '/transactions/import', 'Import'), ('rules', '/transactions/rules', 'Regeln')]
 STATUS_FILTER = {'': 'alle', 'open': 'offen', 'booked': 'gebucht', 'ignored': 'ignoriert'}
-MAX_SUGGESTED_ROWS = 400
+MAX_ROWS = 2000                     # of the list on one page; each open one gets its suggestion worked out
 STAGE_HOURS = 24
 
 
 def _cost_options(db) -> list:
-    return [(r['ID'], f"{r['Name']} ({COST_KINDS[r['Kind']][0]})") for r in
-            db.q('SELECT * FROM CostTypes WHERE IsActive = 1 ORDER BY SortOrder')]
+    return [(row['ID'], f"{row['Name']} ({COST_KINDS[row['Kind']][0]})") for row in banking.cost_types(db)]
 
 
 def _select(name: str, options: list, value, label: str, empty: str = '–') -> Safe:
@@ -83,7 +84,7 @@ def _order(req: Request) -> layout.Sorting:
 
 
 def _listed(req: Request, search: str) -> list:
-    """The movements as the list of the page shows them: its filters, its search, its order."""
+    """The movements of the list on the page: its filters, its search, its order. The page may show the first of them only."""
     account, status = _filters(req)
     return _order(req).apply(banking.transactions(req.db, account, status, req.period(), _scope(req), search))
 
@@ -96,29 +97,140 @@ def _clip(count: int):
     return tag('span', '📎' if count == 1 else f'📎 {count}', title=said, cls='nowrap')
 
 
-def _transaction_rows(req: Request, rows: list, selected) -> list:
-    ctx = suggest.Context(req.db) if any(r['Status'] == 'open' for r in rows) else None
-    out, suggested = [], 0
+def _best_ways(req: Request, rows: list) -> dict:
+    """The best suggestion for the open movements of a list: ``{transaction ID: Suggestion or None}``."""
+    waiting = [tx for tx in rows if tx['Status'] == 'open']
+    ctx = suggest.Context(req.db) if waiting else None
+    return {tx['ID']: next(iter(suggest.suggest(req.db, tx, ctx)), None) for tx in waiting}
+
+
+def _transaction_rows(req: Request, rows: list, ways: dict, selected, ticked) -> list:
+    out, write = [], layout.need_write(req)
     for tx in rows:
-        state = Safe('')
-        if tx['Status'] == 'open':
-            if suggested < MAX_SUGGESTED_ROWS:
-                suggested += 1
-                found = suggest.suggest(req.db, tx, ctx)
-                if found:
-                    state = layout.badge(f'{found[0].score} %', 'green' if found[0].safe else 'orange') + found[0].title
-            state = state or tag('span', t('offen'), cls='muted')
-        elif tx['Status'] == 'booked':
+        way, amount = ways.get(tx['ID']), money.fmt(tx['AmountCents'])
+        if tx['Status'] == 'booked':
             state = tx['CostTypes'] or ''
+        elif way:
+            state = layout.badge(f'{way.score} %', 'green' if way.safe else 'orange') + way.title
         else:
-            state = tag('span', t('ignoriert'), cls='muted')
+            state = tag('span', t('offen') if tx['Status'] == 'open' else t('ignoriert'), cls='muted')
+        can_tick = write and tx['Status'] != 'ignored'
+        said = f"{fmt_date(tx['BookingDate'])} {tx['CounterpartyName']} {amount} {t('auswählen')}"
         out.append(layout.row([
+            *([(layout.tick('tx', tx['ID'], said, tx['ID'] in ticked) if can_tick else '', 'tickCell')] if write else []),
             (layout.row_link(fmt_date(tx['BookingDate']), req.url(id=tx['ID'])), 'nowrap'), tx['CounterpartyName'], tx['Purpose'],
-            (tag('span', money.fmt(tx['AmountCents']), cls='errorColor' if tx['AmountCents'] < 0 else None), 'num'),
-            state, _clip(tx['DocumentCount'])],
-            req.url(id=tx['ID']), tx['ID'] == selected,
-            {'open': 'row-open', 'booked': 'row-ok'}.get(tx['Status'], 'inactive')))
+            (tag('span', amount, cls='errorColor' if tx['AmountCents'] < 0 else None), 'num'), state, _clip(tx['DocumentCount'])],
+            req.url(id=tx['ID']), tx['ID'] == selected, {'open': 'row-open', 'booked': 'row-ok'}.get(tx['Status'], 'inactive'),
+            tx['AmountCents'] if can_tick else None))
     return out
+
+
+# ── several at once ──────────────────────────────────────────────────────────
+
+def _counted(counts: dict) -> str:
+    """What there is how often, the most first: "24 × Miete, 12 × Hausgeld (WEG)"."""
+    return ', '.join(f'{count} × {t(name)}' for name, count in sorted(counts.items(), key=lambda entry: (-entry[1], natural(entry[0]))))
+
+
+def _safe_button(req: Request, rows: list, ways: dict):
+    """Books all safe suggestions of the list, also of the rows the page leaves out. The question before it says what that
+    would be now: nobody finds out afterwards that a year of house money went to administration."""
+    waiting = sum(1 for tx in rows if tx['Status'] == 'open')
+    if not waiting or not layout.need_write(req):
+        return None
+    kinds = Counter(way.kinds for way in ways.values() if way and way.safe)
+    question = [t('Alle offenen Bewegungen dieser Liste buchen, deren bester Vorschlag mindestens {score} % erreicht?').format(score=suggest.SAFE_SCORE)]
+    if kinds:
+        question.append((t('Zurzeit ist das') if waiting <= len(ways) else t('Unter den ersten {count} offenen ist das zurzeit').format(
+            count=len(ways))) + f': {_counted(kinds)}.')
+    elif waiting <= len(ways):
+        question.append(t('Zurzeit ist kein Vorschlag sicher genug.'))
+    return layout.post_button('Sichere Vorschläge buchen', '/transactions/book-safe', {'back': req.url(id=None)}, 'green', ' '.join(question))
+
+
+def _selection_bar(req: Request, rows: list, chosen: dict) -> Safe:
+    """What the ticked rows are to become. Each button works on its own kind of rows and is there while the list has some."""
+    there, controls = {tx['Status'] for tx in rows}, []
+    if 'open' in there:
+        controls.append(layout.button('Auswahl buchen', small=True, name='do', value='book', title=t(
+            'Angekreuzte offene Kontobewegungen auf diese Kostenart buchen')))
+    if 'booked' in there:
+        controls += [layout.button('Auswahl ändern', 'blue', small=True, name='do', value='change', title=t(
+                         'Angekreuzte Buchungen auf diese Kostenart, dieses Objekt oder beides ändern')),
+                     layout.button('Buchungen aufheben', 'orange', small=True, name='do', value='reopen', title=t(
+                         'Angekreuzte Buchungen aufheben, die Kontobewegungen sind danach wieder offen'),
+                         data_confirm=t('Die Buchungen aller angekreuzten Kontobewegungen aufheben? Ihre Zeiträume, Texte und '
+                                        'Aufteilungen gehen dabei verloren.'))]
+    # what is ticked is said last: the text grows, and the buttons must not move under the mouse
+    return tag('div', _select('cost_type', _cost_options(req.db), chosen.get('cost_type'), 'Kostenart für die Auswahl', t('Kostenart wählen')),
+               _select('property', properties.options(req.db), chosen.get('property'), 'Objekt für die Auswahl', t('Objekt je nach Zahlung')),
+               controls, tag('span', data_picked=True), cls='rowWithObjects pickBar')
+
+
+#: why a ticked row was left alone, and what can be done about it
+_LEFT = {bulk.OPEN: 'noch offen', bulk.BOOKED: 'schon gebucht', bulk.IGNORED: 'ignoriert', bulk.SAME: 'schon so gebucht',
+         bulk.SPLIT: 'in mehreren Zeilen gebucht', bulk.LEASE: 'zu einem Mietvertrag gebucht', bulk.TENANT: 'Zahlung von Mietern',
+         bulk.NOTHING: 'ohne Betrag'}
+_WAY_ON = {bulk.OPEN: 'Offene bucht „Auswahl buchen“.', bulk.BOOKED: 'Gebuchtes ändert „Auswahl ändern“.',
+           bulk.SPLIT: 'Aufgeteiltes bitte einzeln ändern.', bulk.LEASE: 'Was zu einem Mietvertrag gehört, bitte einzeln ändern.',
+           bulk.TENANT: 'Zahlungen von Mietern bitte beim Mietvertrag buchen, dort bekommen sie ihren Monat.'}
+
+
+def _left_alone(done: bulk.Done, action: str) -> str:
+    said = [_counted({_LEFT[reason]: count for reason, count in done.left.items()})]
+    said += [t(_WAY_ON[reason]) for reason in _WAY_ON if reason in done.left and action != 'reopen']
+    return f"{said[0]}. {' '.join(said[1:])}".strip()
+
+
+def _what_was_done(db, done: bulk.Done, action: str, chosen: dict) -> str:
+    one, more = {'book': ('1 Kontobewegung gebucht auf', '{count} Kontobewegungen gebucht auf'), 'reopen': ('1 Buchung aufgehoben.', '{count} Buchungen aufgehoben.'),
+                 'change': ('1 Buchung geändert auf', '{count} Buchungen geändert auf')}[action]
+    text = t(one) if done.count == 1 else t(more).format(count=done.count)
+    if action == 'reopen':
+        return text
+    kind, place = db.get('CostTypes', chosen['cost_type']), db.get('Properties', chosen['property'])
+    text += ' ' + ', '.join(([f"„{kind['Name']}“"] if kind else []) + ([f"{t('Objekt')} {place['Abbreviation']}"] if place else []))
+    places = _counted({db.get('Properties', found)['Abbreviation'] if found else 'ohne Objekt': count for found, count in done.places.items()})
+    if action == 'book':
+        return f'{text}.' if place else f'{text} ({places}).'
+    text += f" ({t('vorher')} {_counted(done.before)})." if kind else '.'
+    return f"{text} {t('Objekt ergänzt')}: {places}." if places else text
+
+
+@route('POST', '/transactions/selection')
+def selection(req: Request):
+    """Book the ticked movements of the list, change their bookings or take those back. What the button does not work on stays
+    ticked, and the choice stays with it: the next button does the rest."""
+    ticked, action = req.f_ids('tx'), req.f('do') if req.f('do') in ('change', 'reopen') else 'book'
+    chosen = {'cost_type': req.f_id('cost_type'), 'property': req.f_id('property')}
+    try:
+        if action == 'reopen':
+            done = bulk.reopen(req.db, ticked)
+        else:
+            done = (bulk.change if action == 'change' else bulk.book)(req.db, ticked, chosen['cost_type'], chosen['property'])
+        if not done.count:
+            raise ValidationError(f"{t('Nichts gebucht') if action == 'book' else t('Nichts geändert')}: {_left_alone(done, action)}")
+    except ValidationError as error:
+        # the list again with its ticks: nobody looks for sixty payments twice
+        req.flash(error.message, 'error')
+        status = 400
+    else:
+        said, ticked, status = _what_was_done(req.db, done, action, chosen), done.rest, 200
+        req.flash(f"{said}\n{t('Nicht dabei')}: {_left_alone(done, action)}" if done.left else said, 'warn' if done.left else 'success')
+        if not done.rest:
+            return redirect(req.back('/transactions'))
+    req.query = parse_qs(urlsplit(req.back('/transactions')).query, keep_blank_values=True)
+    return _transactions_page(req, req.q_id(), None, status, ticked, chosen)
+
+
+def _same_payee(db, tx):
+    """How the other payments of this payee are booked, and the way to all of them - to do the same with them in one go."""
+    others = banking.same_payee(db, tx)
+    if not others:
+        return None
+    search = urlencode({'search': tx['CounterpartyIBAN'] or tx['CounterpartyName'], 'year': 'all', 'status': '', 'account': '', 'property': ''})
+    said = _counted({{'open': 'offen', 'ignored': 'ignoriert'}.get(name, name): count for name, count in others.items()})
+    return [said, ' – ', tag('a', t('alle zeigen'), href=f'/transactions?{search}', aria_label=t('Alle Kontobewegungen dieser Gegenseite zeigen'))]
 
 
 def _details_box(req: Request, tx) -> Safe:
@@ -127,7 +239,7 @@ def _details_box(req: Request, tx) -> Safe:
              ('IBAN', fmt_iban(tx['CounterpartyIBAN'])), ('Verwendungszweck', tx['Purpose']),
              ('Wertstellung', fmt_date(tx['ValueDate'])), ('Mandat', tx['MandateRef']),
              ('Gläubiger-ID', tx['CreditorID']), ('Status', TRANSACTION_STATUS[tx['Status']]),
-             ('Notiz', tx['Notes'])]
+             ('Notiz', tx['Notes']), ('Dieselbe Gegenseite', _same_payee(req.db, tx))]
     table = tag('table', [tag('tr', tag('td', t(label)), tag('td', value)) for label, value in facts if value],
                 cls='plainTable')
     back = req.url()
@@ -249,9 +361,9 @@ def page(req: Request):
     return _transactions_page(req, req.q_id())
 
 
-def _transactions_page(req: Request, selected=None, typed: list = None, http_status: int = 200):
-    """``typed``: the lines of a booking that was refused, to go on with."""
-    db = req.db
+def _transactions_page(req: Request, selected=None, typed: list = None, http_status: int = 200, ticked=(), chosen: dict = None):
+    """``typed``: the lines of a booking that was refused, to go on with. ``ticked`` and ``chosen``: the same for a selection."""
+    db, write = req.db, layout.need_write(req)
     account, status = _filters(req)
     rows = _listed(req, req.q('search'))
     tx = None
@@ -264,18 +376,21 @@ def _transactions_page(req: Request, selected=None, typed: list = None, http_sta
     total = sum(r['AmountCents'] for r in rows)
     summary = tag('p', f"{len(rows)} {t('Bewegungen')}, {open_count} {t('offen')}, {t('Summe')} {money.fmt(total)}",
                   cls='hint')
-    bulk = None
-    if layout.need_write(req) and open_count:
-        bulk = layout.post_button('Sichere Vorschläge buchen', '/transactions/book-safe', {'back': req.url(id=None)},
-                                  'green', t('Alle offenen Bewegungen dieser Liste buchen, deren bester Vorschlag '
-                                             f'mindestens {suggest.SAFE_SCORE} % erreicht?'))
-    left = [tag('div', summary, bulk, cls='rowWithObjects'),
-            layout.table(['Datum', 'Gegenseite', 'Verwendungszweck', ('Betrag', 'num'), 'Zuordnung', ''],
-                         _transaction_rows(req, rows, selected), cls='listTable compact movementList',
-                         empty='Keine Kontobewegungen im gewählten Zeitraum.', sorting=_order(req))]
+    shown = rows[:MAX_ROWS]
+    ways, can_tick = _best_ways(req, shown), write and any(row['Status'] != 'ignored' for row in shown)
+    table = layout.table([*([(layout.tick_all() if can_tick else '', 'tickCell')] if write else []), 'Datum', 'Gegenseite', 'Verwendungszweck',
+                          ('Betrag', 'num'), 'Zuordnung', ''], _transaction_rows(req, shown, ways, selected, ticked),
+                         cls='listTable compact movementList' + (' withTicks' if write else ''),
+                         empty='Keine Kontobewegungen im gewählten Zeitraum.', sorting=_order(req))
+    if can_tick:
+        table = tag('form', forms.hidden(back=req.url(use=None)), _selection_bar(req, shown, chosen or {}), table, method='post',
+                    action='/transactions/selection', data_keep_ticks=f"{req.client['ID']}{req.url(id=None, use=None)}")
+    left = [tag('div', summary, _safe_button(req, rows, ways), cls='rowWithObjects'), layout.cut_note(shown, len(rows)), table]
     if tx is None:
         right = [layout.box(layout.hint(t('Wähle links eine Kontobewegung. Offene Bewegungen zeigen ihren besten '
                                           'Vorschlag; grün heißt: sicher genug zum Buchen ohne Nachsehen.')),
+                            layout.hint(t('Mehrere auf einmal: links ankreuzen und darüber sagen, was es ist. Mit gedrückter '
+                                          'Umschalttaste kreuzt ein Klick alle Zeilen dazwischen an.')) if can_tick else None,
                             layout.link_button('Bisherige Importe', '/transactions/import', 'gray', small=True),
                             title='Kontobewegung')]
     else:
@@ -352,6 +467,7 @@ def _form_lines(req: Request) -> list:
 def book(req: Request):
     tx_id = req.f_id()
     listed = _listed(req, _search_of(req))                      # before booking: the list the user looks at
+    was_booked = banking.get_transaction(req.db, tx_id)['Status'] == 'booked'
     try:
         banking.book(req.db, tx_id, _form_lines(req), source='manual', learn=req.f('learn') == '1',
                      document_id=req.f_id('document'))
@@ -363,8 +479,8 @@ def book(req: Request):
         req.flash(error.message, 'error')
         req.query = parse_qs(urlsplit(req.back('/transactions')).query, keep_blank_values=True)
         return _transactions_page(req, tx_id, typed, 400)
-    req.flash(t('Gebucht.'))
-    return redirect(_next_open(req, tx_id, listed))
+    req.flash(t('Geändert.') if was_booked else t('Gebucht.'))
+    return redirect(req.back('/transactions') if was_booked else _next_open(req, tx_id, listed))
 
 
 @route('POST', '/transactions/split-year')
@@ -429,7 +545,8 @@ def book_safe(req: Request):
     # exactly the list the button stands above, its search included; oldest first: later ones learn from them
     rows = banking.transactions(req.db, account, 'open', req.period(), _scope(req), _search_of(req))
     result = suggest.book_safe(req.db, [r['ID'] for r in reversed(rows)])
-    req.flash(f"{result['Booked']} {t('Bewegungen gebucht')}, {result['Skipped']} {t('brauchen einen Blick')}.",
+    kinds = f" ({_counted(result['Kinds'])})" if result['Kinds'] else ''
+    req.flash(f"{result['Booked']} {t('Bewegungen gebucht')}{kinds}, {result['Skipped']} {t('brauchen einen Blick')}.",
               'success' if result['Booked'] else 'info')
     return redirect(req.back('/transactions'))
 
@@ -505,7 +622,8 @@ def _journal_page(req: Request, selected=None, values=None, errors=None, status:
                                          data_confirm=t('Diese Buchung löschen?')))
     form = tag('form', forms.hidden(id=booking['ID'] if booking else None),
                tag('h2', t('Buchung ohne Kontobewegung') if booking else t('Neue Buchung ohne Kontobewegung')),
-               layout.hint(t('Für Barzahlungen und Korrekturen. Buchungen zu einer Kontobewegung (🏦) werden dort bearbeitet.')),
+               layout.hint(t('Für Barzahlungen und Korrekturen. Buchungen zu einer Kontobewegung (🏦) werden dort bearbeitet, '
+                             'auch mehrere auf einmal.')),
                tag('div', buttons, cls='rowWithObjects'), forms.render(_booking_fields(db), values, errors),
                method='post', action='/transactions/journal/save')
     sums = [layout.row([c['Name'], COST_KINDS[c['Kind']], (c['Count'], 'num'), (money.fmt(c['TotalCents']), 'num')])
@@ -769,7 +887,8 @@ def _rules_page(req: Request, selected=None, values=None, errors=None, status: i
                tag('h2', t('Regel') if rule else t('Neue Regel')), tag('div', buttons, cls='rowWithObjects'),
                forms.render(_rule_fields(db), values, errors),
                layout.hint(t('Alle angegebenen Merkmale müssen zutreffen. Regeln schlagen nur vor; gebucht wird, was '
-                             'bestätigt ist. Gelernte Regeln entstehen beim Buchen mit „Zuordnung merken“.')),
+                             'bestätigt ist. Gelernte Regeln entstehen beim Buchen mit „Zuordnung merken“ und verschwinden, wenn '
+                             'nichts mehr so gebucht ist. Wer eine ändert, macht sie zu einer von Hand.')),
                method='post', action='/transactions/rules/save')
     entries = menu2(req, 'rules', join([tag('span', cls='spacer'),
                                        layout.link_button('Neue Regel', '/transactions/rules?new=1', small=True)]))
@@ -798,6 +917,9 @@ def rules_save(req: Request):
         with req.db.tx():
             if rule_id:
                 req.db.update('BookingRules', rule_id, values)
+                # changed by hand, it is no longer a mere sum of what was booked; one for a lease keeps what this form does not
+                # show, and one switched off stays learned, or the next booking would learn it anew
+                req.db.execute('UPDATE BookingRules SET IsLearned = 0 WHERE ID = ? AND LeaseID IS NULL AND IsActive = 1', (rule_id,))
             else:
                 rule_id = req.db.insert('BookingRules', values)
         req.flash(t('Gespeichert.'))
