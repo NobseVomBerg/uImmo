@@ -123,9 +123,11 @@ Erledigtes wird hier gelöscht; die Geschichte steht im `git log`.
 - Die Punktwerte in `suggest.py` und `tenant_payments.py` sind gesetzt, nicht gemessen. Die Demo zeigt, dass die
   Mechanik trägt; echte Auszüge werden zeigen, wo nachzujustieren ist. Messlatte bleibt: kein sicherer Vorschlag darf
   falsch sein.
-- Ein Vermieter mit mehreren Objekten und einem Lieferanten, der im Verwendungszweck kein Objekt nennt,
+- Ein Vermieter mit mehreren Objekten und einem Handwerker, der im Verwendungszweck kein Objekt nennt,
   bekommt nach der ersten Buchung eine sichere Regel für das zuerst gebuchte Objekt. Erst die zweite, abweichende
-  Buchung macht die Regeln mehrdeutig und damit unsicher.
+  Buchung macht die Regeln mehrdeutig und damit unsicher. Bei regelmäßigen Zahlungen (Hausgeld, Abschläge) fällt das vorher auf.
+- Zwei Wohnungen mit gleichem Betrag und ohne jeden Unterschied im Text bleiben Handarbeit. Eine Zahlung für zwei Wohnungen
+  wird nicht aufgeteilt.
 - Sammelüberweisungen (eine Zahlung für mehrere Rechnungen oder mehrere Mieter) werden nicht erkannt; nur mehrere
   Verträge desselben Mieters.
 - Zahlt ein Mieter unter einem früheren Namen, der nicht unter „Suchbegriffe“ steht, sind die Vorschläge nicht sicher,

@@ -91,6 +91,8 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
 - Änderungen an `receipts/adjustment.py`: `python -m tests.random_papers <Startzahl> 3000`, an `rent_changes.py`:
   `python -m tests.random_rents <Startzahl> 2000`, nach beiden auch mit `scan` dahinter (je unter einer Minute). Kein sicherer
   Vorschlag darf falsch sein.
+- Änderungen an `payees.py` oder `suggest._settle_property`: `python -m tests.random_payees <Startzahl> 200` mit einer neuen
+  Startzahl (rund eine Minute). Keine Zahlung darf ungesehen an die falsche Wohnung gehen.
 - Zweite Messlatte ist `tests/test_walk.py`: ein Bestand, der ganz über die Formulare eingegeben wird
   (`uimmo/demo/walk.py`, Welt und Papiere in `walk_papers.py`). Ein neues Formularfeld, das zu einem der Fälle
   dort gehört, kommt in den Durchlauf; was er findet, bekommt einen Test in `tests/test_form_findings.py`.

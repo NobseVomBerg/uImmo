@@ -64,9 +64,15 @@ gesammelt gebucht werden.
   ist nie sicher, wenn der Verwendungszweck das nicht selbst sagt; eine von Hand geschriebene schon.
 - **Objekt im Verwendungszweck:** Nennt er das Objekt der Regel, 5 Punkte; nennt er ein anderes, 15 Abzug. Haus
   und Wohnung widersprechen sich nicht, bestätigen sich aber nur, wenn das Haus keine zweite Wohnung hat.
-- **Ein Empfänger, mehrere Objekte:** Schickt eine Stadt die Grundsteuer für jede Wohnung einzeln, gibt es zu
-  einem Konto und einer Kostenart Regeln für mehrere Objekte. Dann ist eine Regel nur sicher, wenn der
-  Verwendungszweck genau ihr Objekt nennt.
+- **Ein Empfänger, mehrere Objekte:** Eine Verwaltung bucht das Hausgeld zweier Wohnungen von einem Konto ab, eine Stadt
+  die Grundsteuer für jede einzeln. Welche Wohnung gemeint ist, sagt der Reihe nach eine eigene Regel mit Worten aus dem
+  Verwendungszweck, das dort genannte Objekt oder der Vergleich mit den bisherigen Buchungen (nächster Abschnitt). Sagt
+  keins davon etwas, ist nichts sicher.
+- **Objekt fehlt:** Betriebskosten, Instandhaltung und Hausgeld gehören zu einem Objekt. Eine Regel ohne Objekt schlägt sie
+  vor, ist aber nie sicher; dasselbe gilt für Hausgeld, das nur beim Haus steht, wenn es dort mehrere Wohnungen gibt. Ist
+  eine Zahlung mit Objekt gebucht, zählt die Regel ohne nicht mehr.
+- **Nummer in einer eigenen Regel:** „Obj. 1“ steckt auch in „Obj. 10“. Geht die Nummer im Verwendungszweck weiter, ist die
+  Regel nicht sicher. Ein Leerzeichen mitten in einer langen Nummer stört nicht, Banken brechen den Text beliebig um.
 - **Ergebnis einer Hausgeldabrechnung:** Passt eine Zahlung zum Ergebnis einer abgelegten Hausgeldabrechnung, ist
   sie Hausgeld, in beiden Richtungen. Das Wort „Guthaben“ im Verwendungszweck macht sie nicht zur Rückzahlung
   an einen Mieter.
@@ -214,6 +220,26 @@ buchen“ sie vorher angewendet hat. Sie schlägt noch vor, aber nichts ist sich
 so gebucht sind: Es kann der Irrtum sein oder die Ausnahme. Sind die anderen berichtigt, gilt das Neue; ist die Regel einmal
 bestätigt, gilt sie wieder. Ist nichts mehr so gebucht, wird sie vergessen. Wer eine gelernte Regel von Hand ändert, macht sie
 zu seiner eigenen; die bleibt.
+
+### Welche Wohnung ist gemeint, wenn der Empfänger derselbe ist? (`payees.py`)
+
+Alle Zahlungen an einen Empfänger, gebucht oder offen, werden zu **Reihen** sortiert: gleiche Worte und gleiche Nummern, ohne
+Tage, Monate und das, was jedes Mal anders ist (Rechnungsnummern). Eine Wohnung wird erkannt
+
+1. an einer **Kennung**: einer Nummer im Verwendungszweck oder dem Mandat, die ihre Zahlungen haben und die für keine andere,
+2. an ihrer **Reihe**, wenn die regelmäßig kommt und bisher nur für sie gebucht wurde („Hausgeld Garage“),
+3. am **Betrag**, wenn sich sonst nichts unterscheidet. Das gilt nur in einem Monat, in dem genau die bekannten Beträge
+   abgebucht wurden, für jede Wohnung einer: Nach einer Erhöhung kann der Betrag der einen der alte der anderen sein.
+
+Es genügt, je Wohnung eine Zahlung zu buchen (beim Betrag je Wohnung und Erhöhung eine). Gelernt wird dabei nichts Eigenes,
+verglichen wird mit den Buchungen, wie sie jetzt stehen: Eine Berichtigung wirkt sofort.
+
+Solange erst **eine Wohnung bekannt** ist, darf die zweite nicht mitlaufen. Nicht sicher ist deshalb eine Zahlung, wenn in
+den Monaten ringsum mehr davon kommen als Monate, wenn sie eine andere Nummer an derselben Stelle trägt, ein Wort
+ausgetauscht ist oder der Empfänger regelmäßig noch etwas anderes bekommt. Eine Zahlung, die ein paar Tage zu früh oder zu
+spät kam, zählt für ihren Monat.
+
+Geprüft wird das mit gewürfelten Hausverwaltungen (`python -m tests.random_payees <Startzahl> <Anzahl>`).
 
 ### Welches Objekt ist gemeint? (`properties.find_mentioned`)
 

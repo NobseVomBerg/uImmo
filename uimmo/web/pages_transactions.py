@@ -15,7 +15,7 @@ import time
 from collections import Counter
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from .. import banking, bulk, contacts, files, importers, leases, money, properties, suggest
+from .. import banking, bulk, contacts, files, importers, leases, money, payees, properties, suggest
 from ..choices import COST_KINDS, TRANSACTION_STATUS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
@@ -39,11 +39,11 @@ def _cost_options(db) -> list:
     return [(row['ID'], f"{row['Name']} ({COST_KINDS[row['Kind']][0]})") for row in banking.cost_types(db)]
 
 
-def _select(name: str, options: list, value, label: str, empty: str = '–') -> Safe:
+def _select(name: str, options: list, value, label: str, empty: str = '–', **more) -> Safe:
     items = [tag('option', empty, value='')] if empty is not None else []
     items += [tag('option', text, value=key, selected=value is not None and str(key) == str(value))
               for key, text in options]
-    return tag('select', items, name=name, aria_label=t(label))
+    return tag('select', items, name=name, aria_label=t(label), **more)
 
 
 def _scope(req: Request):
@@ -106,6 +106,7 @@ def _best_ways(req: Request, rows: list) -> dict:
 
 def _transaction_rows(req: Request, rows: list, ways: dict, selected, ticked) -> list:
     out, write = [], layout.need_write(req)
+    names_of = {prop['ID']: prop['Abbreviation'] for prop in properties.tree(req.db)}
     for tx in rows:
         way, amount = ways.get(tx['ID']), money.fmt(tx['AmountCents'])
         if tx['Status'] == 'booked':
@@ -114,12 +115,14 @@ def _transaction_rows(req: Request, rows: list, ways: dict, selected, ticked) ->
             state = layout.badge(f'{way.score} %', 'green' if way.safe else 'orange') + way.title
         else:
             state = tag('span', t('offen') if tx['Status'] == 'open' else t('ignoriert'), cls='muted')
+        places = (tx['Places'] or '').split(',') if way is None else dict.fromkeys(names_of.get(line['PropertyID'], '') for line in way.lines)
         can_tick = write and tx['Status'] != 'ignored'
         said = f"{fmt_date(tx['BookingDate'])} {tx['CounterpartyName']} {amount} {t('auswählen')}"
         out.append(layout.row([
             *([(layout.tick('tx', tx['ID'], said, tx['ID'] in ticked) if can_tick else '', 'tickCell')] if write else []),
             (layout.row_link(fmt_date(tx['BookingDate']), req.url(id=tx['ID'])), 'nowrap'), tx['CounterpartyName'], tx['Purpose'],
-            (tag('span', amount, cls='errorColor' if tx['AmountCents'] < 0 else None), 'num'), state, _clip(tx['DocumentCount'])],
+            (tag('span', amount, cls='errorColor' if tx['AmountCents'] < 0 else None), 'num'), state,
+            ', '.join(filter(None, places)), _clip(tx['DocumentCount'])],
             req.url(id=tx['ID']), tx['ID'] == selected, {'open': 'row-open', 'booked': 'row-ok'}.get(tx['Status'], 'inactive'),
             tx['AmountCents'] if can_tick else None))
     return out
@@ -288,8 +291,10 @@ def _suggestions_box(req: Request, tx, found: list, ctx: suggest.Context) -> Saf
     cards = []
     for item in found:
         lines = [layout.row(_line_text(req, line)) for line in item.lines]
-        actions = [tag('a', t('Im Editor ändern'), href=req.url(use=item.key), cls='pill')]
-        if layout.need_write(req):
+        wanted = next(filter(None, (suggest.wants_property(ctx, line) for line in item.lines)), '') if layout.need_write(req) else ''
+        actions = [layout.link_button(f'{wanted} wählen', req.url(use=item.key), small=True) if wanted else
+                   tag('a', t('Im Editor ändern'), href=req.url(use=item.key), cls='pill')]
+        if layout.need_write(req) and not wanted:
             actions.insert(0, tag('form', forms.hidden(id=tx['ID'], back=req.url(use=None), learn='1',
                                                        document=item.document_id or ''),
                                   [_line_fields(line) for line in item.lines],
@@ -303,7 +308,7 @@ def _suggestions_box(req: Request, tx, found: list, ctx: suggest.Context) -> Saf
     return layout.box(cards, _others_of_these_tenants(req, ctx, found), title='Vorschläge')
 
 
-def _editor_box(req: Request, tx, lines: list) -> Safe:
+def _editor_box(req: Request, tx, lines: list, ask_property: bool = False) -> Safe:
     db = req.db
     cost_options = _cost_options(db)
     property_options = properties.options(db)
@@ -315,7 +320,8 @@ def _editor_box(req: Request, tx, lines: list) -> Safe:
                                       value=line['Typed'] if 'Typed' in line else money.form_value(line['AmountCents']),
                                       inputmode='decimal', autocomplete='off', aria_label=t('Betrag')), cls='colAmount'),
                         tag('td', _select('cost_type', cost_options, line.get('CostTypeID'), 'Kostenart')),
-                        tag('td', _select('property', property_options, line.get('PropertyID'), 'Objekt')),
+                        tag('td', _select('property', property_options, line.get('PropertyID'), 'Objekt',
+                                          autofocus=ask_property and not rows)),
                         tag('td', _select('lease', lease_options, line.get('LeaseID'), 'Mietvertrag')),
                         tag('td', tag('input', type='date', name='period_from', value=line.get('PeriodFrom') or '',
                                       title=t('Zeitraum von'), aria_label=t('Zeitraum von')),
@@ -379,7 +385,7 @@ def _transactions_page(req: Request, selected=None, typed: list = None, http_sta
     shown = rows[:MAX_ROWS]
     ways, can_tick = _best_ways(req, shown), write and any(row['Status'] != 'ignored' for row in shown)
     table = layout.table([*([(layout.tick_all() if can_tick else '', 'tickCell')] if write else []), 'Datum', 'Gegenseite', 'Verwendungszweck',
-                          ('Betrag', 'num'), 'Zuordnung', ''], _transaction_rows(req, shown, ways, selected, ticked),
+                          ('Betrag', 'num'), 'Zuordnung', 'Objekt', ''], _transaction_rows(req, shown, ways, selected, ticked),
                          cls='listTable compact movementList' + (' withTicks' if write else ''),
                          empty='Keine Kontobewegungen im gewählten Zeitraum.', sorting=_order(req))
     if can_tick:
@@ -408,7 +414,7 @@ def _transactions_page(req: Request, selected=None, typed: list = None, http_sta
         if tx['Status'] == 'open':
             right.append(_suggestions_box(req, tx, found, ctx))
         if tx['Status'] != 'ignored':
-            right.append(_editor_box(req, tx, lines))
+            right.append(_editor_box(req, tx, lines, bool(chosen and any(suggest.wants_property(ctx, line) for line in chosen.lines))))
         right += _documents_boxes(req, 'Transaction', tx['ID'])
     right.append(statement_zone(req))                   # always there, below whatever the movement shows
     return layout.page(req, 'transactions', layout.two_columns(left, right, even=True), 'Buchungen',
@@ -859,6 +865,29 @@ def _rule_fields(db) -> list:
     ]
 
 
+def _payments_of(rule):
+    """The way from a rule to the payments of its payee."""
+    payee = rule and (rule['MatchIBAN'] or rule['MatchName'])
+    if not payee:
+        return None
+    search = urlencode({'search': payee, 'year': 'all', 'status': '', 'account': '', 'property': ''})
+    return tag('p', tag('a', t('Kontobewegungen dieser Gegenseite zeigen'), href=f'/transactions?{search}'))
+
+
+def _told_apart(db, rule):
+    """What the payments a learned rule stands for are recognised by, if their payee is paid for several properties: the rules
+    themselves look all the same."""
+    if not rule or not rule['IsLearned'] or not rule['PropertyID'] or not rule['MatchIBAN']:
+        return None
+    payee = payees.Payee(db, {'CounterpartyIBAN': rule['MatchIBAN'], 'CounterpartyName': ''})
+    if len(payee.groups(rule['CostTypeID'])) < 2:
+        return None
+    marks = payee.marks_of(rule['PropertyID'], rule['CostTypeID'])
+    said = ', '.join(f"{t('Mandat') if kind == 'mandate' else t('Kennung')} {value.upper()}" for kind, value in marks)
+    return layout.hint(t('An diese Gegenseite wird für mehrere Objekte gezahlt. Welches gemeint ist, zeigt der Vergleich mit den bisherigen '
+                         'Buchungen, bei diesem Objekt') + ': ' + (said or t('Wortlaut oder Betrag')) + '.')
+
+
 def _rules_page(req: Request, selected=None, values=None, errors=None, status: int = 200):
     db = req.db
     order = layout.Sorting(req, {
@@ -866,15 +895,16 @@ def _rules_page(req: Request, selected=None, values=None, errors=None, status: i
         'Treffer': (lambda r: r['HitCount'], True), 'Herkunft': lambda r: r['IsLearned']}, '-Treffer')
     rows = []
     for rule in order.apply(db.q(
-            'SELECT r.*, c.Name AS CostTypeName, p.Abbreviation FROM BookingRules r JOIN CostTypes c ON c.ID = r.CostTypeID '
+            'SELECT r.*, c.Name AS CostTypeName, c.CostGroup, p.Abbreviation FROM BookingRules r JOIN CostTypes c ON c.ID = r.CostTypeID '
             'LEFT JOIN Properties p ON p.ID = r.PropertyID ORDER BY r.HitCount DESC, r.ID')):
         match = ' · '.join(x for x in (fmt_iban(rule['MatchIBAN']), rule['MatchName'], rule['MatchPurpose']) if x)
-        rows.append(layout.row([rule['Name'], match, rule['CostTypeName'], rule['Abbreviation'] or '',
+        place = rule['Abbreviation'] or (layout.badge(t('fehlt'), 'orange') if suggest.lacks_property(rule) else '')
+        rows.append(layout.row([rule['Name'], match, rule['CostTypeName'], place,
                                 (rule['HitCount'], 'num'), t('gelernt') if rule['IsLearned'] else t('von Hand'),
                                 layout.edit_icon(f"/transactions/rules?id={rule['ID']}")],
                                f"/transactions/rules?id={rule['ID']}", rule['ID'] == selected,
                                '' if rule['IsActive'] else 'inactive'))
-    rule = db.get('BookingRules', selected) if selected else None
+    rule = db.one('SELECT r.*, c.CostGroup FROM BookingRules r JOIN CostTypes c ON c.ID = r.CostTypeID WHERE r.ID = ?', (selected,)) if selected else None
     if values is None:
         values = dict(rule) if rule else {'Direction': 'any', 'IsActive': 1}
     buttons = []
@@ -885,7 +915,10 @@ def _rules_page(req: Request, selected=None, values=None, errors=None, status: i
                                          data_confirm=t('Diese Regel löschen?')))
     form = tag('form', forms.hidden(id=rule['ID'] if rule else None),
                tag('h2', t('Regel') if rule else t('Neue Regel')), tag('div', buttons, cls='rowWithObjects'),
-               forms.render(_rule_fields(db), values, errors),
+               layout.hint(t('Diese Kosten gehören zu einem Objekt, hier fehlt es noch. Solange wird danach nichts ohne Nachsehen gebucht. '
+                             'Gilt die Regel nur für ein Objekt, wähle es hier; sonst genügt es, je Objekt eine Zahlung richtig zu buchen.'))
+               if rule and suggest.lacks_property(rule) else None,
+               forms.render(_rule_fields(db), values, errors), _told_apart(db, rule), _payments_of(rule),
                layout.hint(t('Alle angegebenen Merkmale müssen zutreffen. Regeln schlagen nur vor; gebucht wird, was '
                              'bestätigt ist. Gelernte Regeln entstehen beim Buchen mit „Zuordnung merken“ und verschwinden, wenn '
                              'nichts mehr so gebucht ist. Wer eine ändert, macht sie zu einer von Hand.')),

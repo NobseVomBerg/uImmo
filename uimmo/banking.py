@@ -247,6 +247,8 @@ def transactions(db, account_id=None, status: str = '', period=None, property_id
     sql = ('SELECT t.*, a.Name AS AccountName, '
            "(SELECT group_concat(DISTINCT c.Name) FROM Bookings b JOIN CostTypes c ON c.ID = b.CostTypeID "
            ' WHERE b.TransactionID = t.ID) AS CostTypes, '
+           '(SELECT group_concat(DISTINCT p.Abbreviation) FROM Bookings b JOIN Properties p ON p.ID = b.PropertyID '
+           ' WHERE b.TransactionID = t.ID) AS Places, '
            "(SELECT COUNT(*) FROM DocumentLinks l WHERE l.EntityType = 'Transaction' AND l.EntityID = t.ID) AS DocumentCount "
            'FROM BankTransactions t JOIN BankAccounts a ON a.ID = t.BankAccountID '
            + ('WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY t.BookingDate DESC, t.ID DESC')
@@ -254,7 +256,7 @@ def transactions(db, account_id=None, status: str = '', period=None, property_id
     if search:
         rows = matching(rows, search, lambda r: f"{r['CounterpartyName']} {r['Purpose']} {r['CounterpartyIBAN']} "
                                                 f"{money.fmt(r['AmountCents'], False)} {money.form_value(r['AmountCents'])} "
-                                                f"{r['CostTypes'] or ''}")
+                                                f"{r['CostTypes'] or ''} {r['Places'] or ''}")
     return rows[:limit]
 
 

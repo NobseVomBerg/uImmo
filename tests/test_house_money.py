@@ -136,7 +136,8 @@ def test_two_flats_with_one_manager_stay_apart(stock):
     properties.save(stock.db, None, {
         'OwnershipType': 'Condominium', 'ObjectType': 'Building', 'Abbreviation': 'Ulme4', 'Street': 'Ulmenring 4', 'PostalCode': '54321',
         'City': 'Beispielstadt', 'Country': 'Deutschland', 'LandArea': 900.0, 'LivingArea': 600.0, 'ShareTotal': 1000, 'IsActive': 1})
-    assert not stock.offers(stock.paid('Beitrag Whg 2'))[0][1], 'the other house may have a flat 2 as well'
+    assert not stock.offers(stock.paid('Beitrag Whg 2', iban=make_iban('DE', '500105170004711009')))[0][1], 'the other house may have a flat 2 as well'
+    assert stock.offers(stock.paid('Beitrag Whg 2'))[0][1], 'but this manager was paid for the one that is known'
 
 
 def test_who_writes_house_money_is_believed_though_the_manager_was_paid_for_administration(stock):

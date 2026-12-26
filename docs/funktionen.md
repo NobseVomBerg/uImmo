@@ -242,6 +242,14 @@ Gelernte und von Hand angelegte Regeln: Merkmale (IBAN, Name enthält, Verwendun
 Ziel (Kostenart, Objekt, Kontakt). Alle angegebenen Merkmale müssen zutreffen. Eine gelernte Regel verschwindet von selbst,
 wenn nichts mehr so gebucht ist. Wer sie hier ändert, macht sie zu einer von Hand; die bleibt.
 
+„fehlt“ in der Spalte Objekt heißt: Diese Kosten gehören zu einem Objekt, gebucht wurde bisher ohne. Danach wird nichts ohne
+Nachsehen gebucht, bis eine Zahlung ihr Objekt hat. Der Link an der Regel zeigt alle Zahlungen dieser Gegenseite; ankreuzen
+und Objekt wählen ergänzt es bei den alten.
+
+**Mehrere Wohnungen, eine Hausverwaltung:** je Wohnung (und Garage, wenn sie eigens abgebucht wird) eine Zahlung buchen, den
+Rest erledigt „Sichere Vorschläge buchen“. Die Liste zeigt zu jeder Zahlung die Wohnung. Unterscheidet sich nur der Betrag,
+braucht jede Erhöhung wieder eine Buchung von Hand. Eine eigene Regel mit der Nummer aus dem Verwendungszweck geht allem vor.
+
 ## Dokumente `/documents`
 
 Filter: Typ oder ganze Gruppe, Status (neu, gelesen, Vertrag fehlt, bestätigt, ohne Kontobewegung), Objekt, Suche

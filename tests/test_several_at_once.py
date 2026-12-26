@@ -452,8 +452,8 @@ def test_a_list_that_is_cut_says_so_and_all_of_it_can_be_booked(browser, wrong, 
     monkeypatch.setattr(pages_transactions, 'MAX_ROWS', 3)
     with contextlib.closing(open_client(wrong.client, 'test')) as db:
         wrong.db = db
-        for _ in range(3):
-            wrong.paid(day='2024-05-05')
+        for month in (5, 6, 7):
+            wrong.paid(day=f'2024-0{month}-05')
     page = browser.get(f'{ALL}&search=')
     assert 'Gezeigt sind 3 von 12.' in page.plain() and '12 Bewegungen, 4 offen' in page.plain() and len(page.form(SELECTION).named('tx')) == 3
     page = browser.get('/transactions?year=all&status=open')
