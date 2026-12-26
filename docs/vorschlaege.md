@@ -221,6 +221,9 @@ so gebucht sind: Es kann der Irrtum sein oder die Ausnahme. Sind die anderen ber
 bestätigt, gilt sie wieder. Ist nichts mehr so gebucht, wird sie vergessen. Wer eine gelernte Regel von Hand ändert, macht sie
 zu seiner eigenen; die bleibt.
 
+War nur das Objekt falsch, bleibt die Regel, wie sie ist: Die Kostenart stimmte ja. Dass es nun zwei Objekte gibt, zeigt der
+Vergleich mit den Buchungen (nächster Abschnitt); unterscheidet die Zahlungen nichts, ist keine mehr sicher.
+
 ### Welche Wohnung ist gemeint, wenn der Empfänger derselbe ist? (`payees.py`)
 
 Alle Zahlungen an einen Empfänger, gebucht oder offen, werden zu **Reihen** sortiert: gleiche Worte und gleiche Nummern, ohne

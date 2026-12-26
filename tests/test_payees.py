@@ -14,7 +14,7 @@ import pytest
 from tests import random_payees
 from tests.test_web_pages import markup_problems
 from tests.web_client import clean_state, site, writer  # noqa: F401
-from uimmo import banking, payees, properties, suggest
+from uimmo import banking, bulk, payees, properties, suggest
 from uimmo.db import open_client
 from uimmo.payees import Paid, Payee
 from uimmo.util import make_iban
@@ -107,6 +107,13 @@ def _row(purpose: str, **more) -> dict:
     ('Grundsteuer Q1 2025', 'Grundsteuer Q3 2026'), ('Abrechnung 2023/2024', 'Abrechnung 2024/2025'), ('HAUSGELD MAERZ', 'Hausgeld April')])
 def test_days_and_months_make_no_difference(one, other):
     assert Paid(_row(one)).words == Paid(_row(other)).words
+
+
+def test_a_break_inside_a_word_makes_no_other_series(stock):
+    txs = [stock.paid(f'2025-0{month}-02', text, unit='WE2') for month, text in enumerate(
+        ('Hausgeld Januar Garage', 'Hausg eld Februar Garage', 'Hausgeld Mä rz Garage', 'Hausgeld April Gar age', 'Hausgeld Ma i Garage'), 1)]
+    payee = Payee(stock.db, stock.db.get('BankTransactions', txs[0]))
+    assert len(payee.series) == 1 and Paid(_row('Hausgeld Janu ar 2025')).words == ('hausgeld',)
 
 
 @pytest.mark.parametrize('purpose, marks', [
@@ -247,6 +254,15 @@ def test_a_flat_bought_late_that_pays_each_quarter_is_noticed(stock, second):
     assert stock.book_safe(old[1:] + new)[1:] == (0, 2)
 
 
+@pytest.mark.parametrize('days, crowded', [
+    (['01-02', '02-02', '03-02', '04-02'], False), (['01-02', '02-02', '02-27', '04-02'], False), (['01-30', '03-01', '03-30', '04-30'], False),
+    (['01-02', '02-02', '02-03', '04-02'], True), (['01-02', '01-04', '04-02', '04-03'], True), (['01-02', '02-02', '03-02', '03-28'], False),
+    (['01-02', '01-28', '02-02', '03-02'], True)])
+def test_a_payment_some_days_early_or_late_is_no_second_one(days, crowded):
+    rows = [Paid({**_row('x'), 'BookingDate': f'2025-{day}'}) for day in days]
+    assert Payee._is_crowded(rows, '2025-02-01') is crowded
+
+
 def test_a_payee_with_one_payment_a_month_is_sure_as_before(stock):
     txs = [stock.paid(f'2025-{month:02d}-15', f'Abschlag Rg {1000 + 37 * month}', unit='WE2', name='Stadtwerke') for month in range(1, 13)]
     stock.book(txs[0])
@@ -372,13 +388,43 @@ def test_a_rule_for_the_account_alone_does_not_take_the_second_flat_along(stock,
 
 # ── together with corrections, and with booking what is ticked ───────────────
 
-def test_putting_right_one_flat_leaves_the_other_sure(stock):
-    txs = list(stock.years(numbered, alike, last=2023, units=('WE2', 'WE7')))
+def contract(unit, year, month):
+    """Without the word for house money: that would outweigh any correction."""
+    return f'Vertrag {UNITS[unit]} {month:02d}/{year}'
+
+
+@pytest.mark.parametrize('text', [numbered, contract])
+def test_putting_right_one_flat_leaves_the_other_sure(stock, text):
+    txs = list(stock.years(text, alike, last=2023, units=('WE2', 'WE7')))
     for tx in txs[:12]:
         stock.book(tx, 'WE2')                                   # as the app did before it could tell them apart
     for tx in txs[1:12:2]:
         stock.book(tx, 'WE7')
     assert stock.book_safe(txs[12:]) == (12, 0, 0)
+
+
+@pytest.mark.parametrize('take_back', [
+    lambda db, txs: [banking.unbook(db, tx) for tx in txs], lambda db, txs: bulk.reopen(db, txs),
+    lambda db, txs: [banking.ignore(db, tx) or db.update('BankTransactions', tx, {'Status': 'open'}) for tx in txs]], ids=['unbook', 'reopen', 'ignore'])
+def test_what_is_taken_back_by_hand_is_not_booked_again_by_itself(stock, take_back):
+    """The number says which flat it is, not whether house money was right."""
+    txs = list(stock.years(contract, alike, last=2023, units=('WE2', 'WE7')))
+    stock.teach(txs, ('WE2', 'WE7'), times=6)
+    take_back(stock.db, [txs[2], txs[4]])                       # both of the first flat
+    way = _best(stock, txs[2])
+    assert 'zuletzt anders gebucht' in way.reasons and way.lines[0]['PropertyID'] == stock.units['WE2']
+    assert stock.book_safe([txs[2], txs[4]])[0] == 0
+    assert stock.book_safe(txs[13::2]) == (6, 0, 0), 'the other flat has nothing to do with it'
+    stock.book(txs[2])
+    assert stock.book_safe(txs) == (7, 0, 0), 'confirmed by hand, it counts again'
+
+
+def test_another_kind_of_cost_for_one_flat_is_a_correction_of_the_kind(stock):
+    txs = list(stock.years(contract, alike, last=2023, units=('WE2', 'WE7')))
+    stock.teach(txs, ('WE2', 'WE7'), times=6)
+    reserve = stock.db.val("SELECT ID FROM CostTypes WHERE Code = 'RUECKLAGE'")
+    banking.book(stock.db, txs[2], [{'AmountCents': -25000, 'CostTypeID': reserve, 'PropertyID': stock.units['WE2']}])
+    assert not _best(stock, txs[12]).safe and _best(stock, txs[13]).safe
 
 
 def test_the_property_is_recognised_for_what_is_booked_by_its_kind(stock):
@@ -442,7 +488,7 @@ def test_the_page_says_where_the_property_is_missing(writer, site):  # noqa: F81
 
 # ── made-up managers ─────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize('seed', [5030, 5043, 5234, 20002, 20186, 20199, 60073, 90098])
+@pytest.mark.parametrize('seed', [5030, 5043, 5234, 20002, 20186, 20199, 60073, 90098, 300027, 350064, 420483, 500253])
 def test_no_payment_goes_to_the_wrong_flat_unseen(seed):
     """Those of ``tests/random_payees.py`` that once found a mistake. After a change run more of them, with new numbers."""
     count, wrong = random_payees.run(seed)

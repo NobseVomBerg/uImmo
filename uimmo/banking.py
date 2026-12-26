@@ -468,18 +468,22 @@ def _unlearn(db, tx: dict, before: list, now: list = ()) -> None:
 
     The rule learned from it is not to be trusted until somebody confirms it once more: ``HitCount`` 0. It still proposes, but
     is not sure (:func:`uimmo.suggest.suggest`) - however often one click has booked it before, the correction was made by
-    hand. When no payment is booked that way any more, it was the mistake and is forgotten."""
+    hand. When no payment is booked that way any more, it was the mistake and is forgotten.
+
+    Where only the property was wrong, the kind of cost was right for the others as well. The rule stays as it is: that
+    there are two properties now, and which of them a payment is for, :mod:`uimmo.payees` sees in the bookings."""
     wrong = _rule_of(db, tx, before)
     if not wrong or {(row['CostTypeID'], row['PropertyID']) for row in now} == {(wrong['CostTypeID'], wrong['PropertyID'])}:
         return                          # the same as before, if in two lines now: for two years, say
-    still = times_booked(db, wrong)
+    still, moved = times_booked(db, wrong), wrong['PropertyID'] and len(now) == 1 and not now[0]['LeaseID'] \
+        and now[0]['CostTypeID'] == wrong['CostTypeID'] and now[0]['PropertyID']
     for rule in _learned(db, wrong):
         if not rule['IsActive']:
             continue                    # switched off by hand: gone, the next booking would learn it anew
-        if still:
-            db.update('BookingRules', rule['ID'], {'HitCount': 0})
-        else:
+        if not still:
             db.delete('BookingRules', rule['ID'])
+        elif not moved:
+            db.update('BookingRules', rule['ID'], {'HitCount': 0})
 
 
 def times_booked(db, rule) -> int:

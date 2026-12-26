@@ -48,6 +48,9 @@ def _is_month(word: str) -> bool:
 def _chunks(text: str) -> tuple:
     """The words and numbers of a purpose, those of days, months and years left out: they change with every payment."""
     out, found = [], _CHUNK.findall(text)
+    for index in range(len(found) - 1, 0, -1):                  # "Janu ar": banks break a purpose anywhere
+        if not _is_month(fold(found[index])) and not _is_month(fold(found[index - 1])) and _is_month(fold(found[index - 1] + found[index])):
+            found[index - 1:index + 1] = [found[index - 1] + found[index]]
     for index, chunk in enumerate(found):
         flat = fold(chunk)
         behind = found[index + 1] if index + 1 < len(found) else ''
@@ -93,6 +96,11 @@ def _marks(chunks: tuple) -> dict:
     return marks
 
 
+def _one_word_apart(some: tuple, others: tuple) -> bool:
+    """Do two purposes say the same but for one word: "Hausgeld Garage" and "Hausgeld Wohnung"?"""
+    return len(set(some)) > 1 and len(set(some) - set(others)) == len(set(others) - set(some)) == 1
+
+
 class Paid:
     """One payment, taken apart. ``target`` is ``(cost type, property)`` of its booking, None while it is open."""
 
@@ -135,7 +143,7 @@ class Payee:
 
     def key(self, paid: Paid) -> tuple:
         """What makes a payment one of a series: which way the money goes, the words, and the marks that come again."""
-        return paid.amount > 0, paid.words, tuple(mark for mark in self.recurring if paid.has(mark))
+        return paid.amount > 0, ''.join(paid.words), tuple(mark for mark in self.recurring if paid.has(mark))
 
     @property
     def series(self) -> dict:
@@ -153,18 +161,21 @@ class Payee:
 
     @staticmethod
     def _is_crowded(rows: list, month: str, places: int = 1) -> bool:
-        """Is there a month around this one with more payments than ``places``? One that came some days early or late leaves the
-        month it was for without any and does not count."""
+        """Is there a month around this one with more payments than ``places``? One that came some days early or late does not
+        count: it stands at the other end of the month than the one of that month, and the month it was for has none though
+        there is one every month. (With a payment each quarter the month beside is always empty.)"""
         by_month = {}
         for paid in rows:
             by_month.setdefault(paid.month, []).append(paid.day)
-        begin = min(by_month, default=month)
+        begin, end = min(by_month, default=month), max(by_month, default=month)
         for near in range(-_NEAR, _NEAR + 1):
             this = add_months(month, near)
             days = by_month.get(this, ())
             before, after = add_months(this, -1), add_months(this, 1)
-            early = any(day >= _LATE for day in days) and after not in by_month
-            late = any(day <= _EARLY for day in days) and before not in by_month and before > begin
+            early = any(day >= _LATE for day in days) and any(day < _LATE for day in days) \
+                and after not in by_month and before in by_month and (after > end or add_months(this, 2) in by_month)
+            late = any(day <= _EARLY for day in days) and any(day > _EARLY for day in days) \
+                and before not in by_month and before > begin and add_months(this, -2) in by_month
             if len(days) - early - late > places:
                 return True
         return False
@@ -184,15 +195,27 @@ class Payee:
         return not self._is_crowded(rows, tx.month) and (
             not booked or any(not self._is_crowded(rows, month) for month in {paid.month for paid in booked}))
 
+    def _has_a_twin(self, tx: Paid, marks=()) -> bool:
+        """Is there one in the same month that says the same but for one word, and carries these marks as well? A special levy
+        for two flats comes on one day, "… Holm" and "… Reimers"."""
+        return any(paid.month == tx.month and paid.id != tx.id and (paid.amount > 0) == (tx.amount > 0)
+                   and _one_word_apart(paid.words, tx.words) and all(paid.has(mark) for mark in marks) for paid in self.rows)
+
+    @staticmethod
+    def _usual_words(rows: list) -> tuple:
+        """The words of a series as most of its payments have them: in some a bank broke one."""
+        return Counter(paid.words for paid in rows).most_common(1)[0][0]
+
     def _other_word(self, tx: Paid, property_id) -> str:
         """Says a payment "Hausgeld Garage" where the regular ones for this property say "Hausgeld Wohnung"? A sentence, or ''."""
         said = {self.key(paid) for paid in self.rows if paid.target and paid.target[1] == property_id and (paid.amount > 0) == (tx.amount > 0)}
         if self.key(tx) in said:
             return ''
-        for words in sorted({each[1] for each in said if self._is_regular(self.series[each])}):
-            gone, new = set(words) - set(tx.words), set(tx.words) - set(words)
-            if len(gone) == len(new) == 1 and len(set(words)) > 1:
-                return f'hier steht „{new.pop()}“, bisher „{gone.pop()}“'
+        here = self._usual_words(self.series.get(self.key(tx), [tx]))
+        for words in sorted({self._usual_words(self.series[each]) for each in said if self._is_regular(self.series[each])}):
+            if _one_word_apart(words, here):
+                (gone,), (new,) = set(words) - set(here), set(here) - set(words)
+                return f'hier steht „{new}“, bisher „{gone}“'
         return ''
 
     # ── what belongs to a property ──────────────────────────────────────────
@@ -235,7 +258,7 @@ class Payee:
             # the result of a year stands beside the monthly payments, not in the place of one
             alone = self._is_alone([paid for paid in theirs if self._is_regular(self.series[self.key(paid)])] or theirs, tx, place)
             kind, value = own[place][0]
-            found = (place, alone and not self._other_word(tx, place),
+            found = (place, alone and not self._other_word(tx, place) and not self._has_a_twin(tx, own[place]),
                      'gleiches Mandat wie bisher' if kind == 'mandate' else f'Kennung {value} wie bisher')
         if not found[1] and len(known) == 1 and touched <= known:
             place, = known
@@ -281,6 +304,8 @@ class Payee:
             return 'an diesen Empfänger gehen mehrere gleichartige Zahlungen im Monat'
         if not theirs:
             return ''
+        if self._has_a_twin(tx):
+            return 'im selben Monat geht noch eine fast gleiche Zahlung an diesen Empfänger'
         kinds = {paid.kinds[mark] for paid in self.rows for mark in paid.marks.intersection(
             mark for mark in self.marks_of(property_id, cost_type_id) if not tx.has(mark))}
         own = {mark: label for paid in self.rows if self.key(paid) in theirs for mark, label in paid.kinds.items()}

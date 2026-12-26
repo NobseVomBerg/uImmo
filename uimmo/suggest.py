@@ -438,7 +438,6 @@ def _settle_property(ctx: Context, tx, by_rule: list) -> None:
     What somebody wrote into a rule of their own comes first, then a property the purpose names, then what the payments
     booked so far have in common (:mod:`uimmo.payees`). While only one property is known, a payment that
     looks like one for another is not sure."""
-    one_kind = len({way.lines[0]['CostTypeID'] for way in by_rule}) == 1
     several = 'für diesen Empfänger gibt es Regeln zu mehreren Objekten'
     for kind in {way.lines[0]['CostTypeID'] for way in by_rule}:
         ways = [way for way in by_rule if way.lines[0]['CostTypeID'] == kind]
@@ -459,8 +458,6 @@ def _settle_property(ctx: Context, tx, by_rule: list) -> None:
             if own is not None and own == place and sure:
                 if known - {own}:
                     way.reasons.append(why)
-                    if one_kind:
-                        way.details['Refuted'] = False      # it was the property of another payment that was put right
                     if named not in (None, own, ctx.prop_by_id.get(own, {}).get('ParentID')):
                         way.doubt(several)
                 continue
@@ -470,7 +467,7 @@ def _settle_property(ctx: Context, tx, by_rule: list) -> None:
                 way.lines[0]['PropertyID'] = None           # for another one, and nobody has said yet for which
             elif known - {own} and (own != named or sure):
                 if place is not None and own != place and own != named:
-                    way.score = max(1, way.score - 15)
+                    way.score = max(1, min(way.score, SAFE_SCORE) - 20)         # behind the right one, even if that is in doubt
                 way.doubt(several)
             elif own is not None and own != named and len(ctx.props) > 1:
                 doubt = ctx.payee(tx).stranger(tx, own, kind)
