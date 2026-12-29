@@ -129,6 +129,10 @@ Miethöhe. Wer noch kein Kontakt ist, wird als „neuer Kontakt …“ mit Anred
   erledigt, auch wenn es gespeichert ist. Es trägt „Vertrag fehlt“ statt „bestätigt“ und steht mit „Mietvertrag
   anlegen“ oben auf dieser Seite und an seinem Objekt. „Nur ablegen“ behält das Papier ohne Vertrag, etwa das eines
   früheren Mieters. Gibt es den Vertrag schon, bietet das Formular an, das Dokument zu ihm zu legen.
+- **Zahlungen ohne Mietvertrag:** Mieterkonto und Abrechnung gehen nach dem Mietvertrag einer Buchung, nicht nach dem Objekt.
+  Sind Mieten, Vorauszahlungen oder Kautionen ohne ihn gebucht, etwa weil die Kontoauszüge vor dem Vertrag da waren, stehen sie
+  oben auf der Seite. „Diesem Mietvertrag zuordnen“ holt sie alle in das Mieterkonto. Was auch zu einem anderen Vertrag gehören
+  kann, steht getrennt davon; dort ist der Mietvertrag an der Zahlung zu wählen.
 - **Eigennutzung:** Nutzt der Eigentümer eine Einheit selbst, wird das wie ein Vertrag eingetragen, mit dem
   Eigentümer als Nutzer und dem Haken „Eigennutzung“. Seine Personen zählen bei der Umlage mit; sein Anteil
   bleibt bei ihm, es gibt kein Anschreiben und keinen Rückstand. „Genutzt“ sagt, ob er dort privat wohnt oder seine
@@ -166,10 +170,12 @@ Liste die Kostenart wählen und, wenn es für alle dasselbe ist, das Objekt; dan
 
 - **„Auswahl buchen“** bucht die offenen, jede in einer Zeile. Ohne gewähltes Objekt gilt je Zahlung, was die App erkennt.
   Zahlungen von Mietern bucht es nicht als Miete, Vorauszahlung oder Kaution: Dazu gehören Mietvertrag und Monat, und die
-  bekommen sie beim Mietvertrag unter „Zahlungen der Mieter“. Miete von jemandem ohne Mietvertrag in der App geht.
+  bekommen sie beim Mietvertrag unter „Zahlungen der Mieter“. Kennt die App den Zahler nicht, bekommt eine Miete den Mietvertrag,
+  der zu Wohnung und Zeit passt. Passen mehrere, bleibt sie offen; passt keiner, wird sie ohne gebucht.
 - **„Auswahl ändern“** gibt dem, was gebucht ist, eine andere Kostenart, ein anderes Objekt oder beides. Text, Zeitraum,
-  Lohnanteil und MwSt bleiben. Hausgeld ohne Objekt oder nur am Haus bekommt die Wohnung, die zu erkennen ist. Aufgeteilte
-  Zahlungen und Buchungen zu einem Mietvertrag bleiben, wie sie sind.
+  Lohnanteil und MwSt bleiben. Hausgeld ohne Objekt oder nur am Haus bekommt die Wohnung, die zu erkennen ist, und eine Miete
+  ohne Mietvertrag ihren Vertrag, auch wenn sich sonst nichts ändert. Aufgeteilte Zahlungen und Buchungen zu einem Mietvertrag
+  bleiben, wie sie sind.
 - **„Buchungen aufheben“** macht alles Angekreuzte wieder offen, nach einer Rückfrage.
 
 Jeder Knopf tut nur das: Was schon gebucht ist, wird nicht überbucht, nur weil es mit angekreuzt war. Die Meldung sagt, was
@@ -188,6 +194,10 @@ Rechts zur gewählten Bewegung:
   teilen“ verteilt eine Zeile, deren Zeitraum über den Jahreswechsel reicht, nach Tagen auf die Jahre; gebucht wird
   erst mit „Buchen“, und nennt die Rechnung eigene Teilbeträge, gelten diese. Wird die Buchung abgelehnt (falsche
   Summe, fehlende Kostenart), bleiben die eingegebenen Zeilen stehen.
+- **Mietvertrag im Editor:** Er gehört zu Miete, Vorauszahlungen, Kaution und dem Ergebnis einer Nebenkostenabrechnung. Es genügt,
+  die Wohnung zu wählen: Kommt nach Zeit und Zahler nur ein Vertrag in Frage, trägt die App ihn ein und bei einer Miete auch den
+  Monat, wenn der sicher ist; die Meldung nennt beides. Bei einem Mieterwechsel oder wenn der Zahler woanders wohnt, fragt sie
+  nach. „ohne Mietvertrag“ sagt, dass es keinen gibt. Bei Kosten bleibt das Feld leer. Im Journal ist es genauso.
 - **Dokumente:** was zu dieser Zahlung gehört, auch mehrere (Angebot, Rechnung, Quittung), und eine Ablagefläche.
   In der Liste steht dafür 📎, ab zwei Dokumenten mit der Zahl.
 - **Passende Dokumente:** was nach Betrag, Bankverbindung, Nummer oder Name dazugehören kann. Beliebig viele
@@ -352,9 +362,9 @@ nimmt mit, was gerade eingetippt ist. Ist ein Betrag nicht lesbar, bleibt alles 
 dem des Objekts ab, steht das dabei, und „Schlüssel des Objekts übernehmen“ gleicht ihn an. „Abschließen und PDFs ablegen“ sperrt die Posten und legt je
 Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Fehlt die neue Anschrift eines ausgezogenen Mieters, steht das
 bei den Hinweisen; sein Name führt zum Kontakt. Dort steht auch ein Mietvertrag, der noch am ganzen Objekt statt an einer
-Einheit hängt, und einer ohne Vorauszahlung, bei dem das Anschreiben deshalb alle Kosten verlangt. Enthält die Abrechnung
-Gebühren für Kabel oder Internet ab Juli 2024, steht auch das da; der Name des Postens führt zu den Zahlungen. Rechenregeln:
-`nebenkosten.md`.
+Einheit hängt, einer ohne Vorauszahlung, bei dem das Anschreiben deshalb alle Kosten verlangt, und einer, zu dem Mieten ohne
+Mietvertrag gebucht sind. Enthält die Abrechnung Gebühren für Kabel oder Internet ab Juli 2024, steht auch das da; der Name des
+Postens führt zu den Zahlungen. Rechenregeln: `nebenkosten.md`.
 
 **Neue Vorauszahlungen:** Im Entwurf steht unter dem Ergebnis, was die Kosten je Mieter im Monat ausmachen, daneben die
 bisherige und die neue Vorauszahlung. Angekreuzt ist, was sich deutlich unterscheidet und wogegen nichts spricht; Betrag und

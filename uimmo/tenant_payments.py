@@ -253,6 +253,11 @@ def _first_name_of_another(ctx, payer: set, mine: set) -> bool:
     return any(ctx.first_names.get(word, mine) - mine for word in payer - surnames)
 
 
+def words_of(purpose: str, day: str, names=frozenset()) -> _Purpose:
+    """What a purpose says, for a payment that need not be a movement of an account."""
+    return _Purpose({'Purpose': purpose, 'BookingDate': day, 'AmountCents': 1}, names)
+
+
 def read_purpose(ctx, tx) -> _Purpose:
     if tx['ID'] not in ctx.purposes:
         ctx.purposes[tx['ID']] = _Purpose(tx, ctx.names)

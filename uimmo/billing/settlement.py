@@ -27,7 +27,7 @@ import json
 import re
 from decimal import Decimal
 
-from .. import files, leases, meters, money, properties
+from .. import files, lease_of, leases, meters, money, properties
 from ..choices import ALLOCATION_KEYS, METER_TYPES
 from ..errors import NotFound, ValidationError
 from ..util import days_inclusive, fmt_date, fold, now, overlap, to_date
@@ -567,6 +567,17 @@ def without_advance(db, computed: dict) -> list:
     all of the costs, which is wrong wherever the advance is a part of a rent that was entered as one sum."""
     return [row for row in computed['rows'] if row['lease'] and not row['own_use'] and row['cost_cents'] > 0 and not row['advance_cents']
             and not leases.agreed_advances(db, row['lease'], row['slot'].first.isoformat(), row['slot'].last.isoformat())]
+
+
+def loose_payments(db, computed: dict) -> list:
+    """The rows of those for whom a rent or an advance of that time is booked, or may be, that names no lease (:func:`uimmo.lease_of.loose`).
+    The advance that counts as paid is too low by it, and the letter would ask for it once more."""
+    if computed['settlement']['AdvanceMode'] != 'paid':
+        return []
+    rows, first, last = [row for row in computed['rows'] if row['lease']], computed['first'].isoformat(), computed['last'].isoformat()
+    found, codes = lease_of.loose(db, {row['unit']['ID'] for row in rows}), (leases.WHOLE_RENT, *leases.ADVANCE_CODES)
+    return [row for row in rows if any(one['Code'] in codes and first <= (one['PeriodFrom'] or one['BookingDate']) <= last
+                                       for those in found.get(row['lease']['ID'], ()) for one in those)]
 
 
 def cable_fees(db, computed: dict) -> list:

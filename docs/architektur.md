@@ -34,6 +34,7 @@ uimmo/
   properties.py contacts.py leases.py banking.py meters.py files.py    Fachlogik
   suggest.py             Buchungsvorschläge; suggestion.py: was ein Vorschlag ist
   payees.py              ein Empfänger, mehrere Wohnungen: woran sich die Zahlungen unterscheiden
+  lease_of.py            welcher Mietvertrag gemeint ist, wenn eine Buchung nur die Wohnung nennt
   bulk.py                mehrere Kontobewegungen auf einmal buchen, ändern, wieder öffnen
   addresses.py           Anschrift eines Kontakts: die eigene, sonst die der gemieteten Wohnung
   tenancies.py           Mieter über die Zeit: Verträge, die aufeinander folgen, Rückstände, Kaution

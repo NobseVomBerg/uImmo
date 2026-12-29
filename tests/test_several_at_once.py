@@ -101,11 +101,14 @@ def test_a_tenant_is_booked_at_the_lease(stock, kind):
 
 
 def test_rent_of_somebody_who_has_no_lease_here_can_be_booked(stock):
-    """Five years back somebody else lived there, and nobody enters that contract any more."""
-    tenant(stock)
-    paid = [stock.paid('Miete', 'Olga Früher', 45000, make_iban('DE', '500105170004711010')) for _ in range(3)]
+    """Five years back somebody else lived there, and nobody enters that contract any more. What came later is for the lease there is."""
+    lease = tenant(stock)
+    account = make_iban('DE', '500105170004711010')
+    paid = [stock.paid('Miete', 'Olga Früher', 45000, account, f'2021-{month:02d}-03') for month in (1, 2, 3)]
     done = bulk.book(stock.db, paid, stock.cost('Miete'), stock.flat)
-    assert done.count == 3 and {(row['LeaseID'], row['PropertyID']) for row in lines(stock)} == {(None, stock.flat)}
+    assert done.count == 3 and {(row['LeaseID'], row['PropertyID']) for row in lines(stock)} == {(None, stock.flat)} and not done.leases
+    done = bulk.book(stock.db, [stock.paid('Miete', 'Jonte Brehm', 50000, make_iban('DE', '500105170004711011'))], stock.cost('Miete'), stock.flat)
+    assert dict(done.leases) == {'Birke12-WE2 – Quast, Ida': 1} and lines(stock)[-1]['LeaseID'] == lease
 
 
 def test_what_the_user_says_counts_for_anything_else(service):

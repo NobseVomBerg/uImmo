@@ -9,7 +9,7 @@ lease holds, to be put right there (``agreed_forms``).
 """
 import datetime
 
-from .. import contacts, files, lease_dates, leases, money, properties, receipts
+from .. import bulk, contacts, files, lease_dates, lease_of, leases, money, properties, receipts
 from ..choices import OWN_USES, SALUTATIONS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
@@ -117,6 +117,38 @@ def _account_box(req: Request, lease):
                       layout.hint(f"{t('Der Umzugstag')} {fmt_date(lease['EndDate'])} {t('zählt schon für die neue Wohnung.')}") if moves else None,
                       layout.link_button('Buchungen zum Vertrag', f"/transactions/journal?lease={lease['ID']}", 'gray', small=True),
                       title=f"{t('Mieterkonto')} {year}")
+
+
+def _loose_box(req: Request, lease):
+    """What was booked as rent, advance or deposit and names no lease, though it is meant for this one or may be: the account below
+    lacks it."""
+    found, write = lease_of.loose(req.db, [lease['PropertyID']]).get(lease['ID']), layout.need_write(req)
+    if not found:
+        return None
+
+    def said(rows: list, one: str, several: str) -> Safe:
+        return tag('p', t(one if len(rows) == 1 else several).format(count=len(rows), total=money.fmt(sum(row['AmountCents'] for row in rows))))
+
+    def listed(rows: list) -> Safe:
+        ways = [f"/transactions?id={row['TransactionID']}&year=all" if row['TransactionID'] else f"/transactions/journal?id={row['ID']}&year=all"
+                for row in rows]
+        cells = [layout.row([(tag('a', fmt_date(row['BookingDate']), href=way), 'nowrap'), row['CounterpartyName'] or row['Text'], row['CostTypeName'],
+                             (money.fmt(row['AmountCents']), 'num')]) for row, way in zip(rows, ways)]
+        return tag('details', tag('summary', t('Ansehen')),
+                   layout.table(['Datum', 'Zahlung', 'Gebucht als', ('Betrag', 'num')], cells, cls='plainTable'))
+    parts = []
+    if found.meant:
+        parts += [said(found.meant, 'Eine Zahlung über {total} gehört wohl zu diesem Mietvertrag, ist aber ohne ihn gebucht. Im Mieterkonto fehlt sie.',
+                       '{count} Zahlungen, zusammen {total}, gehören wohl zu diesem Mietvertrag, sind aber ohne ihn gebucht. Im Mieterkonto fehlen sie.'),
+                  tag('div', layout.post_button('Diesem Mietvertrag zuordnen', '/leases/loose', {'lease': lease['ID'], 'back': f"/leases?id={lease['ID']}"},
+                                                'green'), cls='rowWithObjects') if write else None,
+                  listed(found.meant),
+                  layout.hint(t('Gehört eine davon nicht zu diesen Mietern, dort als Mietvertrag „ohne Mietvertrag“ wählen.')) if write else None]
+    if found.unclear:
+        parts += [said(found.unclear, 'Eine Zahlung über {total} ohne Mietvertrag kann zu diesem oder zu einem anderen gehören. Bitte öffnen und ihn wählen.',
+                       '{count} Zahlungen ohne Mietvertrag, zusammen {total}, können zu diesem oder zu einem anderen gehören. Bitte öffnen und ihn wählen.'),
+                  listed(found.unclear)]
+    return layout.box(parts, title='Zahlungen ohne Mietvertrag', attention=True, id='loose')
 
 
 # ── a lease from an uploaded contract ────────────────────────────────────────
@@ -338,7 +370,7 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
         right.insert(0, _upload_box(req))
     if lease:
         back = f"/leases?id={lease['ID']}"
-        right[:0] = [pages_tenancies.date_box(req, odd[lease['ID']], back) if lease['ID'] in odd else None,
+        right[:0] = [pages_tenancies.date_box(req, odd[lease['ID']], back) if lease['ID'] in odd else None, _loose_box(req, lease),
                      pages_rents.changes_box(req, lease['ID'], [story.lease], story.planned, back), pages_tenancies.open_box(req, story)]
         right += [pages_rents.terms_box(req, lease, story.planned, refused), _account_box(req, lease), pages_tenancies.deposit_box(story, story.lease),
                   blocks.documents(req, 'Lease', lease['ID'], back), blocks.pictures(req, 'Lease', lease['ID'], back)]
@@ -346,6 +378,18 @@ def _page(req: Request, selected=None, values=None, errors=None, status: int = 2
                   layout.link_button('Neuer Mietvertrag', '/leases?new=1', small=True)])
     return layout.page(req, 'leases', layout.two_columns(left, right, even=bool(doc)), 'Mietverträge', menu2,
                        period=True, status=status)
+
+
+@route('POST', '/leases/loose')
+def loose(req: Request):
+    """Put what was booked without a lease to the one it is meant for."""
+    lease_id = req.f_id('lease')
+    leases.get(req.db, lease_id)
+    count = bulk.to_lease(req.db, lease_id)
+    if not count:
+        raise ValidationError('Dazu gibt es nichts mehr zuzuordnen.')
+    req.flash(t('1 Zahlung zugeordnet.') if count == 1 else t('{count} Zahlungen zugeordnet.').format(count=count))
+    return redirect(req.back(f'/leases?id={lease_id}'))
 
 
 @route('GET', '/leases')

@@ -170,7 +170,8 @@ class Page(HTMLParser):
         if tag == 'div' and 'suggestion' in attrs.get('class', '').split():
             self._card = 'safe' if 'safe' in attrs['class'].split() else 'open'
         if tag == 'form':
-            self._form = Form(attrs.get('action', ''), attrs.get('method', 'get'), attrs.get('id'), self._card)
+            # a card that asks for something has no form of its own: the next one is the editor below the cards
+            self._form = Form(attrs.get('action', ''), attrs.get('method', 'get'), attrs.get('id'), None if 'data-split-editor' in attrs else self._card)
             self._card = None
             self._form.splits = 'data-split-editor' in attrs
             self.forms.append(self._form)

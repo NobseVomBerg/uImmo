@@ -357,6 +357,15 @@ def _advance_note(rows: list):
     return tag('p', join(names, ', '), f": {said} {t('Steckt sie in der Miete, bitte dort die Miethöhe aufteilen.')}", cls='warnColor')
 
 
+def _loose_note(rows: list):
+    """Rents that name no lease (``settlement.loose_payments``). The names lead to the leases, where they can be put right."""
+    if not rows:
+        return None
+    names = [tag('a', f"{row['unit']['Abbreviation']} · {row['tenants']}", href=f"/leases?id={row['lease']['ID']}#loose") for row in rows]
+    said = t('Mieten oder Vorauszahlungen sind ohne Mietvertrag gebucht. Was davon Vorauszahlung ist, fehlt hier noch.')
+    return tag('p', join(names, ', '), f': {said}', cls='warnColor')
+
+
 def _cable_note(req: Request, computed: dict):
     """Fees for cable or internet after June 2024 (``settlement.cable_fees``), and what can be done about them. A name leads to the
     payments of that time in the list of movements, where they can be booked otherwise in one go."""
@@ -410,6 +419,7 @@ def _head_box(req: Request, computed: dict, advice, typed: bool = False) -> Safe
     notes += [tag('p', warning, cls='warnColor') for warning in computed['warnings']]
     notes += [_address_note(row, recipient) for row, recipient in settlement.undeliverable(req.db, computed)]
     notes += [_advance_note(settlement.without_advance(req.db, computed))] if current['Status'] == 'draft' else []
+    notes += [_loose_note(settlement.loose_payments(req.db, computed))] if current['Status'] == 'draft' else []
     notes.append(_cable_note(req, computed))
     notes += [pages_advances.pointer(*stands)] if buttons else []
     if current['Status'] == 'draft':

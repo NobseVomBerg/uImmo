@@ -209,11 +209,19 @@ def test_a_statement_for_a_tenant_has_the_amount_that_is_paid_on_it(site):
 
 # ── a stock of the version before ────────────────────────────────────────────
 
+def schema_without_no_lease() -> str:
+    """The schema of version 0.8, where nobody could say that a rent belongs to no lease."""
+    column = "    NoLease INTEGER NOT NULL DEFAULT 0,\n"
+    assert schema.SCHEMA.count(column) == 1
+    return schema.SCHEMA.replace(column, '')
+
+
 def schema_without_new_advances() -> str:
     """The schema of version 0.7, whose statements had nothing to say about the advance to come."""
-    column, start = "    FinalizedAt TEXT,\n    NewAdvanceFrom TEXT\n", schema.SCHEMA.index('CREATE TABLE SettlementAdvances')
-    assert schema.SCHEMA.count(column) == 1
-    return (schema.SCHEMA[:start] + schema.SCHEMA[schema.SCHEMA.index(');', start) + 2:]).replace(column, "    FinalizedAt TEXT\n")
+    text = schema_without_no_lease()
+    column, start = "    FinalizedAt TEXT,\n    NewAdvanceFrom TEXT\n", text.index('CREATE TABLE SettlementAdvances')
+    assert text.count(column) == 1
+    return (text[:start] + text[text.index(');', start) + 2:]).replace(column, "    FinalizedAt TEXT\n")
 
 
 def schema_with_base_type() -> str:

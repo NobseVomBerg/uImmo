@@ -208,6 +208,7 @@ Beim Buchen mit „Zuordnung merken“:
   Suchbegriff genügt. Passt keiner (ein Amt zahlt) oder zahlt der Eigentümer ein, entsteht eine Regel für diesen Vertrag, die
   auch nach einem Umzug gilt.
 - Trägt die Buchung einen Kontakt, wird die IBAN beim Kontakt gespeichert.
+- Kosten machen den Empfänger nie zum Mieter, auch wenn an der Buchung ein Mietvertrag steht.
 - Eine Buchung in einer Zeile wird zur gelernten Regel: dieses Konto (ohne IBAN: dieser Name, ohne beides: das
   Stichwort im Verwendungszweck) bedeutet diese Kostenart und dieses Objekt. Jede weitere Bestätigung erhöht
   `HitCount`.
@@ -244,6 +245,34 @@ ausgetauscht ist oder der Empfänger regelmäßig noch etwas anderes bekommt. Ei
 spät kam, zählt für ihren Monat.
 
 Geprüft wird das mit gewürfelten Hausverwaltungen (`python -m tests.random_payees <Startzahl> <Anzahl>`).
+
+### Welcher Mietvertrag ist gemeint? (`lease_of.py`)
+
+Wer von Hand bucht, wählt die Wohnung. Mieterkonto und Abrechnung gehen aber nach dem Mietvertrag, und im Monat eines
+Mieterwechsels zahlen zwei für dieselbe Wohnung. Für Miete, Vorauszahlungen, Kaution und das Ergebnis einer Abrechnung sucht die
+App den Vertrag deshalb selbst, bei jeder Buchung und in jedem Vorschlag aus Regel, Stichwort oder Dokument:
+
+1. **Zeit:** Nennt die Zeile einen Zeitraum, gilt der. Sonst entscheidet der Tag der Zahlung: Eine Miete kommt bis zu 45 Tage zu
+   spät oder ein paar Tage zu früh, eine Kaution geht bis zu 400 Tage nach dem Auszug zurück, eine Abrechnung wird bis zu zwei
+   Jahre danach bezahlt. Spricht der Verwendungszweck von einem Rückstand, kommen auch frühere Mieter in Frage.
+2. **Zahler:** Kontakt, eigenes Konto oder voller Name eines Mieters sagen, wessen Zahlung es ist, sonst der Nachname. Wohnt er
+   nicht in der gewählten Wohnung, fragt die App. Ein Eigentümer reicht weiter, was Mieter ihm gaben; sein Name zählt nicht.
+3. **Abwägen:** Kommen mehrere Verträge in Frage, muss einer um 2 Punkte vorn liegen: übliche Zeit 2, Betrag auf den Cent 2,
+   dasselbe Konto hat schon für ihn gezahlt 1.
+
+Bleibt es offen, wird gefragt (`Unclear`). Dasselbe gilt, wenn der Zahler unbekannt und nur das Haus gewählt ist: Die Verträge der
+anderen Wohnungen sind vielleicht noch nicht eingetragen. Passt gar keiner, wird ohne Mietvertrag gebucht. Hat jemand „ohne
+Mietvertrag“ gewählt (`Bookings.NoLease`), fragt niemand mehr danach.
+
+Den **Monat** einer Miete trägt die App nur ein, wenn er sicher ist: der im Verwendungszweck, sonst der einzige, für den so viel
+fehlt. Kommen zwei in Frage, bleibt der Zeitraum leer, und das Mieterkonto zählt nach dem Tag. Hat jemand den Mietvertrag selbst
+gewählt, kommt der Monat nur bei genau einer Monatsmiete dazu.
+
+Ein Vorschlag aus Regel oder Stichwort ist mit einem so gefundenen Vertrag nie sicher: Von diesem Zahler kam für ihn noch nichts,
+sonst käme der Vorschlag vom Mietvertrag. Der steht immer vor einer Regel für Miete.
+
+Geprüft wird das mit gewürfelten Häusern (`python -m tests.random_leases <Startzahl> <Anzahl>`): Partner mit anderem Namen, Ämter,
+geteilte Mieten, Nachzügler, nicht eingetragene Verträge. Keine Zahlung darf ungesehen an den falschen Vertrag gehen.
 
 ### Welches Objekt ist gemeint? (`properties.find_mentioned`)
 

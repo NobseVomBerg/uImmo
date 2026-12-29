@@ -159,6 +159,10 @@ damit er sich prüfen lässt. Zwei Zähler nebeneinander (Küche und Bad) werden
 eingetragen ist, verlangt das Anschreiben alle Kosten. Der Entwurf nennt diese Mieter (`settlement.without_advance`) und
 führt zum Mietvertrag. Ist die Miethöhe dort aufgeteilt, zieht er die Vorauszahlung ab, ohne dass neu gebucht werden muss.
 
+**Ohne Mietvertrag gebucht:** Als gezahlt zählt nur, was auf den Mietvertrag gebucht ist. Gibt es für den Zeitraum Mieten oder
+Vorauszahlungen ohne ihn, nennt der Entwurf die Mieter, zu denen sie gehören oder gehören können (`settlement.loose_payments`), und
+führt zum Mietvertrag. Dort lassen sie sich zuordnen (`vorschlaege.md`, „Welcher Mietvertrag ist gemeint?“).
+
 Saldo = Kostenanteil − Vorauszahlungen. Positiv ist eine Nachzahlung, negativ ein Guthaben.
 
 ## Neue Vorauszahlung

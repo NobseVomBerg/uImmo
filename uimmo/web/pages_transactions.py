@@ -15,7 +15,7 @@ import time
 from collections import Counter
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from .. import banking, bulk, contacts, files, importers, leases, money, payees, properties, suggest
+from .. import banking, bulk, contacts, files, importers, lease_of, leases, money, payees, properties, suggest, tenant_payments
 from ..choices import COST_KINDS, TRANSACTION_STATUS
 from ..errors import NotFound, ValidationError
 from ..i18n import t
@@ -32,6 +32,7 @@ SUBMENU = [('list', '/transactions', 'Kontobewegungen'), ('journal', '/transacti
            ('import', '/transactions/import', 'Import'), ('rules', '/transactions/rules', 'Regeln')]
 STATUS_FILTER = {'': 'alle', 'open': 'offen', 'booked': 'gebucht', 'ignored': 'ignoriert'}
 MAX_ROWS = 2000                     # of the list on one page; each open one gets its suggestion worked out
+NO_LEASE = 'none'                   # the choice "ohne Mietvertrag": nothing chosen means that the app finds the lease
 STAGE_HOURS = 24
 
 
@@ -44,6 +45,26 @@ def _select(name: str, options: list, value, label: str, empty: str = '–', **m
     items += [tag('option', text, value=key, selected=value is not None and str(key) == str(value))
               for key, text in options]
     return tag('select', items, name=name, aria_label=t(label), **more)
+
+
+def _lease_options(db) -> list:
+    return [(NO_LEASE, t('ohne Mietvertrag'))] + leases.options(db)
+
+
+def _about_leases(db, typed: list, stored: list) -> tuple:
+    """What there is to say about the leases and months the app has entered, and where it found none: ``(sentence, 'success' or 'warn')``."""
+    found, lacking = [], []
+    for line, row in zip(typed, stored):
+        added = row['PeriodFrom'] if not line.get('PeriodFrom') else None
+        if row['NoLease'] or row['CostTypeCode'] not in lease_of.TENANCY or line.get('LeaseID') and not added:
+            continue
+        if row['LeaseID']:
+            found.append(leases.label(db, leases.get(db, row['LeaseID'])) + (f' ({tenant_payments.short(added)})' if added else ''))
+        elif row['PropertyID'] and leases.list_all(db, property_ids=properties.scope_ids(db, row['PropertyID'])):
+            lacking.append(row['Abbreviation'])
+    said = [f"{t('Mietvertrag')}: {', '.join(dict.fromkeys(found))}."] if found else []
+    said += [t('Ohne Mietvertrag, denn {place} hat zu dieser Zeit keinen.').format(place=place) for place in dict.fromkeys(lacking)]
+    return ' '.join(said), 'warn' if lacking else 'success'
 
 
 def _scope(req: Request):
@@ -172,11 +193,13 @@ def _selection_bar(req: Request, rows: list, chosen: dict) -> Safe:
 
 #: why a ticked row was left alone, and what can be done about it
 _LEFT = {bulk.OPEN: 'noch offen', bulk.BOOKED: 'schon gebucht', bulk.IGNORED: 'ignoriert', bulk.SAME: 'schon so gebucht',
+         bulk.UNCLEAR: 'Mietvertrag unklar',
          bulk.SPLIT: 'in mehreren Zeilen gebucht', bulk.LEASE: 'zu einem Mietvertrag gebucht', bulk.TENANT: 'Zahlung von Mietern',
          bulk.NOTHING: 'ohne Betrag'}
 _WAY_ON = {bulk.OPEN: 'Offene bucht „Auswahl buchen“.', bulk.BOOKED: 'Gebuchtes ändert „Auswahl ändern“.',
            bulk.SPLIT: 'Aufgeteiltes bitte einzeln ändern.', bulk.LEASE: 'Was zu einem Mietvertrag gehört, bitte einzeln ändern.',
-           bulk.TENANT: 'Zahlungen von Mietern bitte beim Mietvertrag buchen, dort bekommen sie ihren Monat.'}
+           bulk.TENANT: 'Zahlungen von Mietern bitte beim Mietvertrag buchen, dort bekommen sie ihren Monat.',
+           bulk.UNCLEAR: 'Wo mehrere Mietverträge passen, bitte einzeln buchen und dort den Mietvertrag wählen.'}
 
 
 def _left_alone(done: bulk.Done, action: str) -> str:
@@ -194,10 +217,11 @@ def _what_was_done(db, done: bulk.Done, action: str, chosen: dict) -> str:
     kind, place = db.get('CostTypes', chosen['cost_type']), db.get('Properties', chosen['property'])
     text += ' ' + ', '.join(([f"„{kind['Name']}“"] if kind else []) + ([f"{t('Objekt')} {place['Abbreviation']}"] if place else []))
     places = _counted({db.get('Properties', found)['Abbreviation'] if found else 'ohne Objekt': count for found, count in done.places.items()})
+    found = f" {t('Mietvertrag')}: {_counted(done.leases)}." if done.leases else ''
     if action == 'book':
-        return f'{text}.' if place else f'{text} ({places}).'
+        return (f'{text}.' if place else f'{text} ({places}).') + found
     text += f" ({t('vorher')} {_counted(done.before)})." if kind else '.'
-    return f"{text} {t('Objekt ergänzt')}: {places}." if places else text
+    return (f"{text} {t('Objekt ergänzt')}: {places}." if places else text) + found
 
 
 @route('POST', '/transactions/selection')
@@ -291,7 +315,7 @@ def _suggestions_box(req: Request, tx, found: list, ctx: suggest.Context) -> Saf
     cards = []
     for item in found:
         lines = [layout.row(_line_text(req, line)) for line in item.lines]
-        wanted = next(filter(None, (suggest.wants_property(ctx, line) for line in item.lines)), '') if layout.need_write(req) else ''
+        wanted = suggest.wants(ctx, item) if layout.need_write(req) else ''
         actions = [layout.link_button(f'{wanted} wählen', req.url(use=item.key), small=True) if wanted else
                    tag('a', t('Im Editor ändern'), href=req.url(use=item.key), cls='pill')]
         if layout.need_write(req) and not wanted:
@@ -308,11 +332,12 @@ def _suggestions_box(req: Request, tx, found: list, ctx: suggest.Context) -> Saf
     return layout.box(cards, _others_of_these_tenants(req, ctx, found), title='Vorschläge')
 
 
-def _editor_box(req: Request, tx, lines: list, ask_property: bool = False) -> Safe:
+def _editor_box(req: Request, tx, lines: list, ask: str = '', ask_line: int = 1) -> Safe:
+    """``ask``: what is still to be chosen in line ``ask_line``, ``'property'`` or ``'lease'``."""
     db = req.db
     cost_options = _cost_options(db)
     property_options = properties.options(db)
-    lease_options = leases.options(db)
+    lease_options = _lease_options(db)
     rows = []
     for line in lines:
         rows.append(tag('tr',
@@ -321,8 +346,9 @@ def _editor_box(req: Request, tx, lines: list, ask_property: bool = False) -> Sa
                                       inputmode='decimal', autocomplete='off', aria_label=t('Betrag')), cls='colAmount'),
                         tag('td', _select('cost_type', cost_options, line.get('CostTypeID'), 'Kostenart')),
                         tag('td', _select('property', property_options, line.get('PropertyID'), 'Objekt',
-                                          autofocus=ask_property and not rows)),
-                        tag('td', _select('lease', lease_options, line.get('LeaseID'), 'Mietvertrag')),
+                                          autofocus=ask == 'property' and len(rows) + 1 == ask_line)),
+                        tag('td', _select('lease', lease_options, NO_LEASE if line.get('NoLease') else line.get('LeaseID'), 'Mietvertrag',
+                                          autofocus=ask == 'lease' and len(rows) + 1 == ask_line)),
                         tag('td', tag('input', type='date', name='period_from', value=line.get('PeriodFrom') or '',
                                       title=t('Zeitraum von'), aria_label=t('Zeitraum von')),
                             tag('input', type='date', name='period_to', value=line.get('PeriodTo') or '',
@@ -351,6 +377,8 @@ def _editor_box(req: Request, tx, lines: list, ask_property: bool = False) -> Sa
                           layout.hint(t('Der Zeitraum sagt, wofür die Zahlung ist (etwa das Abrechnungsjahr). Ohne '
                                         'Zeitraum zählt das Buchungsdatum. Reicht er über den Jahreswechsel, verteilt '
                                         '„Zum Jahreswechsel teilen“ die Zeile nach Tagen auf die Jahre.')),
+                          layout.hint(t('Den Mietvertrag trägt uImmo bei Zahlungen von Mietern selbst ein und fragt, wenn mehrere passen. '
+                                        'Bei Kosten bleibt er leer.')),
                           method='post', action='/transactions/book', data_split_editor=True,
                           data_total=tx['AmountCents']),
                       title='Buchen' if tx['Status'] == 'open' else 'Buchung ändern')
@@ -367,8 +395,10 @@ def page(req: Request):
     return _transactions_page(req, req.q_id())
 
 
-def _transactions_page(req: Request, selected=None, typed: list = None, http_status: int = 200, ticked=(), chosen: dict = None):
-    """``typed``: the lines of a booking that was refused, to go on with. ``ticked`` and ``chosen``: the same for a selection."""
+def _transactions_page(req: Request, selected=None, typed: list = None, http_status: int = 200, ticked=(), chosen: dict = None,
+                       unclear: int = 0):
+    """``typed``: the lines of a booking that was refused, to go on with; ``unclear``: the one of them that needs a lease. ``ticked`` and
+    ``chosen``: the same for a selection."""
     db, write = req.db, layout.need_write(req)
     account, status = _filters(req)
     rows = _listed(req, req.q('search'))
@@ -414,7 +444,8 @@ def _transactions_page(req: Request, selected=None, typed: list = None, http_sta
         if tx['Status'] == 'open':
             right.append(_suggestions_box(req, tx, found, ctx))
         if tx['Status'] != 'ignored':
-            right.append(_editor_box(req, tx, lines, bool(chosen and any(suggest.wants_property(ctx, line) for line in chosen.lines))))
+            wanted = suggest.wants(ctx, chosen) if chosen else ''
+            right.append(_editor_box(req, tx, lines, 'lease' if unclear or wanted == 'Mietvertrag' else 'property' if wanted else '', unclear or 1))
         right += _documents_boxes(req, 'Transaction', tx['ID'])
     right.append(statement_zone(req))                   # always there, below whatever the movement shows
     return layout.page(req, 'transactions', layout.two_columns(left, right, even=True), 'Buchungen',
@@ -463,7 +494,7 @@ def _form_lines(req: Request) -> list:
             if cell[name] and to_date(cell[name]) is None:
                 raise ValidationError(f'Zeile {index + 1}: Das Datum des Zeitraums ist ungültig.')
         lines.append({'AmountCents': amount, 'CostTypeID': number(cell['cost_type']), 'PropertyID': number(cell['property']),
-                      'LeaseID': number(cell['lease']), 'ContactID': number(cell['contact']),
+                      'LeaseID': number(cell['lease']), 'NoLease': int(cell['lease'] == NO_LEASE), 'ContactID': number(cell['contact']),
                       'PeriodFrom': cell['period_from'] or None, 'PeriodTo': cell['period_to'] or None,
                       'Text': cell['text'], 'LaborCents': abs(labor), 'VatCents': vat})
     return lines
@@ -475,7 +506,8 @@ def book(req: Request):
     listed = _listed(req, _search_of(req))                      # before booking: the list the user looks at
     was_booked = banking.get_transaction(req.db, tx_id)['Status'] == 'booked'
     try:
-        banking.book(req.db, tx_id, _form_lines(req), source='manual', learn=req.f('learn') == '1',
+        lines = _form_lines(req)
+        banking.book(req.db, tx_id, lines, source='manual', learn=req.f('learn') == '1',
                      document_id=req.f_id('document'))
     except ValidationError as error:
         typed = _typed_lines(req)
@@ -484,8 +516,9 @@ def book(req: Request):
         # the page again with what was typed: nobody enters five lines twice because of a cent
         req.flash(error.message, 'error')
         req.query = parse_qs(urlsplit(req.back('/transactions')).query, keep_blank_values=True)
-        return _transactions_page(req, tx_id, typed, 400)
-    req.flash(t('Geändert.') if was_booked else t('Gebucht.'))
+        return _transactions_page(req, tx_id, typed, 400, unclear=error.number if isinstance(error, lease_of.Unclear) else 0)
+    said, kind = _about_leases(req.db, lines, banking.bookings_of(req.db, tx_id))
+    req.flash(f"{t('Geändert.') if was_booked else t('Gebucht.')} {said}".strip(), kind)
     return redirect(req.back('/transactions') if was_booked else _next_open(req, tx_id, listed))
 
 
@@ -565,7 +598,8 @@ def _booking_fields(db) -> list:
         forms.Field('AmountCents', 'Betrag', 'money', True, help='Einnahmen positiv, Ausgaben mit Minus.'),
         forms.Field('CostTypeID', 'Kostenart', 'select', True, _cost_options(db)),
         forms.Field('PropertyID', 'Objekt', 'select', choices=properties.options(db)),
-        forms.Field('LeaseID', 'Mietvertrag', 'select', choices=leases.options(db)),
+        forms.Field('LeaseID', 'Mietvertrag', 'select', choices=_lease_options(db),
+                    help='Bei Zahlungen von Mietern trägt uImmo ihn selbst ein und fragt, wenn mehrere passen.'),
         forms.Field('ContactID', 'Kontakt', 'select', choices=contacts.options(db)),
         forms.Field('Text', 'Text', max_length=300),
         forms.Field('PeriodFrom', 'Zeitraum von', 'date'),
@@ -620,6 +654,8 @@ def _journal_page(req: Request, selected=None, values=None, errors=None, status:
         booking = None
     if values is None:
         values = dict(booking) if booking else {}
+    if values.get('NoLease'):
+        values = {**values, 'LeaseID': NO_LEASE}
     buttons = []
     if layout.need_write(req):
         buttons = [layout.button('Speichern')]
@@ -660,13 +696,16 @@ def journal_save(req: Request):
     fields = _booking_fields(req.db)
     values, errors = forms.parse(fields, req)
     booking_id = req.f_id()
+    if values.get('LeaseID') == NO_LEASE:
+        values.update(LeaseID=None, NoLease=1)
     if not errors:
         try:
             saved = banking.save_manual_booking(req.db, booking_id, values)
         except ValidationError as error:
             errors[error.field or '_'] = error.message
         else:
-            req.flash(t('Gespeichert.'))
+            said, kind = _about_leases(req.db, [values], [banking.manual_booking(req.db, saved)])
+            req.flash(f"{t('Gespeichert.')} {said}".strip(), kind)
             return redirect(f'/transactions/journal?id={saved}')
     req.flash(forms.first_error(errors, fields), 'error')
     return _journal_page(req, booking_id, values, errors, 400)

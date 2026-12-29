@@ -280,6 +280,9 @@ class Ledger:
             elif code == 'KAUTION':
                 deposit += line['AmountCents']
         months = {month for month, _ in rents}
+        if months == {''} and [total] == [self.due(lease_id, f'{day[:7]}-01') for _, lease_id in rents]:
+            # just the rent, and nobody said of which month: that tells nothing, neither for nor against the next one
+            return [_Habit('rent', total, day, False, tx['ID'], account, (max(rents)[1], f'{day[:7]}-01'), tx['Purpose'])]
         if len(months) != 1 or months == {''} or sum(rents.values()) != total:
             out = [_Habit('mixed' if rents else 'other', total, day, sure, tx['ID'], account, None, tx['Purpose'])]
         else:

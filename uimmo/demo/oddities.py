@@ -212,6 +212,40 @@ class Oddities(Steps):
                     f'Beim zweiten Mal müsste die Zuordnung gelernt sein: {title}')
         self.book(form)
 
+    @case('Mieten gebucht, bevor es den Mietvertrag gab, und eine im Monat des Mieterwechsels')
+    def rent_booked_to_the_flat(self) -> None:
+        """Who books by hand chooses the flat and thinks no further. But the account of a tenant goes by the lease."""
+        self.unit('Mühle-Backhaus', 'Mühle', Name='Altes Backhaus', LivingArea='41')
+        self.person('ruth', 'Ruth', 'Amsel', 'Frau', IsTenant='1')
+        self.person('nils', 'Nils', 'Fährmann', 'Herr', IsTenant='1')
+        self.bank(*(movement(f'{YEAR}-{month:02d}-02', 50000, 'Selma Winkelmann', iban(401), f'Backhaus Nr. {month}') for month in (1, 2, 5)),
+                  movement(f'{YEAR}-03-04', 50000, 'Jobst Winkelmann', iban(402), 'Backhaus Nr. 3 fuer meine Schwester'),
+                  movement(f'{YEAR}-06-18', 20000, 'Arne Lundgren', iban(403), 'Backhaus erste Rate'))
+
+        def to_the_flat(words: str, expect: str = 'success', **more):
+            form = self.editor(self.movement(words))
+            return self.send(form, {'cost_type': self.cost_type('MIETE'), 'property': self.ids['property']['Mühle-Backhaus'], **more}, 'Buchen', expect)
+        for month in (1, 2):
+            said = to_the_flat(f'Backhaus Nr. {month}').flash[0]
+            self.expect(said == 'Gebucht.', f'Ohne Mietvertrag gibt es nichts zu sagen: {said}')
+        self.lease('back1', 'Mühle-Backhaus', ['ruth'], f'{YEAR}-01-01', f'{YEAR}-06-15', rent=41000, advance=9000)
+        self.lease('back2', 'Mühle-Backhaus', ['nils'], f'{YEAR}-06-16', rent=43000, advance=9000)
+        page = self.open(f"/leases?id={self.ids['lease']['back1']}&year={YEAR}")
+        self.expect('2 Zahlungen, zusammen 1.000,00 €, gehören wohl zu diesem Mietvertrag, sind aber ohne ihn gebucht.' in page.plain(),
+                    'Der Mietvertrag nennt die beiden Mieten nicht, die ihm fehlen.')
+        self.press(page, 'Diesem Mietvertrag zuordnen')
+        said = to_the_flat('fuer meine Schwester').flash[0]
+        self.expect(said == f'Gebucht. Mietvertrag: Mühle-Backhaus – Amsel, Ruth (03/{YEAR}).', f'Im März kommt nur ein Mietvertrag in Frage: {said}')
+        _, (title, safe, lines, form) = self.best('Backhaus Nr. 5')
+        self.expect(safe and lines == [self.ref('MIETE', 'Mühle-Backhaus', 'back1', 50000)], f'Nun müsste die App das Konto kennen: {title}')
+        self.book(form)
+        months = self.tenant_account('back1', YEAR)
+        self.expect([months[f'{name} {YEAR}'][2] for name in ('Januar', 'Februar', 'März', 'Mai')] == [0, 0, 0, 0], f'Es geht nicht auf: {months}')
+        said = to_the_flat('erste Rate', 'error').flash[0]
+        self.expect(said.startswith('Zu Mühle-Backhaus passen mehrere Mietverträge: Amsel, Ruth'), f'Im Juni müsste die App nachfragen: {said}')
+        to_the_flat('erste Rate', lease=self.ids['lease']['back2'])
+        self.expect(self.tenant_account('back2', YEAR)[f'Juni {YEAR}'] == (26000, 20000, -6000), 'Die Rate steht nicht beim Nachmieter.')
+
     @case('Kaution in drei Raten mit der Miete, am Ende abzüglich Schaden zurück')
     def deposit_in_instalments(self) -> None:
         self.unit('Mühle-EG', 'Mühle', Name='Wohnung EG', LivingArea='66')

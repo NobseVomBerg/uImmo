@@ -15,7 +15,8 @@ import datetime
 from .. import banking, contacts, files, leases, money, suggest
 from ..choices import document_group
 from ..errors import NotFound, ValidationError
-from ..util import clean_iban, fold, squeeze, to_date, tokens
+from ..lease_of import Unclear
+from ..util import clean_iban, fmt_date, fold, squeeze, to_date, tokens
 from .contract import is_contract, leases_of
 
 SAME_AMOUNT, NUMBER, ON_THIS_LEASE = 'gleicher Betrag', 'Verwendungszweck nennt ', 'für diesen Mietvertrag gebucht'
@@ -290,8 +291,12 @@ def attach(db, document_id, tx_ids: list, book: dict = None) -> dict:
             files.add_link(db, 'Documents', document_id, 'Transaction', tx['ID'], rename=False)
         for tx in waiting:
             text = (doc['Description'] if shares[tx['ID']] else tx['Purpose']) or doc['Description'] or tx['Purpose']
-            banking.book(db, tx['ID'], [{'AmountCents': tx['AmountCents'], 'Text': text[:300], **common, **shares[tx['ID']]}],
-                         source='document')
+            try:
+                banking.book(db, tx['ID'], [{'AmountCents': tx['AmountCents'], 'Text': text[:300], **common, **shares[tx['ID']]}],
+                             source='document')
+            except Unclear:
+                raise ValidationError(f"Zur Zahlung vom {fmt_date(tx['BookingDate'])} ist der Mietvertrag nicht klar. Bitte hier nur verknüpfen "
+                                      'und an der Kontobewegung buchen.') from None
     crossing = sum(len(banking.split_by_year({'AmountCents': tx['AmountCents'], **shares[tx['ID']]})) > 1 for tx in waiting)
     return {'Linked': len({tx['ID'] for tx in paid} - known), 'Booked': len(waiting), 'Crossing': crossing}
 
@@ -306,9 +311,13 @@ def pay_in_cash(db, document_id) -> int:
     line = _booking(db, doc, booked_as(db, doc))
     spent = db.get('CostTypes', line['CostTypeID'])['Kind'] != 'income'
     with db.tx():
-        booking_id = banking.save_manual_booking(db, None, {
-            **line, 'BookingDate': doc['DocumentDate'], 'AmountCents': -abs(doc['AmountCents']) if spent else abs(doc['AmountCents']),
-            'Text': doc['Description'], 'PeriodFrom': doc['PeriodFrom'], 'PeriodTo': doc['PeriodTo'],
-            **{name: min(doc[name] or 0, abs(doc['AmountCents'])) for name in ('LaborCents', 'VatCents')}})
+        try:
+            booking_id = banking.save_manual_booking(db, None, {
+                **line, 'BookingDate': doc['DocumentDate'], 'AmountCents': -abs(doc['AmountCents']) if spent else abs(doc['AmountCents']),
+                'Text': doc['Description'], 'PeriodFrom': doc['PeriodFrom'], 'PeriodTo': doc['PeriodTo'],
+                **{name: min(doc[name] or 0, abs(doc['AmountCents'])) for name in ('LaborCents', 'VatCents')}})
+        except Unclear:
+            raise ValidationError('Der Mietvertrag dazu ist nicht klar. Bitte die Barzahlung im Journal buchen und das Dokument dort '
+                                  'verknüpfen.') from None
         files.add_link(db, 'Documents', document_id, 'Booking', booking_id, rename=False)
     return booking_id

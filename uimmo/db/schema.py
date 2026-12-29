@@ -219,6 +219,7 @@ CREATE TABLE Bookings (
     CostTypeID INTEGER NOT NULL REFERENCES CostTypes(ID) ON DELETE RESTRICT,
     PropertyID INTEGER REFERENCES Properties(ID) ON DELETE RESTRICT,
     LeaseID INTEGER REFERENCES Leases(ID) ON DELETE RESTRICT,
+    NoLease INTEGER NOT NULL DEFAULT 0,
     ContactID INTEGER REFERENCES Contacts(ID) ON DELETE SET NULL,
     Text TEXT NOT NULL DEFAULT '',
     PeriodFrom TEXT,
@@ -471,5 +472,10 @@ CREATE TABLE SettlementAdvances (
     HeatingAdvanceCents INTEGER,
     PRIMARY KEY (SettlementID, LeaseID)
 );
+""",
+    # 0.9: the app finds the lease of a rent itself. A user who says there is none is not asked again. Bookings made before
+    # were never asked about; the page of a lease shows those that are missing in its account. None of them is touched.
+    9: """
+ALTER TABLE Bookings ADD COLUMN NoLease INTEGER NOT NULL DEFAULT 0;
 """,
 }

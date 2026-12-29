@@ -93,6 +93,8 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
   Vorschlag darf falsch sein.
 - Änderungen an `payees.py` oder `suggest._settle_property`: `python -m tests.random_payees <Startzahl> 200` mit einer neuen
   Startzahl (rund eine Minute). Keine Zahlung darf ungesehen an die falsche Wohnung gehen.
+- Änderungen an `lease_of.py`: `python -m tests.random_leases <Startzahl> 400` mit einer neuen Startzahl (rund eine Minute). Keine
+  Zahlung darf ungesehen an den falschen Mietvertrag gehen.
 - Zweite Messlatte ist `tests/test_walk.py`: ein Bestand, der ganz über die Formulare eingegeben wird
   (`uimmo/demo/walk.py`, Welt und Papiere in `walk_papers.py`). Ein neues Formularfeld, das zu einem der Fälle
   dort gehört, kommt in den Durchlauf; was er findet, bekommt einen Test in `tests/test_form_findings.py`.

@@ -18,14 +18,14 @@ import datetime
 import hashlib
 import sqlite3
 
-from . import contacts, files, money
+from . import contacts, files, lease_of, money
 from .choices import ACCOUNT_TYPES, LINK_TARGETS
 from .errors import NotFound, ValidationError
 from .util import clean_iban, days_inclusive, fold, keyword_count, matching, natural, squeeze, to_date, tokens, valid_iban
 
 TX_FIELDS = ('BookingDate', 'ValueDate', 'AmountCents', 'CounterpartyName', 'CounterpartyIBAN', 'Purpose',
              'EndToEndID', 'MandateRef', 'CreditorID', 'BankRef')
-LINE_FIELDS = ('AmountCents', 'CostTypeID', 'PropertyID', 'LeaseID', 'ContactID', 'Text', 'PeriodFrom', 'PeriodTo',
+LINE_FIELDS = ('AmountCents', 'CostTypeID', 'PropertyID', 'LeaseID', 'NoLease', 'ContactID', 'Text', 'PeriodFrom', 'PeriodTo',
                'LaborCents', 'VatCents')
 MAX_LINES = 40
 
@@ -281,24 +281,29 @@ def same_payee(db, tx) -> dict:
     return out
 
 
+_BOOKING = ('SELECT b.*, c.Name AS CostTypeName, c.Code AS CostTypeCode, p.Abbreviation FROM Bookings b '
+            'JOIN CostTypes c ON c.ID = b.CostTypeID LEFT JOIN Properties p ON p.ID = b.PropertyID ')
+
+
 def bookings_of(db, tx_id) -> list:
-    return [dict(r) for r in db.q(
-        'SELECT b.*, c.Name AS CostTypeName, c.Code AS CostTypeCode, p.Abbreviation FROM Bookings b '
-        'JOIN CostTypes c ON c.ID = b.CostTypeID LEFT JOIN Properties p ON p.ID = b.PropertyID '
-        'WHERE b.TransactionID = ? ORDER BY b.ID', (tx_id,))]
+    return [dict(r) for r in db.q(f'{_BOOKING}WHERE b.TransactionID = ? ORDER BY b.ID', (tx_id,))]
 
 
-def _checked_lines(db, lines: list, default_date: str) -> list:
+def _checked_lines(db, lines: list, default_date: str, tx=None, ask: bool = True) -> list:
+    """The rows to store. What only a tenant pays gets its lease, if the line names none (:mod:`uimmo.lease_of`), and a rent its month;
+    which lease, if there are several, the user is asked, unless ``ask`` is False: then it stays without. ``NoLease``: the user says
+    there is none."""
     if not lines:
         raise ValidationError('Eine Buchung braucht mindestens eine Zeile.')
     if len(lines) > MAX_LINES:
         raise ValidationError(f'Mehr als {MAX_LINES} Zeilen je Buchung sind nicht vorgesehen.')
-    out = []
+    out, tenancies = [], None
     for number, line in enumerate(lines, 1):
         row = {name: line.get(name) for name in LINE_FIELDS}
         if not isinstance(row['AmountCents'], int) or row['AmountCents'] == 0:
             raise ValidationError(f'Zeile {number}: Der Betrag fehlt.')
-        if db.get('CostTypes', row['CostTypeID']) is None:
+        cost_type = db.get('CostTypes', row['CostTypeID'])
+        if cost_type is None:
             raise ValidationError(f'Zeile {number}: Bitte eine Kostenart wählen.')
         if row['LeaseID']:
             lease = db.get('Leases', row['LeaseID'])
@@ -319,6 +324,15 @@ def _checked_lines(db, lines: list, default_date: str) -> list:
             raise ValidationError(f'Zeile {number}: Der Zeitraum endet vor seinem Beginn.')
         if row['PeriodTo'] and not row['PeriodFrom']:
             raise ValidationError(f'Zeile {number}: Dem Zeitraum fehlt der Beginn.')
+        of_tenants = cost_type['Code'] in lease_of.TENANCY
+        row['NoLease'] = int(bool(row['NoLease']) and of_tenants and not row['LeaseID'])
+        if of_tenants and not row['NoLease'] and (not row['LeaseID'] or len(lines) == 1 and not row['PeriodFrom']):
+            tenancies = tenancies or lease_of.Tenancies(db)
+            try:
+                row.update(tenancies.settle(cost_type['Code'], row, default_date, tx))
+            except lease_of.Unclear as error:
+                if ask:
+                    raise lease_of.Unclear(f'Zeile {number}: {error.message}' if len(lines) > 1 else error.message, error.choice, number) from None
         row['LaborCents'] = row['LaborCents'] or 0
         if row['LaborCents'] < 0 or row['LaborCents'] > abs(row['AmountCents']):
             raise ValidationError(f'Zeile {number}: Der Lohnanteil ist größer als der Betrag.')
@@ -331,12 +345,13 @@ def _checked_lines(db, lines: list, default_date: str) -> list:
     return out
 
 
-def book(db, tx_id, lines: list, source: str = 'manual', learn: bool = True, document_id=None) -> None:
+def book(db, tx_id, lines: list, source: str = 'manual', learn: bool = True, document_id=None, ask: bool = True) -> None:
     """Replace the bookings of a transaction by ``lines``. Their amounts must add up to the
     transaction. ``learn`` remembers the counterparty for the next suggestion, and that what stood
-    there before was wrong; ``document_id`` attaches a document to the transaction, beside those it has."""
+    there before was wrong; ``document_id`` attaches a document to the transaction, beside those it has. A rent that names no
+    lease gets the one that is meant; if there are several, :class:`uimmo.lease_of.Unclear` asks, unless ``ask`` is False."""
     tx = get_transaction(db, tx_id)
-    rows = _checked_lines(db, lines, tx['BookingDate'])
+    rows = _checked_lines(db, lines, tx['BookingDate'], tx, ask)
     total = sum(r['AmountCents'] for r in rows)
     if total != tx['AmountCents']:
         raise ValidationError(f"Die Zeilen ergeben {money.fmt(total)}, die Kontobewegung beträgt "
@@ -421,7 +436,7 @@ def _learn(db, tx: dict, rows: list, by_hand: bool = True) -> None:
     iban = clean_iban(tx['CounterpartyIBAN'])
     if not valid_iban(iban):
         iban = ''
-    lease_ids = {r['LeaseID'] for r in rows if r['LeaseID']}
+    lease_ids = {r['LeaseID'] for r in rows if r['LeaseID'] and not _is_cost(db, r)}         # who is paid for a cost is no tenant
     tenants = _tenants_of_all(db, lease_ids)
     if tenants and iban:
         known = contacts.by_iban(db, iban)
@@ -445,16 +460,21 @@ def _learn(db, tx: dict, rows: list, by_hand: bool = True) -> None:
         _upsert_rule(db, match, {'Name': (tx['CounterpartyName'] or tx['Purpose'])[:80], 'ContactID': rows[0]['ContactID']}, by_hand)
 
 
+def _is_cost(db, row) -> bool:
+    return db.val('SELECT Kind FROM CostTypes WHERE ID = ?', (row['CostTypeID'],)) == 'expense'
+
+
 _RULE = ('MatchIBAN', 'MatchName', 'MatchPurpose', 'Direction', 'CostTypeID', 'PropertyID', 'LeaseID')
 
 
 def _rule_of(db, tx, rows: list) -> dict:
-    """The columns that make the learned rule of a payment booked this way, or {}: one that is split or for a lease has none.
+    """The columns that make the learned rule of a payment booked this way, or {}: one that is split or for a lease has none. A
+    cost has one, whether it was put to a lease or not: the next one is known by its payee.
 
     One supplier may bill several kinds of cost from one account (water and electricity), and one authority several
     properties. A learned rule is therefore kept per account, cost type AND property; which of several rules fits a payment
     is decided when suggesting, by the keywords and the property its purpose names (suggest._rule_suggestions)."""
-    if len(rows) != 1 or rows[0]['LeaseID']:
+    if len(rows) != 1 or rows[0]['LeaseID'] and not _is_cost(db, rows[0]):
         return {}
     iban, name = clean_iban(tx['CounterpartyIBAN']), fold(tx['CounterpartyName'])
     marks = (iban, '', '') if valid_iban(iban) else ('', name, '') if len(name) >= 4 else \
@@ -473,7 +493,7 @@ def _unlearn(db, tx: dict, before: list, now: list = ()) -> None:
     Where only the property was wrong, the kind of cost was right for the others as well. The rule stays as it is: that
     there are two properties now, and which of them a payment is for, :mod:`uimmo.payees` sees in the bookings."""
     wrong = _rule_of(db, tx, before)
-    if not wrong or {(row['CostTypeID'], row['PropertyID']) for row in now} == {(wrong['CostTypeID'], wrong['PropertyID'])}:
+    if not wrong or now and all(_rule_of(db, tx, [row]) == wrong for row in now):
         return                          # the same as before, if in two lines now: for two years, say
     still, moved = times_booked(db, wrong), wrong['PropertyID'] and len(now) == 1 and not now[0]['LeaseID'] \
         and now[0]['CostTypeID'] == wrong['CostTypeID'] and now[0]['PropertyID']
@@ -561,7 +581,7 @@ def save_manual_booking(db, booking_id, values: dict) -> int:
     """Insert or update a booking without a bank transaction (cash, correction)."""
     if to_date(values.get('BookingDate')) is None:
         raise ValidationError('Das Buchungsdatum fehlt.', 'BookingDate')
-    row = _checked_lines(db, [values], values['BookingDate'])[0]
+    row = _checked_lines(db, [values], values['BookingDate'])[0]                # cash: only the contact says who paid
     with db.tx():
         if booking_id is None:
             booking_id = db.insert('Bookings', {**row, 'Source': 'manual', 'CreatedBy': db.user_name})
@@ -575,6 +595,11 @@ def save_manual_booking(db, booking_id, values: dict) -> int:
             db.update('Bookings', booking_id, row)
             db.log('update', 'Bookings', booking_id)
     return booking_id
+
+
+def manual_booking(db, booking_id) -> dict:
+    """A booking of the journal, with the columns of :func:`bookings_of`."""
+    return dict(db.one(f'{_BOOKING}WHERE b.ID = ?', (booking_id,)))
 
 
 def delete_manual_booking(db, booking_id) -> None:

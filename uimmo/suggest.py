@@ -24,16 +24,15 @@ Where a suggestion comes from, in the order they are tried:
 import re
 from collections import Counter
 
-from . import contacts, files, leases, payees, properties, tenancies, tenant_payments
+from . import contacts, files, lease_of, leases, payees, properties, tenancies, tenant_payments
 from .errors import ValidationError
+from .lease_of import TENANCY
 from .suggestion import SAFE_SCORE, Suggestion
 from .suggestion import line as _line
 from .util import add_months, clean_iban, fold, keyword_count, month_start, squeeze, to_date, tokens
 
 # a supplier or an authority pays something back
 PAID_BACK = ('gutschrift', 'guthaben', 'erstattung', 'rueckzahlung', 'ueberzahlung', 'storno')
-#: what is booked for a tenancy; a keyword that finds one of these says less than a lease that does
-TENANCY = frozenset({*leases.RENT_CODES, 'KAUTION', 'BK_ABRECHNUNG'})
 #: groups of costs that are always for a property; interest, an accountant or a private payment need none
 OF_A_PROPERTY = frozenset({'operating', 'maintenance', 'weg'})
 # an association of flat owners: "WEG" as a word of its own with the one after it, or what else it is called
@@ -90,7 +89,7 @@ class Context:
         for row in db.q('SELECT ContactID, IBAN FROM ContactBankAccounts'):
             ibans.setdefault(row['ContactID'], set()).add(row['IBAN'])
         for rule in self.rules:
-            if rule['LeaseID'] and rule['MatchIBAN']:
+            if rule['LeaseID'] and rule['MatchIBAN'] and self.cost_by_id.get(rule['CostTypeID'], {}).get('Kind') != 'expense':
                 rules.setdefault(rule['LeaseID'], set()).add(rule['MatchIBAN'])
         self.lease_by_id = {lease['ID']: lease for lease in self.leases}
         # whom an account, a word of a name or the reference of a lease leads to
@@ -119,6 +118,7 @@ class Context:
             lease['RuleIbans'] = {iban for other in self.ledger.related(lease['ID']) for iban in rules.get(other, ())} if rules else set()
             for iban in () if lease['IsOwnUse'] else lease['Ibans'] | lease['RuleIbans']:
                 self.leases_by_iban.setdefault(iban, set()).add(lease['ID'])
+        self.tenancies = lease_of.Tenancies(db, self.leases, self.own_ibans, self.owners, self.ledger)
         self.linked_leases = {}         # transaction ID -> leases whose documents it hangs on
         for row in db.q("SELECT t.EntityID AS TransactionID, l.EntityID AS LeaseID FROM DocumentLinks t JOIN DocumentLinks l "
                         "ON l.DocumentID = t.DocumentID WHERE t.EntityType = 'Transaction' AND l.EntityType = 'Lease'"):
@@ -277,6 +277,11 @@ def wants_property(ctx: Context, line: dict) -> str:
         return 'Objekt'
     flats = sum(prop['ParentID'] == line['PropertyID'] for prop in ctx.props) if ctx.cost_by_id[line['CostTypeID']]['CostGroup'] == 'weg' else 0
     return 'Wohnung' if flats > 1 else ''
+
+
+def wants(ctx: Context, way) -> str:
+    """What is still to be chosen before a proposal can be booked with one click: ``'Objekt'``, ``'Wohnung'``, ``'Mietvertrag'`` or ''."""
+    return next(filter(None, (wants_property(ctx, line) for line in way.lines)), '') or ('Mietvertrag' if way.details.get('Unclear') else '')
 
 
 def _is_paid_back(tx) -> bool:
@@ -475,6 +480,26 @@ def _settle_property(ctx: Context, tx, by_rule: list) -> None:
                     way.doubt(doubt)
 
 
+def _settle_lease(ctx: Context, tx, ways: list) -> None:
+    """A rule, a word or a receipt knows the flat of a rent at most. The lease that is meant goes into the proposal, for the user to see.
+    Safe it is not: this payer has paid nothing for it yet, or :mod:`uimmo.tenant_payments` would know them. Once booked it does."""
+    for way in ways:
+        line, code = way.lines[0], ctx.cost_by_id[way.lines[0]['CostTypeID']]['Code']
+        if code not in TENANCY or line['LeaseID']:
+            continue
+        found = ctx.tenancies.find(code, line, tx['BookingDate'], tx)
+        if found.choice:
+            way.details['Unclear'] = True
+            way.reasons.append('mehrere Mietverträge sind möglich')
+            way.doubt('noch keinem Mietvertrag zugeordnet')
+        if not found.lease:
+            continue
+        line.update(ctx.tenancies.columns(found.lease, code, line, tx['BookingDate'], tx))
+        way.title = f'{way.title}: {lease_of.name_of(found.lease)}'
+        way.reasons.append(found.why)
+        way.doubt('von diesem Zahler kam für den Mietvertrag noch nichts')
+
+
 def _for_association(ctx: Context, tx) -> str:
     """Why a payment is house money though its purpose names no kind of cost, or ''.
 
@@ -617,13 +642,15 @@ def suggest(db, tx, ctx: Context = None) -> list:
     for candidate in by_rule + by_word if by_lease else ():
         cost_type = ctx.cost_by_id[candidate.lines[0]['CostTypeID']]
         private = cost_type['CostGroup'] == 'transfer'
-        if theirs and (private or candidate.kind == 'keyword' and cost_type['Code'] in TENANCY):
+        if theirs and (private or cost_type['Code'] in TENANCY):
             candidate.score = max(1, min(candidate.score, by_lease[0].score - 1))
         elif private:
             candidate.doubt('kann auch zu einem Mietvertrag gehören')
     plain = by_rule + by_word
     plain.sort(key=lambda s: -s.score)
-    found += _document_suggestions(ctx, tx, plain[0] if plain else None) + plain
+    plain = _document_suggestions(ctx, tx, plain[0] if plain else None) + plain
+    _settle_lease(ctx, tx, plain)
+    found += plain
     # equal scores: the lease that fits better before the cap at 99, then receipts, then the rule more payments speak for, then by name
     found.sort(key=lambda s: (-s.score, s.kind != 'lease', -s.details['raw'] if s.kind == 'lease' else 0, s.kind != 'document',
                               -s.details.get('raw', 0), s.title))
@@ -635,6 +662,8 @@ def suggest(db, tx, ctx: Context = None) -> list:
         if item.document_id is None and same in seen:
             continue
         seen.add(same)
+        if item.kind == 'lease':
+            seen.add(tuple((*entry[:-1], None) for entry in same))         # and one for the same lease without its month says less
         unique.append(item)
     return unique[:6]
 
