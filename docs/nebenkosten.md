@@ -45,6 +45,24 @@ zusammen 2.064,60 €. Nach Tagen gehören davon 1.040,78 € ins Jahr 2025. Geb
 Nachzahlung, zusammen 942,65 €. Ob das genügt oder der andere Betrag von Hand in „angesetzt“ kommt, entscheidet der
 Nutzer. Verglichen wird eine Rechnung erst, wenn ihre Zahlungen vollständig zugeordnet sind.
 
+## Kabel, Fernsehen und Internet
+
+Monatliche Gebühren dafür waren bis zum 30. Juni 2024 Betriebskosten (§ 2 Nr. 15 BetrKV), seitdem nicht mehr. Umlagefähig sind
+noch Betriebsstrom, Prüfung der Antennenanlage und das Glasfaserbereitstellungsentgelt. Die Kostenart „Antenne / Breitband“
+gibt es deshalb weiter, und die Abrechnung sagt, wenn sie Kosten für die Zeit danach enthält (`settlement.cable_fees`). Von
+selbst lässt sie nichts weg.
+
+- Gemeint ist ein Posten, dessen Kostenart die Nummer 15 trägt oder der nach Kabel, Breitband, Internet, Fernsehen oder
+  Glasfaser heißt. Internet, das als „Sonstige Betriebskosten“ gebucht ist und auch so heißt, erkennt die App nicht.
+- Heißt der Posten nach etwas, das umlagefähig geblieben ist (Strom, Wartung, Prüfung, Bereitstellung), entfällt der Hinweis.
+- Reicht die Abrechnung über den Stichtag, zählt je Buchung ihr Zeitraum nach Tagen, ohne Zeitraum der Tag der Zahlung. Bei
+  einem Posten von Hand oder aus einem Papier steht kein Teilbetrag dabei.
+- Es geht nur um Wohnungen und nur um das, was Mieter tragen. Im Mietvertrag über Gewerbe ist frei, was umgelegt wird.
+- Für Anlagen, die ab Dezember 2021 errichtet wurden, galt das schon früher. Das weiß die App nicht.
+
+Zahlen die Mieter dafür einen eigenen Betrag, steht er in der Miethöhe unter „Sonstiges“. Die Zahlungen an den Anbieter
+bekommen dann eine Kostenart, die nicht umlagefähig ist.
+
 ## Umlageschlüssel
 
 | Schlüssel | Gewicht eines Nutzungszeitraums |

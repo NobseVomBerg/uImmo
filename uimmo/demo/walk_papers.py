@@ -191,7 +191,7 @@ WEGS = {
                ('Winterdienst', 126000, 'mea', 100, 'STRASSENREINIGUNG'),
                ('Allgemeinstrom', 187000, 'mea', 100, 'ALLGEMEINSTROM'),
                ('Hausmeister', 960000, 'mea', 80, 'HAUSWART'),
-               ('Kabelanschluss', 270000, 'units', 100, 'ANTENNE'),
+               ('Kabelanschluss', 270000, 'units', 100, 'ANTENNE'),         # as if it were still 2023, see ``passed_on``
                ('Verwaltervergütung', 540000, 'units', 0, 'VERWALTUNG'),
                ('Reparaturen', 835000, 'mea', 0, 'INSTANDHALTUNG'),
                ('Bankgebühren', 18400, 'mea', 0, 'BANKGEBUEHREN')],
@@ -239,6 +239,12 @@ def statement_lines(unit: str) -> list:
         out.append({'label': label, 'total': total, 'key': name, 'own': own, 'base': base, 'share': share,
                     'allocatable': _part(share, percent, 100), 'code': code})
     return out
+
+
+def passed_on(unit: str) -> dict:
+    """What the tenant of a flat carries of its statement: ``{label: cents}``. That is what the manager says can be passed on, but for
+    the cable: its fees are no operating costs any more since July 2024. The app points to it, and the user leaves it out."""
+    return {line['label']: line['allocatable'] for line in statement_lines(unit) if line['allocatable'] and line['code'] != 'ANTENNE'}
 
 
 def statement_totals(unit: str) -> dict:

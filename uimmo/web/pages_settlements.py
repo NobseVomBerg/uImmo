@@ -4,6 +4,7 @@
 """Page *Abrechnungen*: operating cost statements from draft to the PDF per tenant. What they make of the advances has a box of
 its own (``pages_advances``)."""
 import datetime
+from urllib.parse import urlencode
 
 from .. import banking, contacts, leases, money, properties, receipts
 from ..billing import advances, letter, settlement
@@ -356,6 +357,32 @@ def _advance_note(rows: list):
     return tag('p', join(names, ', '), f": {said} {t('Steckt sie in der Miete, bitte dort die Miethöhe aufteilen.')}", cls='warnColor')
 
 
+def _cable_note(req: Request, computed: dict):
+    """Fees for cable or internet after June 2024 (``settlement.cable_fees``), and what can be done about them. A name leads to the
+    payments of that time in the list of movements, where they can be booked otherwise in one go."""
+    found = settlement.cable_fees(req.db, computed)
+    if not found:
+        return None
+    names = []
+    for item, late in found:
+        name = item['Label'] + (f" ({item['UnitAbbreviation']})" if item['UnitAbbreviation'] else '')
+        if item['BookedCents']:
+            name = tag('a', name, href='/transactions?' + urlencode({
+                'search': item['CostTypeName'], 'status': 'booked', 'account': '', 'property': computed['property']['ID'],
+                'from': max(computed['first'].isoformat(), settlement.CABLE_AFTER), 'to': computed['last'].isoformat()}))
+        names.append(join([name, '' if late in (None, item['AmountCents']) else f", {t('davon')} {money.fmt(late)} {t('ab Juli 2024')}"]))
+    ways = []
+    if layout.need_write(req) and computed['settlement']['Status'] == 'draft':
+        ways = [t('Bitte auf eine nicht umlagefähige Kostenart buchen und die Kosten neu holen, oder hier nicht aufnehmen.')
+                if any(item['BookedCents'] for item, _ in found) else t('Bitte hier nicht aufnehmen.'),
+                t('Betriebsstrom, Prüfung der Antenne und Glasfaserbereitstellungsentgelt bleiben umlagefähig; heißt der Posten so, '
+                  'entfällt dieser Hinweis.')]
+    elif layout.need_write(req):
+        ways = [t('Zum Ändern die Abrechnung wieder öffnen.')]
+    said = t('Monatliche Gebühren für Kabel, Fernsehen und Internet sind seit Juli 2024 keine Betriebskosten mehr (§ 2 Nr. 15 BetrKV).')
+    return tag('p', join(names, '; '), ': ', ' '.join([said, *ways]), cls='warnColor')
+
+
 def _head_box(req: Request, computed: dict, advice, typed: bool = False) -> Safe:
     """``advice``: of ``advances.advise`` for a draft."""
     current = computed['settlement']
@@ -383,6 +410,7 @@ def _head_box(req: Request, computed: dict, advice, typed: bool = False) -> Safe
     notes += [tag('p', warning, cls='warnColor') for warning in computed['warnings']]
     notes += [_address_note(row, recipient) for row, recipient in settlement.undeliverable(req.db, computed)]
     notes += [_advance_note(settlement.without_advance(req.db, computed))] if current['Status'] == 'draft' else []
+    notes.append(_cable_note(req, computed))
     notes += [pages_advances.pointer(*stands)] if buttons else []
     if current['Status'] == 'draft':
         head = {field.name: _shown(req, typed, field.name, current[field.name]) for field in HEAD_FIELDS}

@@ -422,6 +422,9 @@ class Walk(Steps):
                     raise WalkError(f'Beim Übernehmen ist {unit} nicht vorgewählt.')
                 taken = self.send(form)                     # exactly what the page offers
                 self.stats['statement_lines'] += int(re.search(r'(\d+)', taken.flash[0]).group(1))
+                for entry in world.statement_lines(unit):
+                    if entry['allocatable'] and entry['label'] not in world.passed_on(unit):
+                        self.leave_out(weg_key, entry['label'], '§ 2 Nr. 15 BetrKV')
             self._finish(weg_key)
         self.log(f"WEG-Abrechnungen: {self.stats['statement_lines']} Posten aus Hausgeldabrechnungen übernommen")
 

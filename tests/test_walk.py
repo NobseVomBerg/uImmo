@@ -252,12 +252,20 @@ def test_the_new_advance_is_a_twelfth_of_what_the_letter_says(done, db):
 def test_a_flat_carries_what_its_manager_says_can_be_passed_on(done, db, computed, unit):
     weg = world.UNIT_WEG[unit]
     row = rows_of(computed[weg], unit)[0]
-    wanted = {entry['label']: entry['allocatable'] for entry in world.statement_lines(unit) if entry['allocatable']}
     taken = {entry['item']['Label']: entry['share'].cents for entry in row['lines'] if entry['item']['DocumentID']}
-    assert taken == wanted
+    assert taken == world.passed_on(unit)
     assert all(entry['item']['DocumentID'] == done.ids['document'][f'statement:{unit}']
                for entry in row['lines'] if entry['item']['DocumentID'])
-    assert sum(taken.values()) == world.statement_totals(unit)['allocatable']
+    left_out = [item['AmountCents'] for item in computed[weg]['items'] if not item['IsIncluded'] and item['UnitAbbreviation'] == unit]
+    assert sum(taken.values()) + sum(left_out) == world.statement_totals(unit)['allocatable']
+
+
+def test_the_cable_its_manager_still_passes_on_is_left_out(db, computed):
+    """Lerche counts it as before July 2024. The draft said so, and the run took the tick away."""
+    out = [(item['Label'], item['AmountCents'], item['BetrKVNo']) for item in computed['Kastanie3']['items'] if not item['IsIncluded']]
+    assert out == [('Kabelanschluss', 18000, 15)]
+    assert [settlement.cable_fees(db, one) for one in computed.values()] == [[]] * len(computed)
+    assert not [item for key, one in computed.items() for item in one['items'] if not item['IsIncluded'] and key != 'Kastanie3']
 
 
 @pytest.mark.parametrize('unit', list(world.UNIT_WEG))
@@ -268,7 +276,7 @@ def test_the_land_tax_comes_from_the_owners_own_booking(computed, unit):
     tax = world.WEGS[weg]['units'][unit]['tax']
     own = [entry for entry in row['lines'] if not entry['item']['DocumentID']]
     assert [(entry['item']['Label'], entry['share'].cents) for entry in own] == [('Grundsteuer', tax)]
-    assert row['cost_cents'] == world.statement_totals(unit)['allocatable'] + tax
+    assert row['cost_cents'] == sum(world.passed_on(unit).values()) + tax
     assert computed[weg]['hints'] == []
 
 

@@ -352,7 +352,8 @@ nimmt mit, was gerade eingetippt ist. Ist ein Betrag nicht lesbar, bleibt alles 
 dem des Objekts ab, steht das dabei, und „Schlüssel des Objekts übernehmen“ gleicht ihn an. „Abschließen und PDFs ablegen“ sperrt die Posten und legt je
 Mietvertrag ein PDF ab; „Wieder öffnen“ nimmt das zurück. Fehlt die neue Anschrift eines ausgezogenen Mieters, steht das
 bei den Hinweisen; sein Name führt zum Kontakt. Dort steht auch ein Mietvertrag, der noch am ganzen Objekt statt an einer
-Einheit hängt, und einer ohne Vorauszahlung, bei dem das Anschreiben deshalb alle Kosten verlangt. Rechenregeln:
+Einheit hängt, und einer ohne Vorauszahlung, bei dem das Anschreiben deshalb alle Kosten verlangt. Enthält die Abrechnung
+Gebühren für Kabel oder Internet ab Juli 2024, steht auch das da; der Name des Postens führt zu den Zahlungen. Rechenregeln:
 `nebenkosten.md`.
 
 **Neue Vorauszahlungen:** Im Entwurf steht unter dem Ergebnis, was die Kosten je Mieter im Monat ausmachen, daneben die

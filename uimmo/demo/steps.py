@@ -461,6 +461,18 @@ class Steps:
         self.ids['settlement'][key] = self.id_in(self.send(form, {'PeriodFrom': first, 'PeriodTo': last}))
         return self.ids['settlement'][key]
 
+    def leave_out(self, key: str, label: str, words: str) -> Page:
+        """Untick a position of a draft because of what the page says about it: these ``words``, and not any more afterwards."""
+        page = self.open(f"/settlements?id={self.ids['settlement'][key]}")
+        self.expect(words in page.plain(), f'Zum Posten „{label}“ steht kein Hinweis „{words}“ da.')
+        form = page.form('/settlements/update')
+        number = next((field.name[len('Label'):] for field in form.fields if field.name.startswith('Label') and field.value == label), None)
+        if number is None:
+            raise WalkError(f'Die Abrechnung hat keinen Posten „{label}“.')
+        page = self.send(form, {f'IsIncluded{number}': False}, button='Speichern')
+        self.expect(words not in page.plain(), f'Der Hinweis „{words}“ steht noch da, obwohl der Posten „{label}“ nicht mehr aufgenommen ist.')
+        return page
+
     def new_advances(self, key: str, **changes) -> Page:
         """Take the new advances of a statement into its letters, for every tenant it offers, whether they are ticked or not: that
         depends on how long ago the year was. ``changes``: what the user types instead of an amount."""

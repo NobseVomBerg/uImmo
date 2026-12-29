@@ -24,15 +24,22 @@ A statement (``Settlements``) belongs to one whole object and one period of at m
 """
 import datetime
 import json
+import re
 from decimal import Decimal
 
 from .. import files, leases, meters, money, properties
 from ..choices import ALLOCATION_KEYS, METER_TYPES
 from ..errors import NotFound, ValidationError
-from ..util import days_inclusive, fmt_date, now, overlap, to_date
+from ..util import days_inclusive, fmt_date, fold, now, overlap, to_date
 from . import advances, engine
 
 MAX_DAYS = 366
+
+#: Monthly fees for cable, television and internet were operating costs up to the last of these days (section 2 no. 15 a and b of the
+#: Betriebskostenverordnung). What is left of that number: power, the check of an aerial, the charge for making fibre available.
+CABLE_NUMBER, CABLE_UNTIL, CABLE_AFTER = 15, '2024-06-30', '2024-07-01'
+_CABLE = re.compile(r'\b(?:kabel|breitband|internet|fernseh|glasfaser)')
+_STILL_PASSED_ON = re.compile(r'strom|bereitstellung|wartung|pruefung')
 
 
 def list_all(db, property_ids=None) -> list:
@@ -560,6 +567,47 @@ def without_advance(db, computed: dict) -> list:
     all of the costs, which is wrong wherever the advance is a part of a rent that was entered as one sum."""
     return [row for row in computed['rows'] if row['lease'] and not row['own_use'] and row['cost_cents'] > 0 and not row['advance_cents']
             and not leases.agreed_advances(db, row['lease'], row['slot'].first.isoformat(), row['slot'].last.isoformat())]
+
+
+def cable_fees(db, computed: dict) -> list:
+    """The positions that charge the tenant of a flat for cable or internet after June 2024: ``[(item, cents)]``. ``cents`` is the part
+    of the amount for the time after it, or None if that cannot be told (:func:`_after_june_2024`).
+
+    A position is meant by the number of its cost type or by its own name, and no longer once its name says what is still passed on.
+    What only the owner carries is nobody's concern, and the lease of a shop is free in what it passes on (section 578 BGB)."""
+    homes = [row for row in computed['rows'] if row['lease'] and not row['own_use'] and not leases.is_business(row['unit']['ObjectType'])]
+    carried = {line['item']['ID'] for row in homes for line in row['lines'] if line['share'].cents > 0}
+    out = []
+    for item in computed['items']:
+        name = fold(item['Label'])
+        if item['ID'] not in carried or _STILL_PASSED_ON.search(name) or item['BetrKVNo'] != CABLE_NUMBER and not _CABLE.search(name):
+            continue
+        late = _after_june_2024(db, computed, item)
+        if late != 0:
+            out.append((item, late))
+    return out
+
+
+def _after_june_2024(db, computed: dict, item: dict):
+    """What of a position is for the days after ``CABLE_UNTIL``, in cents. In a statement that began before, its bookings tell: each by
+    its period, without one by its day. None if there are none (a position by hand or from a paper) or if they have changed since
+    the draft fetched them."""
+    first, last = computed['first'].isoformat(), computed['last'].isoformat()
+    if first > CABLE_UNTIL or last <= CABLE_UNTIL:
+        return item['AmountCents'] if first > CABLE_UNTIL else 0
+    for place in (item['UnitID'], computed['property']['ID']):      # a cost of the house can be given to one flat by hand
+        rows = db.q('SELECT AmountCents, COALESCE(PeriodFrom, BookingDate) AS Start, COALESCE(PeriodTo, PeriodFrom, BookingDate) AS Until '
+                    'FROM Bookings WHERE CostTypeID = ? AND PropertyID = ? AND COALESCE(PeriodFrom, BookingDate) BETWEEN ? AND ?',
+                    (item['CostTypeID'], place, first, last))
+        if not rows or -sum(row['AmountCents'] for row in rows) != item['BookedCents']:
+            continue
+        before = 0
+        for row in rows:
+            days = [days_inclusive(row['Start'], min(row['Until'], CABLE_UNTIL)), days_inclusive(max(row['Start'], CABLE_AFTER), row['Until'])]
+            part = money.allocate(abs(row['AmountCents']), days)[0]
+            before += part if row['AmountCents'] < 0 else -part
+        return max(0, item['AmountCents'] - before)
+    return None
 
 
 def undeliverable(db, computed: dict, today: str = None) -> list:
