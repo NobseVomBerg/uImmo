@@ -56,7 +56,7 @@ uimmo/
                          Handgriff) geben die beiden anderen über die Formulare ein: walk.py mit
                          walk_papers.py einen gewöhnlichen, oddities.py die Sonderfälle
 tools/                   cla_check.py (CLA-Prüfung in GitHub Actions), probe_reader.py (Tesseract-Probe im Image),
-                         make_icon.py, make_social_preview.py
+                         make_icon.py, make_social_preview.py, make_screenshots.py (Bilder der README)
 tests/                   pytest
 docs/                    diese Dokumentation
 ```

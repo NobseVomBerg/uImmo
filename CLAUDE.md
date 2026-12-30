@@ -77,6 +77,8 @@ Dokumentation oder Commit-Texten; Commits mit der noreply-Adresse von GitHub.
 - Das Vorschaubild für Links auf das Repo (`docs/social-preview.png`) entsteht mit
   `tools/make_social_preview.py` aus den Demodaten (braucht einen Chromium-Browser). Nach größeren Änderungen
   am Aussehen neu erzeugen; hochgeladen wird es von Hand unter *Settings → General → Social preview*.
+- Die Bilder der README (`docs/bilder/`, hell und dunkel) entstehen mit `tools/make_screenshots.py`, ebenfalls aus den
+  Demodaten. Nach größeren Änderungen am Aussehen neu erzeugen und jedes ansehen. Nie ein Bildschirmfoto aus einem echten Bestand.
 - Texte kurz. Keine Rechts- oder Steuerberatung, keine Zusicherungen.
 
 **Vorschläge und Erkennung**

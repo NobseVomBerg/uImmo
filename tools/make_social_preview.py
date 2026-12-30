@@ -73,6 +73,27 @@ def browser() -> str:
     raise SystemExit('Kein Chromium-Browser gefunden (Edge, Chrome, Chromium oder UIMMO_BROWSER).')
 
 
+def photograph(address: str, work: Path, size: tuple, scale: float, *more: str) -> Image.Image:
+    """A page as a browser without a window shows it. ``work``: a folder for the file and for what the browser keeps; ``size``: of
+    the window; ``scale``: how many pixels of the picture one of the window becomes; ``more``: switches of the browser."""
+    shot = work / 'page.png'
+    shot.unlink(missing_ok=True)
+    subprocess.run([browser(), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+                    f'--user-data-dir={work / "browser"}', f'--window-size={size[0]},{size[1]}',
+                    f'--force-device-scale-factor={scale}', *more, f'--screenshot={shot}', address],
+                   check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # the browser's first process may return before the one that writes the file has finished
+    deadline = time.monotonic() + 60
+    while not (shot.is_file() and shot.stat().st_size) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    if not shot.is_file():
+        raise SystemExit('Der Browser hat kein Bildschirmfoto geschrieben.')
+    time.sleep(1)                                                   # let the file be written to its end
+    picture = Image.open(shot).convert('RGB')
+    picture.load()
+    return picture
+
+
 # ── the two pictures from the app ────────────────────────────────────────────
 
 def capture(work: Path) -> tuple:
@@ -103,20 +124,7 @@ def capture(work: Path) -> tuple:
     page = re.sub(r'href="/static/immo\.css[^"]*"', 'href="dark.css"', page)
     page = re.sub(r'<script[^>]*></script>', '', page)
     (work / 'page.html').write_text(page, encoding='utf-8')
-    shot = work / 'page.png'
-    subprocess.run([browser(), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
-                    f'--user-data-dir={work / "browser"}', '--window-size=1500,1000',
-                    f'--force-device-scale-factor={S}', f'--screenshot={shot}', (work / 'page.html').as_uri()],
-                   check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    # the browser's first process may return before the one that writes the file has finished
-    deadline = time.monotonic() + 60
-    while not (shot.is_file() and shot.stat().st_size) and time.monotonic() < deadline:
-        time.sleep(0.5)
-    if not shot.is_file():
-        raise SystemExit('Der Browser hat kein Bildschirmfoto geschrieben.')
-    time.sleep(1)                                                   # let the file be written to its end
-    screenshot = Image.open(shot).convert('RGB')
-    screenshot.load()
+    screenshot = photograph((work / 'page.html').as_uri(), work, (1500, 1000), S)
 
     overview = get('/settlements?id=1').body.decode('utf-8')
     link = re.search(r'href="(/settlements/pdf[^"]*)"', overview).group(1).replace('&amp;', '&')

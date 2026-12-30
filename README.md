@@ -17,6 +17,53 @@ Hausverwaltung.
 Python-Standardbibliothek (`http.server`, `sqlite3`), serverseitig erzeugtes HTML, ein Stylesheet, ein Skript.
 Kein Framework, keine Cloud.
 
+<p>
+  <a href="docs/bilder/buchungen-hell.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/buchungen-dunkel.png">
+    <img src="docs/bilder/buchungen-hell.png" alt="Seite Buchungen: links offene Kontobewegungen, jede mit der Sicherheit ihres Vorschlags in Prozent, rechts eine Zahlung an die Stadtwerke mit drei Vorschlägen und ihren Gründen">
+  </picture></a>
+</p>
+
+Offene Kontobewegungen mit ihren Vorschlägen. Zu dieser Zahlung hat uImmo die abgelegte Wasserabrechnung gefunden und nennt die
+Gründe; Grün heißt: sicher genug zum Buchen ohne Nachsehen.
+
+## Einblicke
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/bilder/mietvertrag-hell.png"><picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/mietvertrag-dunkel.png">
+        <img src="docs/bilder/mietvertrag-hell.png" alt="Ein hochgeladener Mietvertrag, daneben das Formular des neuen Mietvertrags mit den gelesenen Angaben und ihren Fundstellen">
+      </picture></a>
+      <br><b>Verträge lesen:</b> links das Papier, rechts das vorbelegte Formular. Unter jedem Feld steht die Fundstelle.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/bilder/zahlungen-hell.png"><picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/zahlungen-dunkel.png">
+        <img src="docs/bilder/zahlungen-hell.png" alt="Elf offene Mietzahlungen eines Mieters, daneben sein Mieterkonto mit Soll, Liste und Differenz je Monat">
+      </picture></a>
+      <br><b>Zahlungen eines Mieters:</b> alle offenen auf einer Seite, daneben das Mieterkonto, wie es nach dem Buchen aussieht.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/bilder/abrechnung-hell.png"><picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/bilder/abrechnung-dunkel.png">
+        <img src="docs/bilder/abrechnung-hell.png" alt="Entwurf einer Betriebskostenabrechnung: links das Ergebnis je Mieter, rechts die Kostenposten mit Umlageschlüssel">
+      </picture></a>
+      <br><b>Nebenkostenabrechnung:</b> Kosten aus den Buchungen, ein Schlüssel je Posten, Ergebnis je Mieter, auch mit Mieterwechsel und Leerstand.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/bilder/anschreiben.png"><img src="docs/bilder/anschreiben.png" alt="Anschreiben an eine Mieterin: Gesamtkosten, Umlageschlüssel, Anteil und Betrag je Kostenart, darunter die Nachzahlung"></a>
+      <br><b>Anschreiben:</b> ein PDF je Mietvertrag, mit dem Rechenweg jedes Postens.
+    </td>
+  </tr>
+</table>
+
+Ein Klick zeigt ein Bild in voller Größe. Alle zeigen die erfundenen Demodaten. Ob die App hell oder dunkel ist, richtet sich nach
+dem Gerät.
+
 ## Schnellstart
 
 ```
